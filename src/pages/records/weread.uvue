@@ -884,6 +884,7 @@ function openLink(url) {
 @include type-utilities('body');
 
 .weread-page { color: #27272a; }
+.weread-page, .weread-content { overflow: visible; }
 .weread-page-dark { color: #eeeeef; }
 .toolbar, .metrics { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .metrics { align-items: stretch; }
@@ -1056,8 +1057,6 @@ function openLink(url) {
 .weread-shelf { gap: 0; }
 /* #endif */
 /* #ifdef WEB */
-// 翻页容器向右扩展一个页间距，避免浏览器聚焦时平移整块内容。
-.weread-content { overflow: clip; }
 .dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible,
 .shelf-sort:focus-visible, .notebook-heading:focus-visible {
   outline: 2px solid $theme-accent-light;

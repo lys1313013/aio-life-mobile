@@ -3,6 +3,7 @@ import { useAppLayout } from '../services/app-layout.ts'
 import { getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { isDark } from '../services/theme.ts';
+import spacing from '../styles/spacing.json';
 // #ifdef MP-WEIXIN || WEB
 import { createScrollLower } from '../services/scroll-lower.ts';
 // #endif
@@ -98,6 +99,9 @@ function beginGesture() {
 }
 function releaseGesture() { if (!moving) gesturePage = -1; }
 function finishGesture(event?) {
+  // #ifdef WEB
+  closeGutters();
+  // #endif
   // #ifdef MP-WEIXIN
   const detail = event?.detail;
   const slotName = props.items[props.current]?.slotName;
@@ -111,21 +115,29 @@ function finishGesture(event?) {
   moving = false;
 }
 function transition(event) {
-  if (gesturePage < 0 || !width.value || props.disabled) return;
+  if (!width.value || props.disabled) return;
+  let position: number;
+  // #ifdef WEB
+  // 点击标签也会经过相邻页。只在正文限宽时额外处理两侧留白，消息分栏由自己的容器裁切。
+  const wide = wideViewport && window.innerWidth > spacing.contentMax;
+  if (!wide && gesturePage < 0) return;
+  // H5 的 dx 以本次过渡的首帧为基准，反向拖动或中途接手时直接读取实际位置。
+  const element = root.value?.$el || root.value;
+  const first = element?.querySelector('.category-pager-frame');
+  if (!first) return;
+  const bounds = element.getBoundingClientRect();
+  if (!bounds.width) return;
+  position = (bounds.left - first.getBoundingClientRect().left) / bounds.width;
+  if (wide) paintGutters(position, (bounds.left - spacing.page) / bounds.width);
+  if (gesturePage < 0) return;
+  // #endif
+  // #ifndef WEB
+  if (gesturePage < 0) return;
   // #ifdef MP-WEIXIN
   // 初始选中非首屏时，微信首帧的 dx 可能已经包含初始页宽度。扣除手指位移后只校准一次。
   if (!moving && gesturePage > 0 && Math.abs(event.detail.dx - fingerDx - gesturePage * width.value) < width.value / 2) gesturePage = 0;
   // #endif
-  let position = gesturePage + event.detail.dx / width.value;
-  // #ifdef WEB
-  // H5 的 dx 以本次过渡的首帧为基准，反向拖动或中途接手时直接读取实际位置。
-  const element = root.value?.$el || root.value;
-  // 远页的内容会卸载，以一直保留的第一个滑块为坐标原点。
-  const first = element?.querySelector('.category-pager-frame');
-  if (first) {
-    const bounds = element.getBoundingClientRect();
-    position = (bounds.left - first.getBoundingClientRect().left) / bounds.width;
-  }
+  position = gesturePage + event.detail.dx / width.value;
   // #endif
   moving = true;
   emit('progress', position);
@@ -191,6 +203,31 @@ watch(() => props.disabled, () => finishGesture());
 // #ifdef WEB
 let release: (() => void) | undefined;
 let releaseWheel: (() => void) | undefined;
+let wideViewport: HTMLElement | null = null;
+let frames: HTMLElement[] = [];
+function closeGutters() {
+  if (!frames.length) return;
+  if (wideViewport) wideViewport.style.overflow = 'clip';
+  for (const frame of frames) frame.style.removeProperty('opacity');
+  frames = [];
+}
+// 缩放或目录变化会打断 swiper 的动画，不能只靠 animationfinish 收回相邻页。
+onResize(closeGutters);
+watch(() => props.items.length, closeGutters);
+// 与银行卡相同，按滑入距离渐显相邻页。直接沿用 swiper 的位置，不另启动动画或重绘列表。
+function paintGutters(position: number, gutterRatio: number) {
+  if (!wideViewport || gutterRatio <= 0 || Number.isInteger(position)) return closeGutters();
+  if (!frames.length) {
+    frames = Array.from(wideViewport.querySelectorAll<HTMLElement>('.category-pager-frame'));
+    wideViewport.style.overflow = 'visible';
+  }
+  const fade = Math.min(0.4, gutterRatio);
+  frames.forEach((frame, index) => {
+    const depth = Math.abs(index - position);
+    const opacity = String(Math.max(0, Math.min(1, (1 - depth) / fade)));
+    if (frame.style.opacity !== opacity) frame.style.opacity = opacity;
+  });
+}
 async function isolatePages() {
   await nextTick();
   const element = root.value?.$el || root.value;
@@ -208,17 +245,19 @@ onMounted(() => {
   const element = root.value?.$el || root.value;
   if (!element) return;
   const body = element.closest('.ui-page-body') || element.parentElement;
+  const wrapper = element.querySelector('.uni-swiper-wrapper');
+  if (element.closest('.mobile-page-content-paged')) wideViewport = wrapper;
   // 翻页靠 transform 定位。浏览器滚动到焦点时，hidden 的 swiper 外框还会叠加 scrollLeft。
   // 只裁切已锁定的容器，保留各页内部的原生滚动、焦点和下拉刷新。
   const restore: Array<() => void> = [];
-  for (const host of [element.querySelector('.uni-swiper-wrapper'), body, body.closest('.uni-scroll-view')]) {
+  for (const host of [wrapper, body, body.closest('.uni-scroll-view')]) {
     if (!host || getComputedStyle(host).overflow !== 'hidden') continue;
     const overflow = host.style.overflow;
     host.style.overflow = 'clip';
     restore.push(() => { if (host.style.overflow === 'clip') host.style.overflow = overflow; });
   }
   const releaseDrag = bindPagerMouseDrag(element, '.category-pager', { nativeSwipe: true });
-  release = () => { releaseDrag(); restore.forEach(reset => reset()); };
+  release = () => { closeGutters(); releaseDrag(); restore.forEach(reset => reset()); };
   releaseWheel = bindHorizontalWheel(element, direction => {
     const index = props.current + direction;
     if (index >= 0 && index < props.items.length) emit('change', index);
@@ -245,9 +284,11 @@ onUnmounted(() => {
 const { compactFloatingAction } = useAppLayout()
 </script>
 <template>
+  <!-- 外层量取一页的实际位移，滑动窗口向左延伸到页边，前边距让首张卡片仍对齐正文。 -->
+  <view ref="root" class="category-pager">
   <!-- #ifdef MP-WEIXIN -->
   <!-- 无跟手指示器时只监听原生切换、落位。需要防误触的列表在抬手时判断位移。 -->
-  <swiper v-if="!trackProgress && items[current]?.slotName" ref="root" class="category-pager" :style="{ height: height + 'px' }"
+  <swiper v-if="!trackProgress && items[current]?.slotName" class="category-pager-window" :previous-margin="spacing.page + 'px'" :style="{ height: height + 'px' }"
     :current-item-id="items[current]?.slotName" :duration="duration" easing-function="easeOutCubic"
     :circular="false" :disable-touch="disabled" @change="change" @animationfinish="finishGesture">
     <swiper-item v-for="(item, index) in items" :key="item.slotName" :item-id="item.slotName">
@@ -266,7 +307,7 @@ const { compactFloatingAction } = useAppLayout()
   </swiper>
   <template v-else>
   <!-- #endif -->
-  <swiper ref="root" class="category-pager" :style="{ height: height + 'px' }"
+  <swiper class="category-pager-window" :previous-margin="spacing.page + 'px'" :style="{ height: height + 'px' }"
     :current-item-id="items[current]?.slotName" :current="items[current]?.slotName ? undefined : Math.max(0, current)"
     :duration="duration" easing-function="easeOutCubic" :circular="false" :disable-touch="disabled"
     @change="change" @transition="transition" @animationfinish="finishGesture"
@@ -292,19 +333,19 @@ const { compactFloatingAction } = useAppLayout()
   <!-- #ifdef MP-WEIXIN -->
   </template>
   <!-- #endif -->
+  </view>
 </template>
 <style scoped lang="scss">
 @use '../styles/spacing-tokens' as *;
 @use '../styles/floating-action';
-.category-pager { width: 100%; min-width: 0; }
+// 翻页跨度只计一次页间距，滑块的尾部留白与下一页共用。
+.category-pager { width: calc(100% + #{$space-section}); min-width: 0; overflow: visible; }
+.category-pager-window { width: calc(100% + #{$space-page}); margin-left: -$space-page; }
 .category-pager-scroll { height: 100%; }
-.category-pager-page { box-sizing: border-box; @include floating-action.page-bottom-inset($space-page); }
+.category-pager-page { box-sizing: border-box; padding-right: $space-section; @include floating-action.page-bottom-inset($space-page); }
 .category-pager-page-with-floating-action { @include floating-action.scroll-inset; }
-/* #ifndef APP */
-.category-pager { width: calc(100% + #{$space-section}); }
-.category-pager-page { padding-right: $space-section; }
-/* #endif */
 /* #ifdef WEB */
+.category-pager-window { overflow: visible; }
 .category-pager { cursor: grab; user-select: none; }
 .category-pager:active { cursor: grabbing; }
 /* #endif */

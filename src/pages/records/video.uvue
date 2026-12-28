@@ -312,6 +312,7 @@ const listBlocks = useListBlocks();
 
 .video-page {
   color: #27272a;
+  overflow: visible;
 }
 .video-page-dark {
   color: #eeeeef;

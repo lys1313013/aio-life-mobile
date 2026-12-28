@@ -1,6 +1,6 @@
 const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
-const { stableBox } = require('./support/geometry');
+const { stableBox, expectSwipeEdges } = require('./support/geometry');
 const { setup } = require('./qa-domains-fixtures');
 const { deviceStatistics } = require('./support/device-statistics');
 const spacing = require('../../src/styles/spacing.json');
@@ -58,6 +58,9 @@ for (const width of [390, 768, 1440]) {
       } finally { release(); }
       await expect(activePage.getByText('模拟手机', { exact: true })).toBeVisible();
       const loadedMetrics = await stableBox(metrics);
+      const inset = spacing.page + Math.max(0, (width - spacing.contentMax) / 2);
+      expect(loadedMetrics.x).toBeCloseTo(inset, 0);
+      expect(loadedMetrics.x + loadedMetrics.width).toBeCloseTo(width - inset, 0);
       expect(Math.abs(loadedMetrics.height - initialMetrics.height)).toBeLessThanOrEqual(1);
       expect(Math.abs(await statusOffset() - initialStatusOffset)).toBeLessThanOrEqual(1);
       await metrics.screenshot({ path: info.outputPath('device-metrics-loaded.png') });
@@ -113,10 +116,12 @@ for (const width of [390, 768, 1440]) {
       const next = await types.getByRole('button', { name: '手机', exact: true }).boundingBox();
       await expect.poll(async () => (await lens.boundingBox()).x)
         .toBeCloseTo(initialLens.x + (next.x + spacing.detail - initialLens.x) * progress, 0);
-      await page.screenshot({ path: `test-results/device-page-drag-${width}-${colorScheme}.png` });
+      const shot = await page.screenshot({ path: `test-results/device-page-drag-${width}-${colorScheme}.png` });
+      await expectSwipeEdges(metrics.locator('.metric-card').first(), shot, spacing.inline);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(page.getByRole('button', { name: '手机', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(async () => Math.abs((await panes.nth(1).boundingBox()).x - pagerBox.x)).toBeLessThan(1);
+      expect((await metrics.boundingBox()).x).toBeCloseTo(inset, 0);
       await expect(page.locator('.device-page-active .goods-card')).toHaveCount(1);
       await page.getByRole('button', { name: '全部', exact: true }).click();
       await expect.poll(async () => Math.abs((await panes.nth(0).boundingBox()).x - pagerBox.x)).toBeLessThan(1);
@@ -166,6 +171,22 @@ for (const width of [390, 768, 1440]) {
       expect(requests, '切换分类复用已加载设备，不重新请求或触发加载闪烁').toBe(1);
       expect(await scroll.evaluate(el => el.scrollLeft), '选中分类应保留横向滚动位置').toBeCloseTo(beforeSelection, 0);
       await page.screenshot({ path: `test-results/device-type-scroll-${width}-${colorScheme}.png` });
+      if (width > spacing.contentMax) {
+        // 在宽屏反向滑动时缩窄窗口，取消后不能残留相邻页或半透明卡片。
+        await expect.poll(async () => (await metrics.boundingBox()).x).toBeCloseTo(inset, 0);
+        const from = pagerBox.x + pagerBox.width * 0.25;
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + pagerBox.width / 3, y }] });
+        await expect.poll(async () => (await metrics.boundingBox()).x).toBeGreaterThan(inset + pagerBox.width / 4);
+        await page.setViewportSize({ width: 768, height: 900 });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        await expect.poll(async () => (await metrics.boundingBox()).x).toBeCloseTo(spacing.page, 0);
+        await expect(last).toHaveAttribute('aria-pressed', 'true');
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(async () => (await metrics.boundingBox()).x).toBeCloseTo(inset, 0);
+        await expect(pager.locator('.category-pager-frame:has(.device-page-active)')).toHaveCSS('opacity', '1');
+        await expect(pager.locator('.uni-swiper-wrapper')).toHaveCSS('overflow-x', 'clip');
+      }
     });
   }
 }

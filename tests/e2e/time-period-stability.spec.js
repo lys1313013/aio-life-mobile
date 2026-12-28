@@ -1,4 +1,6 @@
 const { test, expect } = require('./support/test');
+const { expectSwipeEdges } = require('./support/geometry');
+const spacing = require('../../src/styles/spacing.json');
 
 const today = '2026-11-12';
 const response = data => ({ json: { code: 0, message: null, data } });
@@ -7,7 +9,7 @@ const records = ['2026-11-10', '2026-11-11', today, '2026-11-13', '2026-11-14'].
   { id: `92233720368547750${index}2`, date, categoryId: '2', startMinute: 540, endMinute: 1079, title: `模拟工作 ${date}：整理项目资料与当天进展` },
 ]);
 
-for (const view of ['时间轴视图', '卡片视图']) for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const view of ['时间轴视图', '卡片视图']) for (const width of [390, 768, 1024, 1440]) for (const theme of ['light', 'dark']) {
   test(`时迹滑动落位保留目标内容且无错帧 ${view} ${width} ${theme}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.clock.setFixedTime(new Date(today + 'T18:00:00'));
@@ -45,6 +47,18 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
       await expect(preview.locator(`[aria-label="编辑记录 模拟工作 ${date}：整理项目资料与当天进展${view === '时间轴视图' ? '，09:00 - 17:59，9h' : ''}"]`)).toBeVisible();
       const pane = await preview.elementHandle();
       const content = await preview.locator(view === '时间轴视图' ? '.timeline-scroll' : '.record-list').elementHandle();
+      const stats = await page.locator('.time-stats-panel').boundingBox();
+      const panel = await page.locator('.time-main-panel').boundingBox();
+      if (stats.x > panel.x + panel.width) {
+        // 双栏时相邻页不能遮到右侧统计。
+        expect(panel.x + panel.width + spacing.section).toBeCloseTo(stats.x, 0);
+        await expect(page.locator('.time-main-panel')).toHaveCSS('overflow-x', 'hidden');
+      } else {
+        expect(panel.width).toBeCloseTo(width, 0);
+        expect(box.x).toBeCloseTo(spacing.page + Math.max(0, (width - spacing.contentMax) / 2), 0);
+        const surface = preview.locator(view === '时间轴视图' ? '.timeline' : '.record-list');
+        await expectSwipeEdges(surface, await page.screenshot(), spacing.compactRowMin);
+      }
       await pager.evaluate((root, date) => {
         const frames = [];
         const sample = () => {

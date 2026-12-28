@@ -111,6 +111,7 @@ defineExpose({waitForSwipe:()=>pager.value?.waitForSwipe(),measure:()=>pager.val
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
+.outfit-shelf { overflow: visible; }
 .outfit-empty { @include type-style('label'); padding:$space-overlayBlock 0; text-align:center; color:#858790; }
 .outfit-blocks { box-sizing: border-box; }
 /* #ifdef WEB */

@@ -206,7 +206,7 @@ const listBlocks = useListBlocks();
         @layout="pager?.measure()" @back="back"
       />
     </template>
-    <view class="ui-page-body" @click="searchOpen = false">
+    <view class="mcp-page ui-page-body" @click="searchOpen = false">
       <view class="connection" :class="themeClass('surface')">
         <button
           class="connection-entry" role="button" hover-class="none"
@@ -423,6 +423,7 @@ const listBlocks = useListBlocks();
 @use "../../styles/spacing-tokens" as *;
 @use "../../styles/theme-tokens" as *;
 
+.mcp-page { overflow: visible; }
 .connection, .tool-item {
   display: flex;
   flex-direction: row;

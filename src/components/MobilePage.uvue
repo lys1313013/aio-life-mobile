@@ -97,7 +97,7 @@ function onScrollToLower() {
       @scrolltolower="onScrollToLower"
     >
       <view class="mobile-page-content ui-page-inset" :style="contentMaxWidth ? { maxWidth: contentMaxWidth + 'px' } : {}"
-        :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }">
+        :class="{ 'mobile-page-content-dragging': dragScrolling, 'mobile-page-content-paged': paged, 'mobile-page-content-with-floating-action': reserveForFloatingAction, 'floating-action-compact': reserveForFloatingAction && compactFloatingAction() }">
         <slot />
       </view>
     </scroll-view>
@@ -141,4 +141,8 @@ function onScrollToLower() {
 .mobile-page-content-with-floating-action { @include floating-action.scroll-inset; }
 // 拖动项可越过内容底部，裁切交给外层 scroll-view 的实际可见区域。
 .mobile-page-content-dragging { overflow: visible; }
+/* #ifdef WEB */
+// 宽屏正文保持居中限宽，翻页时允许滑块经过两侧的留白。
+.mobile-page-content-paged { overflow: visible; }
+/* #endif */
 </style>

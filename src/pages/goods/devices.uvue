@@ -477,7 +477,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 
 .goods-page {
   color: #27272a;
-
+  overflow: visible;
 }
 .goods-page-dark {
   color: #eeeeef;

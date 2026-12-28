@@ -520,6 +520,7 @@ const listBlocks = useListBlocks();
 @use '../../styles/spacing-tokens' as *;
 .line, .link, .option, .chip, .strip, .banner { flex-direction: row; align-items: center; }
 .link, .option, .chip, .strip { min-height: $space-controlMin; }
+.todo-page { overflow: visible; }
 .grow { flex: 1; min-width: 0; }
 .link, .chip { gap: $space-detail; }
 .muted { @include type-style('caption'); color: $theme-text-secondary-light; }

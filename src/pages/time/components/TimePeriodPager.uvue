@@ -111,7 +111,7 @@ onTabHide(reset)
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/text-colors' as *;
-.time-period-pager { overflow: hidden; width: 100%; }
+.time-period-pager { overflow: visible; width: 100%; }
 .time-period-pane { width: 100%; overflow: visible; }
 .time-period-preview { position: absolute; top: 0; pointer-events: none; }
 .period-preview-state { justify-content: center; align-items: center; padding: $space-card; }

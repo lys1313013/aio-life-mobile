@@ -311,7 +311,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
     linear-gradient(138deg, #141924 8%, #22334a 45%, #392f39 78%, #211f30);
 }
 /* #endif */
-.member-page { color: #27272a; }
+.member-page { color: #27272a; overflow: visible; }
 .member-page-dark { color: #eeeeef; }
 .member-filter-options { flex-wrap: wrap; justify-content: space-between; min-height: $space-controlMin; align-items: center; }
 .status-summary { flex-wrap: wrap; }

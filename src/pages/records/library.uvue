@@ -543,7 +543,7 @@ const listBlocks = useListBlocks();
     <view class="library-scroll-region">
       <MobilePage :reserve-for-floating-action="kind === 'read'" :paged="kind === 'movie'" :refreshing="kind === 'read' && readList.refreshing"
         @refresh="reload(true)" @reachbottom="loadMore"
-      ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark }">
+      ><view class="library-page ui-page-body" :class="{ 'library-page-dark': isDark, 'movie-page': kind === 'movie' }">
       <template v-if="kind === 'movie'">
         <PagerTabs item-class="status-tab" label="观影状态" id-prefix="movie-status" :items="movieTabs" :current="movieIndex" :motion="movieMotion"
           :disabled="movieSwitcherDisabled" @change="selectMovieStatus" />
@@ -754,6 +754,7 @@ const listBlocks = useListBlocks();
 .library-page-dark {
   color: #eeeeef;
 }
+.movie-page { overflow: visible; }
 .toolbar {
   flex-direction: row;
   align-items: center;

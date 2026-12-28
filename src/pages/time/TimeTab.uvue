@@ -588,7 +588,23 @@ function closeEditor() {
 /* #endif */
 .time-pending-stats { gap: $space-section; }
 .time-main-panel, .time-stats-panel { min-width: 0; }
-.time-main-panel { position: relative; }
+// 单栏只在页边裁切，内层保持原来的内容宽度和翻页跨度。
+.time-body, .time-layout { overflow: visible; }
+.time-main-panel {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: calc(100% + #{$space-page * 2});
+  align-self: center;
+  padding: 0 $space-page;
+}
+/* #ifdef WEB */
+// 平板横屏可能已经达到正文限宽，但还没进入双栏。
+@media (min-width: $space-contentMax) and (max-width: 1024px) {
+  .time-content { overflow: visible; }
+  .time-main-panel { width: 100vw; padding: 0 calc(50vw - 50%); }
+}
+/* #endif */
 .summary-grid { flex-direction: row; flex-wrap: wrap;   }
 .summary-card { flex: 1; min-width: 100px; height: 86px;  background-color: #ffffff; border-radius: 8px; justify-content: space-between; }
 /* #ifdef APP */
@@ -609,7 +625,7 @@ function closeEditor() {
 /* #ifndef APP */
 @media (min-width: 1025px) {
   .time-layout { flex-direction: row; align-items: flex-start; }
-  .time-main-panel { flex: 1; }
+  .time-main-panel { flex: 1; width: auto; align-self: flex-start; padding: 0; }
   .time-stats-panel { flex: 1; }
 }
 /* #endif */

@@ -35,4 +35,25 @@ async function expectPageAlignment(scope, content, action) {
   return row;
 }
 
-module.exports = { stableBox, expectPageAlignment };
+// 相邻页被设为 inert，命中测试不能代表其实际绘制。直接采样截图左右两端的背景色。
+async function expectSwipeEdges(surface, screenshot, offset) {
+  const { color, edges } = await surface.evaluate(async (node, { png, offset }) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const y = Math.round((node.getBoundingClientRect().top + offset) * image.width / innerWidth);
+    const edges = [0, image.width - 1].map(x => {
+      const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    });
+    return { color: getComputedStyle(node).backgroundColor, edges };
+  }, { png: screenshot.toString('base64'), offset });
+  expect(edges, '横滑途中当前页与相邻页应画到屏幕两端').toEqual([color, color]);
+}
+
+module.exports = { stableBox, expectPageAlignment, expectSwipeEdges };
