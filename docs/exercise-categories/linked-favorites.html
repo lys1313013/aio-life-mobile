@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>运动分类 · 常用分组与长按收藏</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="round-2/refined.css">
+  <style>
+    /* 常用是 09 联动列表中的首组，沿用 01 的图标和名称。 */
+    .r9 .rail { padding-top: var(--detail) }
+    .r9 .rail-tab:first-child { min-height: var(--floatingActionCompactSize) }
+    .common-grid {
+      display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+      gap: var(--card) var(--detail); padding: var(--detail) var(--inline) var(--modal);
+    }
+    .common-grid .usual-link {
+      min-width: var(--controlMin); padding-inline: 0; gap: var(--fieldLabel);
+      font: var(--caption-strong);
+    }
+    .common-grid .badge { width: var(--controlMin); height: var(--controlMin); border-radius: 14px }
+    .common-grid .name {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      white-space: normal; text-wrap: balance;
+    }
+    .common-group:not(.opened) .inline-arrow { transform: none }
+    .leaf, .usual-link, .sport-name {
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      touch-action: pan-y pinch-zoom;
+    }
+    .favorite-list { display: flex; flex-direction: column; gap: var(--detail) }
+    .favorite-list h3 { color: var(--sub); font: var(--label-strong); padding-top: var(--inline) }
+    .favorite-line {
+      display: flex; align-items: center; gap: var(--card);
+      min-height: var(--floatingActionSize); flex: none;
+    }
+    .favorite-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: var(--micro) }
+    .favorite-copy .name { font: var(--card-title) }
+    .favorite-copy .origin { color: var(--sub); font: var(--caption); overflow-wrap: anywhere }
+    .favorite-action { padding-inline: var(--inline); color: var(--accent); font: var(--body-strong) }
+    .favorite-action[aria-pressed=true] { color: var(--sub) }
+    .favorite-done {
+      width: 100%; justify-content: flex-start; border-radius: 0; margin-top: var(--inline);
+      border-top: 1px solid var(--hair);
+    }
+    .type-favorites .hint { padding-bottom: var(--inline) }
+    .phone .notice:has(.undo) {
+      display: flex; align-items: center; gap: var(--card); white-space: nowrap;
+      padding: 0 var(--card) 0 var(--modal); max-width: calc(100% - 2 * var(--page));
+      bottom: calc(var(--safe-b) + var(--overlayBlock));
+    }
+    .notice span { overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+    .undo { color: inherit; font: var(--body-strong); pointer-events: auto }
+    .preview-tools { margin-top: var(--modal); color: var(--sub); font: var(--label) }
+    .preview-tools .theme-toggle { margin-left: auto }
+    .preview-tools .reset { padding: 0 var(--inline) }
+    .preview-tools .theme-toggle, .preview-tools .reset { background: transparent; box-shadow: none }
+    .preview-option { width: 100%; gap: var(--card); justify-content: flex-start; font: var(--card-title) }
+    .preview-option .icon { width: 20px; height: 20px }
+    .preview-option + .preview-option { border-top: 1px solid var(--hair); border-radius: 0 }
+    .type-preview .hint { padding-block: var(--detail) var(--card) }
+    @media (max-width: 680px), (max-height: 480px) {
+      .preview-tools { display: none }
+    }
+    @container (max-width: 364px) {
+      .common-grid .badge {
+        width: calc(var(--compactRowMin) + var(--detail)); height: calc(var(--compactRowMin) + var(--detail));
+        border-radius: var(--card);
+      }
+    }
+    @container (max-width: 310px) {
+      .common-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+    }
+  </style>
+</head>
+<body>
+  <svg id="icons" aria-hidden="true" width="0" height="0"></svg>
+  <main id="stage" class="playing">
+    <div class="workbench">
+      <div class="single">
+        <div class="frame" id="device"></div>
+        <footer class="tools-line preview-tools">
+          <span>点按编辑 · 长按收藏或取消</span>
+          <button type="button" class="theme-toggle" id="theme"></button>
+          <button type="button" class="reset" id="reset" aria-label="还原示例">还原</button>
+        </footer>
+      </div>
+    </div>
+  </main>
+  <noscript>请在支持 JavaScript 的浏览器中打开此原型。</noscript>
+  <script src="assets.js"></script>
+  <script src="mobile.js"></script>
+  <script src="round-2/refined.js"></script>
+  <script>
+    const themeButton = document.getElementById('theme');
+    const darkMode = () => document.documentElement.classList.contains('dark');
+    const themeLabel = () => darkMode() ? '切换浅色模式' : '切换深色模式';
+    function setTheme(dark) {
+      document.documentElement.classList.toggle('dark', dark);
+      themeButton.innerHTML = icon(dark ? 'sun' : 'moon');
+      themeButton.setAttribute('aria-label', themeLabel());
+    }
+
+    // 个人运动分类原型，对应 src/pages/records/categories.uvue。模拟排名，刷新后还原。
+    const rankOrder = [...usualIds, '261226010000000301', '261226010000001102',
+      '261226010000000204', '261226010000000102', '261226010000000304'];
+    const commonId = usualGroup.id;
+    const rowSize = 4;
+
+    class LinkedFavorites extends RefinedDemo {
+      constructor() {
+        super(9, () => this.push({type:'preview'}));
+        this.active = commonId;
+        this.openGroups.add(commonId);
+        this.favorites = [];
+        rankOrder.forEach((id,i)=>{ this.item(id).frequentRank = i+1; });
+      }
+      canCollect(item) {
+        return item?.on && item.parent && this.item(item.parent)?.on;
+      }
+      usual(visible) {
+        const available = visible.filter(group=>group.on).flatMap(group=>group.items).filter(item=>item.on);
+        const favorites = this.favorites.map(id=>findItem(available,id)).filter(Boolean);
+        const automatic = available.filter(item=>item.frequentRank!=null && !this.favorites.includes(item.id))
+          .sort((a,b)=>a.frequentRank-b.frequentRank);
+        // 收藏全部保留。空收藏时展示一行常用，否则仅按排名补齐最后一行。
+        const fill = favorites.length ? (rowSize - favorites.length % rowSize) % rowSize : rowSize;
+        return [...favorites,...automatic.slice(0,fill)];
+      }
+      divided(visible,items) {
+        const sections = items.length ? [{id:commonId,name:'常用',on:true,items}, ...visible] : visible;
+        return super.divided(sections,items);
+      }
+      disclosure(group) {
+        if (group.id!==commonId) return super.disclosure(group);
+        const open = this.open(commonId);
+        const title = button('fold',(open?'收起':'展开')+'常用运动','常用运动'+icon('chevron-down','inline-arrow'),
+          'fold-main',commonId,expandedAttr(open));
+        const links = group.items.map(item=>button('edit','编辑常用运动'+item.name,badge(item)+nameOf(item),'usual-link',item.id));
+        return `<section data-group="${commonId}" class="fold common-group${open?' opened':''}">
+          <div class="fold-head">${title}${tool('favorites','管理常用运动','ellipsis','','more')}</div>
+          ${open?`<div class="common-grid">${links.join('')}</div>`:''}
+        </section>`;
+      }
+      // 常用行数变化时，正在浏览的真实分组保持在原来的位置。
+      draw(position) {
+        const pane = this.screen.querySelector('.linked');
+        const oldFirst = pane?.querySelector('.fold:not(.common-group)');
+        const offset = oldFirst && this.positions.has('linked') && pane.scrollTop >= oldFirst.offsetTop-pane.firstElementChild.offsetTop
+          ? pane.scrollTop-oldFirst.offsetTop : null;
+        super.draw(position);
+        const next = this.screen.querySelector('.linked');
+        const first = next?.querySelector('.fold:not(.common-group)');
+        if (offset!=null && first && first.dataset.group===oldFirst.dataset.group) {
+          next.scrollTop = first.offsetTop + offset;
+          this.lastSync = next.scrollTop;
+        }
+      }
+      changeFavorite(id, selected) {
+        if (selected === this.favorites.includes(id)) return;
+        this.favorites = selected ? [id,...this.favorites] : this.favorites.filter(key=>key!==id);
+      }
+      refreshCommon() {
+        const pane = this.screen.querySelector('.linked');
+        if (!pane) return;
+        const current = pane.querySelector('.common-group');
+        const items = this.usual(this.filtered());
+        if (!current || !items.length) {
+          this.remember();
+          this.draw();
+          return;
+        }
+        const first = current.nextElementSibling;
+        const before = first.offsetTop;
+        const scroll = pane.scrollTop;
+        const anchored = scroll >= before - current.offsetTop;
+        current.outerHTML = this.disclosure({id:commonId,items});
+        pane.scrollTop = scroll + (anchored ? first.offsetTop-before : 0);
+        this.lastSync = pane.scrollTop;
+      }
+      toggleFavorite(id, notify = true) {
+        const item = this.item(id);
+        if (!item?.parent) return;
+        const add = !this.favorites.includes(id);
+        if (add && !this.canCollect(item)) return this.say('请先启用运动及所属分组');
+        if (notify) this.undoList = [...this.favorites];
+        this.changeFavorite(id,add);
+        this.refreshCommon();
+        if (!notify) return;
+        const stillCommon = !add && this.usual(this.data).some(x=>x.id===id);
+        const note = add ? '已收藏「'+item.name+'」' : stillCommon ? '已取消收藏，仍在常用中' : '已取消收藏「'+item.name+'」';
+        const notice = this.node.querySelector('.notice');
+        clearTimeout(this.timer);
+        notice.innerHTML = '<span>'+text(note)+'</span>'+button('undo-favorite','撤销本次收藏操作','撤销','undo');
+        this.timer = setTimeout(()=>{ notice.textContent=''; },3600);
+      }
+      // 长按只针对运动。拖动、滚动、第二根手指和系统取消均终止识别。
+      gestures() {
+        super.gestures();
+        const root = this.node;
+        const find = event=>event.target.closest('.leaf,.usual-link,.sport-name');
+        let hold = null;
+        let suppressClick = false;
+        const stop = ()=>{
+          clearTimeout(hold?.timer);
+          hold = null;
+        };
+        root.addEventListener('pointerdown',event=>{
+          stop();
+          suppressClick = false;
+          const target = find(event);
+          if (!event.isPrimary || event.button!==0 || !target) return;
+          const {pointerId, clientX, clientY} = event;
+          const timer = setTimeout(()=>{
+            if (!target.isConnected || document.hidden) return stop();
+            suppressClick = true;
+            stop();
+            this.toggleFavorite(target.dataset.id);
+          },500);
+          hold = {pointerId,clientX,clientY,timer};
+        },{passive:true});
+        root.addEventListener('pointermove',event=>{
+          if (!hold || event.pointerId!==hold.pointerId) return;
+          if (Math.hypot(event.clientX-hold.clientX,event.clientY-hold.clientY)>10) {
+            suppressClick = true;
+            stop();
+          }
+        },{passive:true});
+        for (const type of ['pointercancel','pointerup','pointerleave']) root.addEventListener(type,stop);
+        root.addEventListener('scroll',stop,true);
+        root.addEventListener('contextmenu',event=>{ if (find(event)) event.preventDefault(); });
+        root.addEventListener('click',event=>{
+          if (!suppressClick || event.detail===0) return;
+          suppressClick = false;
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        },true);
+      }
+      // 触控以外也能在编辑表单中收藏。取消表单时不改变收藏。
+      statement(content,action,label,side) {
+        const panel = this.panel;
+        if (panel?.type==='edit' && panel.draft.parent) {
+          const selected = panel.favorite ?? this.favorites.includes(panel.draft.id);
+          const enabled = panel.draft.on && this.item(panel.draft.parent)?.on;
+          if (enabled || selected) content += '<div class="setting">收藏到常用'+switchButton('draft-favorite','收藏到常用',selected)+'</div>';
+          if (selected && !enabled) content += '<p class="hint">禁用期间保留收藏，启用后重新显示。</p>';
+        }
+        return super.statement(content,action,label,side);
+      }
+      finishChange(reveal,note) {
+        const {draft,favorite} = this.panel;
+        if (draft.parent && favorite!=null && this.item(draft.id)) this.changeFavorite(draft.id,favorite);
+        this.favorites = this.favorites.filter(id=>this.item(id));
+        super.finishChange(reveal,note);
+      }
+      favoritesPanel() {
+        const manual = this.favorites.map(id=>this.item(id));
+        const auto = this.usual(this.data).filter(item=>!this.favorites.includes(item.id));
+        const render = (items,selected)=>items.map(item=>{
+          const label = selected?'取消收藏':'收藏';
+          const origin = this.item(item.parent).name + (this.canCollect(item)?'':' · 已禁用');
+          return `<div class="favorite-line">${badge(item,'small')}
+            <span class="favorite-copy">${nameOf(item)}<span class="origin">${text(origin)}</span></span>
+            ${button('favorite',label+item.name,label,'favorite-action',item.id,pressedAttr(selected))}
+          </div>`;
+        }).join('');
+        return {title:'常用运动',sheet:true,body:`
+          <p class="hint">长按收藏或取消，空位按运动天数补齐。</p>
+          <div class="favorite-list scroll">
+            ${manual.length?'<h3>已收藏</h3>'+render(manual,true):''}
+            ${auto.length?'<h3>自动补齐</h3>'+render(auto,false):''}
+          </div>
+          ${button('dismiss','完成','完成','favorite-done')}`};
+      }
+      goBackTarget() { return '返回原型预览' }
+      panelData(panel) {
+        if (panel.type==='favorites') return this.favoritesPanel();
+        if (panel.type!=='preview') return super.panelData(panel);
+        return {
+          title:'原型预览', sheet:true,
+          body:'<p class="hint">使用模拟数据，刷新后还原。点按运动编辑，长按收藏或取消。</p>'+
+            button('theme',themeLabel(),icon(darkMode()?'sun':'moon')+themeLabel(),'preview-option')+
+            button('reset','还原示例',icon('rotate-cw')+'还原示例','preview-option')+
+            button('dismiss','继续预览','继续预览','add-child')
+        };
+      }
+      act(action,id,target) {
+        if (action!=='undo-favorite') {
+          clearTimeout(this.timer);
+          this.node.querySelector('.notice').textContent = '';
+          this.undoList = null;
+        }
+        if (action==='favorites') return this.push({type:'favorites'});
+        if (action==='favorite') {
+          this.toggleFavorite(id,false);
+          this.showPanel();
+          this.refocus(target);
+          return;
+        }
+        if (action==='undo-favorite') {
+          if (!this.undoList) return;
+          this.favorites = this.undoList;
+          this.undoList = null;
+          this.refreshCommon();
+          return this.say('已撤销');
+        }
+        if (action==='draft-favorite') {
+          const p = this.panel;
+          p.favorite = !(p.favorite ?? this.favorites.includes(p.draft.id));
+          this.showPanel();
+          return this.refocus(target);
+        }
+        if (action==='reset') return mountDemo();
+        if (action==='theme') {
+          setTheme(!darkMode());
+          return this.dismiss();
+        }
+        super.act(action,id,target);
+      }
+    }
+    function mountDemo() {
+      const demo = new LinkedFavorites();
+      const node = document.createElement('div');
+      document.getElementById('device').replaceChildren(node);
+      demo.mount(node);
+    }
+    document.getElementById('icons').innerHTML = symbols;
+    document.getElementById('reset').insertAdjacentHTML('afterbegin',icon('rotate-cw'));
+    document.getElementById('reset').addEventListener('click',mountDemo);
+    themeButton.addEventListener('click',() => setTheme(!darkMode()));
+    setTheme(matchMedia('(prefers-color-scheme: dark)').matches);
+    mountDemo();
+  </script>
+</body>
+</html>
