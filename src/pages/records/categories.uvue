@@ -4,11 +4,9 @@ import { backOrRedirect } from '../../services/page-back.ts';
 import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
 import { nextCategoryOrder } from '../../services/category-order.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
-import { categoryColorPresets, categoryIconColor } from '../../services/icons/category-colors.ts';
+import { categoryColorPresets } from '../../services/icons/category-colors.ts';
 import { useCategoryRemoval } from '../../services/category-removal.ts';
-import AppIcon from '../../components/AppIcon.uvue';
-import CategoryEditorHeading from '../../components/CategoryEditorHeading.uvue';
-import PagerRows from '../../components/PagerRows.uvue';
+import { useCategoryRows } from './services/category-rows.ts';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import ExerciseMinuteSwitch from '../../components/ExerciseMinuteSwitch.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
@@ -53,7 +51,7 @@ const type = ref('');
 const title = ref('分类管理');
 const isExerciseType = computed(() => type.value === 'exercise_type');
 const measureInMinutes = ref(false);
-const showDetails = ref(false);
+const minuteHelpOpen = ref(false);
 onLoad(options => {
   const key = options?.dictType;
   if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(categoryTitles, key)) {
@@ -76,9 +74,10 @@ const rows = ref<any[]>([]),
   saving = ref(false),
   formError = ref(''),
   saved = ref(false);
-const editorContext = computed(() => form.value?.parentId
-  ? rows.value.find(item => item.id === form.value.parentId)?.dictLabel || title.value
-  : title.value);
+const editorBadge = computed(() => form.value?.isReadonly === 1 ? '只读' : form.value && isPreset(form.value) ? '预设' : '');
+const parentName = computed(() => form.value?.parentId
+  ? rows.value.find(item => item.id === form.value.parentId)?.dictLabel
+  : '');
 const page = ref(0);
 const total = ref<number | null>(null);
 const ended = ref(false);
@@ -177,9 +176,10 @@ const filtered = computed(() => {
   }
   return displayed.filter(item => item.isEnabled === status);
 });
+const visibleRows = useCategoryRows(filtered, 12);
 const categoryGroups = computed(() => {
   const status = childStatus.value === '全部' ? null : childStatus.value === '已启用' ? 1 : 0;
-  return filtered.value.map(root => {
+  return visibleRows.value.map(root => {
     const group = groups.value[root.id];
     const expanded = expandedIds.value.includes(root.id);
     const source = group?.loaded || expanded ? group?.items || [] : previews.value[root.id] || [];
@@ -200,11 +200,12 @@ const categoryGroups = computed(() => {
     };
   });
 });
+const groupRows = computed(() => categoryGroups.value.flatMap(group => expandedIds.value.includes(group.root.row.id)
+  ? [group.root.row, ...group.children.map(child => child.row)] : [group.root.row]));
 // 其他写入可能改变当前行在筛选列表中的位置，此时原按钮坐标已失效。
 const removalIndex = computed(() => {
   if (!removal.value) return -1;
-  const items = hierarchical.value ? categoryGroups.value.flatMap(group => expandedIds.value.includes(group.root.row.id)
-    ? [group.root.row, ...group.children.map(child => child.row)] : [group.root.row]) : filtered.value;
+  const items = hierarchical.value ? groupRows.value : visibleRows.value;
   return items.findIndex(item => item.id === removal.value?.item.id);
 });
 watch([removal, removalIndex], ([target, index], [previous, previousIndex]) => {
@@ -307,21 +308,19 @@ function open(item = null, parentId?: string) {
   if (item && ((item.isReadonly === 1 && !(isExerciseType.value && item.parentId)) || pendingStatus.value[item.id] !== undefined || deleting.value[item.id])) return;
   dismissRemoval();
   saved.value = false;
-  showDetails.value = false;
   formError.value = '';
   originalCategory = item ? { ...item } : null;
   measureInMinutes.value = measuresMinutes(item?.extraData);
+  minuteHelpOpen.value = false;
   form.value = item
     ? { ...item }
     : {
         dictType: type.value,
         parentId,
         dictLabel: '',
-        dictValue: '',
         color: categoryColorPresets(type.value)[0],
         icon: '',
         isEnabled: 1,
-        remark: '',
       };
 }
 async function newCategoryOrder(parentId?: string) {
@@ -510,33 +509,36 @@ async function remove(item) {
           </view>
         </template>
         <view v-if="filtered.length && !hierarchical" class="category-rows" :class="themeClass('category-rows')">
-          <PagerRows :items="filtered" :batch-size="12">
-            <template #default="{ rows: visibleRows }">
-              <CategoryListRow v-for="(item, index) in visibleRows" :key="item.id" :item="item" :divided="index > 0"
-                :removable="canRemove(item)" :disabled="!loadedType" :pending="pendingStatus[item.id] !== undefined"
-                :deleting="!!deleting[item.id]" :revealed="revealedId === item.id"
-                @edit="open(item)" @toggle="toggle(item, $event)" @reveal="reveal($event ? item.id : '')" @remove="askRemoval(item, $event)" />
-            </template>
-          </PagerRows>
+          <CategoryListRow v-for="(item, index) in visibleRows" :key="item.id" :item="item" :divided="index > 0"
+            :removable="canRemove(item)" :disabled="!loadedType" :pending="pendingStatus[item.id] !== undefined"
+            :deleting="!!deleting[item.id]" :revealed="revealedId === item.id"
+            @edit="open(item)" @toggle="toggle(item, $event)" @reveal="reveal($event ? item.id : '')" @remove="askRemoval(item, $event)" />
         </view>
-        <PagerRows v-else-if="filtered.length" :items="categoryGroups" :batch-size="12">
-          <template #default="{ rows: visibleGroups }">
-            <CategoryGroupList v-model:expanded="expandedIds" :groups="visibleGroups" :revealed-id="revealedId"
-              @reveal="reveal" @remove="askRemoval" @expand="ensureChildren(type, $event)"
-              @open="openChild" @add="open(null, $event)" @retry="loadChildren(type, $event, true)">
-              <template #actions="{ item }">
-                <view class="category-actions">
-                  <MobileSwitch :checked="item.isEnabled === 1" :disabled="!loadedType || deleting[item.id]"
-                    :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
-                    @change="toggle(item, $event.detail.value)" />
-                  <MobileButton v-if="item.isReadonly !== 1 || (isExerciseType && item.parentId)"
-                    label="编辑分类" icon="aio:edit-square" variant="ghost" :loading="!!deleting[item.id]"
-                    :interaction-locked="pendingStatus[item.id] !== undefined" :disabled="!loadedType" @click="open(item)" />
-                </view>
-              </template>
-            </CategoryGroupList>
+        <CategoryGroupList v-else-if="filtered.length" v-model:expanded="expandedIds" :groups="categoryGroups" :revealed-id="revealedId"
+          @reveal="reveal" @remove="askRemoval" @expand="ensureChildren(type, $event)"
+          @open="openChild" @add="open(null, $event)" @retry="loadChildren(type, $event, true)">
+          <!-- #ifdef MP-WEIXIN -->
+          <!-- 分批加载和展开会连续更新页面。按 ID 分发行内操作，避免微信异步回填时丢失开关和编辑按钮的属性。 -->
+          <view v-for="item in groupRows" :key="item.id" :slot="'actions-' + item.id">
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <template #actions="{ item }">
+          <!-- #endif -->
+            <view class="category-actions">
+              <MobileSwitch :checked="item.isEnabled === 1" :disabled="!loadedType || deleting[item.id]"
+                :readonly="pendingStatus[item.id] !== undefined" :aria-label="'启用分类：' + item.dictLabel"
+                @change="toggle(item, $event.detail.value)" />
+              <MobileButton v-if="item.isReadonly !== 1 || (isExerciseType && item.parentId)"
+                label="编辑分类" icon="aio:edit-square" variant="ghost" :loading="!!deleting[item.id]"
+                :interaction-locked="pendingStatus[item.id] !== undefined" :disabled="!loadedType" @click="open(item)" />
+            </view>
+          <!-- #ifndef MP-WEIXIN -->
           </template>
-        </PagerRows>
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
+          </view>
+          <!-- #endif -->
+        </CategoryGroupList>
         <LoadMore v-if="!!loadedType" :has-more="hasMore" :loading="loadingMore"
           :error="moreError" @load="loadMore(true)" />
       </PageState>
@@ -558,29 +560,23 @@ async function remove(item) {
       </FilterSheet>
       <ModalMotion>
         <AdaptiveModal ref="modalMotion0" v-if="form" dense plain blur-backdrop :max-width="440" :label="form.id ? '编辑分类' : '新增分类'"
-          :content-key="String(showDetails) + formError" :busy="formBusy" @close="form = null">
-          <CategoryEditorHeading :icon="form.icon" :color="categoryIconColor(type, form.color)"
-            :title="form.id ? '编辑' : '新增'" :caption="editorContext" :badge="form.isReadonly === 1 ? '只读' : isPreset(form) ? '预设' : ''">
-            <MobileSwitch label="启用" aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy || saved"
-              @change="form.isEnabled = $event.detail.value ? 1 : 0" />
-          </CategoryEditorHeading>
+          :content-key="formError + ':' + minuteHelpOpen" :busy="formBusy" @close="form = null">
           <FormField :required="isRequired('recordCategory', 'dictLabel')" label="名称" placeholder="输入分类名称"
-            :disabled="form.isReadonly === 1 || formBusy || saved" v-model="form.dictLabel" />
-          <ExerciseMinuteSwitch v-if="isExerciseType && form.parentId" :checked="measureInMinutes" :disabled="formBusy || saved"
-            @change="measureInMinutes = $event" />
-          <template v-if="form.isReadonly !== 1">
-            <CategoryAppearancePicker compact :dict-type="form.dictType || type" v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy || saved" />
-            <button class="category-details" hover-class="none" role="button" aria-label="分类标识和备注"
-              :aria-expanded="showDetails" :disabled="formBusy" @click="showDetails = !showDetails">
-              <text class="details-label" :style="{ color: themePalette().navigationColor }">分类标识和备注</text>
-              <text class="details-summary" :style="{ color: themePalette().secondaryTextColor }" :max-lines="1">{{ showDetails ? '' : form.remark || form.dictValue ? '已填写' : '选填' }}</text>
-              <AppIcon :name="showDetails ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="14" :color="themePalette().secondaryTextColor" />
-            </button>
-            <view v-if="showDetails">
-              <FormField label="分类标识" :disabled="formBusy || saved" v-model="form.dictValue" />
-              <FormField compact label="备注" kind="textarea" textarea-size="compact" :disabled="formBusy || saved" v-model="form.remark" />
-            </view>
-          </template>
+            :display-label="parentName ? '名称（' + parentName + '）' : '名称'"
+            :disabled="form.isReadonly === 1 || formBusy || saved" v-model="form.dictLabel">
+            <template v-if="editorBadge" #labelAction>
+              <text class="category-badge" :style="{ color: themePalette().secondaryTextColor, backgroundColor: themePalette().backgroundColor }">{{ editorBadge }}</text>
+            </template>
+          </FormField>
+          <CategoryAppearancePicker v-if="form.isReadonly !== 1" personal :dict-type="form.dictType || type"
+            v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy || saved" />
+          <ExerciseMinuteSwitch v-if="isExerciseType && form.parentId" v-model:expanded="minuteHelpOpen"
+            :checked="measureInMinutes" :disabled="formBusy || saved" @change="measureInMinutes = $event" />
+          <view class="ui-row category-enabled">
+            <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">启用</text>
+            <MobileSwitch aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy || saved"
+              @change="form.isEnabled = $event.detail.value ? 1 : 0" />
+          </view>
           <text v-if="isPrivate(form) && hasKnownChildren(form)" class="details-hint" :style="{ color: themePalette().secondaryTextColor }">有子分类时无法删除此项。</text>
           <text v-if="formError" class="error ui-mt-sm ui-type-body" role="alert">{{ formError }}</text>
           <template #footer>
@@ -601,7 +597,6 @@ async function remove(item) {
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
-@use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/skeleton' as skeleton;
 @use '../../styles/spacing.scss';
@@ -631,29 +626,9 @@ async function remove(item) {
   border-radius: $space-switchTrackHeight;
   margin-right: ($space-controlMin - $space-switchTrackWidth) * .5;
 }
-.category-details {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: $space-inline;
-  width: 100%;
-  min-height: $space-controlMin;
-  padding: 0;
-  margin: 0;
-  @include button-background(transparent);
-  @include borderless-button;
-}
+.category-badge { @include type-style('badge'); padding: $space-micro $space-fieldLabel; border-radius: 6px; }
+.category-enabled { align-items: center; justify-content: space-between; }
 .details-hint { @include type-style('caption'); }
-.details-label { @include type-style('label'); flex-shrink: 0; }
-.details-summary {
-  @include type-style('caption');
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .error {
   color: #e05252;
 }

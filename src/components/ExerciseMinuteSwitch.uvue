@@ -3,28 +3,31 @@ import MobileButton from './MobileButton.uvue';
 import MobileSwitch from './MobileSwitch.uvue';
 import { themePalette } from '../services/theme.ts';
 
-defineProps<{ checked: boolean; disabled?: boolean }>();
-const emit = defineEmits(['change']);
-function explainMinutes() {
-  uni.showModal({ title: '按分钟计量', content: '在时迹中添加这项运动时，数量默认填入时迹的总分钟数，可修改。', showCancel: false });
-}
+defineProps<{ checked: boolean; expanded: boolean; disabled?: boolean }>();
+const emit = defineEmits(['change', 'update:expanded']);
 </script>
 
 <template>
-  <view class="ui-field-row exercise-minutes">
-    <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">按分钟计量</text>
-    <MobileButton label="按分钟计量说明" icon="ant-design:question-circle-outlined" variant="quiet" @click="explainMinutes" />
-    <view class="switch-control">
-      <MobileSwitch aria-label="按分钟计量" :checked="checked" :disabled="disabled"
-        @change="emit('change', $event.detail.value)" />
+  <view class="ui-form-field">
+    <view class="ui-row exercise-minutes">
+      <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">按分钟计量</text>
+      <MobileButton label="按分钟计量说明" icon="ant-design:question-circle-outlined" variant="quiet"
+        :aria-expanded="expanded" :icon-color="expanded ? themePalette().accentColor : undefined"
+        @click="emit('update:expanded', !expanded)" />
+      <view class="switch-control">
+        <MobileSwitch aria-label="按分钟计量" :checked="checked" :disabled="disabled"
+          @change="emit('change', $event.detail.value)" />
+      </view>
     </view>
+    <text v-if="expanded" class="ui-type-caption" role="status" aria-live="polite"
+      :style="{ color: themePalette().secondaryTextColor }">在时迹中添加这项运动时，数量默认填入时迹的总分钟数，可修改。</text>
   </view>
 </template>
 
 <style scoped lang="scss">
 @use '../styles/spacing.scss';
 @use '../styles/typography' as *;
-@include type-utilities('body');
+@include type-utilities('body', 'caption');
 .exercise-minutes { align-items: center; }
 .switch-control { margin-left: auto; }
 </style>

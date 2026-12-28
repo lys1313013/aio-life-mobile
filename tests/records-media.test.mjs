@@ -87,3 +87,9 @@ test('个人分类编辑保留未改动的预设字段并显式清除自定义�
   const row = { id: '83', dictLabel: '跑步', isEnabled: 1, color: '#f0f', icon: 'run', sortOrder: 20 }
   assert.deepEqual(categoryChanges(row, { ...row, sortOrder: 0, isEnabled: 0, icon: '' }), { id: '83', isEnabled: 0, icon: null })
 })
+
+test('个人分类改名不会覆盖分类标识和备注', async () => {
+  const { categoryChanges } = await service('exercise')
+  const row = { id: '83', dictLabel: '跑步', dictValue: 'run', remark: '模拟备注' }
+  assert.deepEqual(categoryChanges(row, { dictLabel: '慢跑', dictValue: '', remark: '' }), { id: '83', dictLabel: '慢跑' })
+})

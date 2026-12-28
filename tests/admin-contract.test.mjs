@@ -40,8 +40,10 @@ test('公共分类覆盖使用模板ID且未改父级不发送，未知和用户
 })
 test('时迹分类按序号展示，父在子前，只有管理员提交排序',() => {
  const rows=[{id:'1',parentId:null,sortOrder:0,preset:true},{id:'2',parentId:null,sortOrder:10,preset:false},{id:'3',parentId:'1',sortOrder:0,preset:false}]
- const form = { name: '阅读', color: '#123456', sortOrder: 20 }
+ const form = { name: '阅读', color: '#123456', sortOrder: 20, description: '模拟说明' }
  assert.equal('sortOrder' in categoryPayload(form, null), false)
+ assert.equal('description' in categoryPayload(form, null), false)
+ assert.equal(categoryPayload(form, null, true).description, '模拟说明')
  assert.equal(categoryPayload(form, null, true).sortOrder, 20)
  assert.deepEqual(orderCategories([...rows].reverse()).map(row=>row.id),['1','3','2'])
 })
@@ -96,7 +98,10 @@ test('管理员CRUD与个人/公共分类接口分离，不将长ID转number',as
  assert.equal('sortOrder' in calls.at(-1)[2], false)
  const originalCategory = { id, name: '分类', color: '#427bea', description: '说明', isTrackTime: 1, sortOrder: 10, parentId: '9', inheritParent: true, preset: true }
  await categories.saveCategory({ ...originalCategory, description: '', isTrackTime: 0, sortOrder: 0, parentId: '', inheritParent: false }, originalCategory)
- assert.deepEqual(calls.at(-1)[2], { id, templateId: id, description: null, isTrackTime: 0, parentId: null, inheritParent: false })
+ assert.deepEqual(calls.at(-1)[2], { id, templateId: id, isTrackTime: 0, parentId: null, inheritParent: false })
+ const publicCategory = { id, name: '公共分类', color: '#427bea', description: '说明', parentId: null }
+ await categories.saveCategory({ name: publicCategory.name, color: publicCategory.color, description: '' }, publicCategory, true)
+ assert.deepEqual(calls.at(-1), ['/timeTrackerCategory/admin/' + id, 'PUT', { description: null }])
  delete globalThis.__adminMock
 })
 

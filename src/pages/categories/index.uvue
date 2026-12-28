@@ -16,8 +16,9 @@ import FormField from '../../components/FormField.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import CategoryIcon from '../../components/CategoryIcon.uvue';
+import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import CategoryColorPalette from '../../components/CategoryColorPalette.uvue';
-import CategoryEditorHeading from '../../components/CategoryEditorHeading.uvue';
+import AdminCategoryHeading from './AdminCategoryHeading.uvue';
 import CategorySwipeRow from '../../components/CategorySwipeRow.uvue';
 import { useCategoryRemoval } from '../../services/category-removal.ts';
 import { useRowMenuAnchor } from '../../services/row-action-menu.ts';
@@ -135,10 +136,10 @@ let active = true;
 let visible = true;
 let owner = '';
 let rowRevision = 0;
-const icons = Object.keys(catalog.icons);
+const icons = computed(() => Object.keys(catalog.icons));
 // 与 Web 我的分类保持相同的预设色；已有自定义色不做转换。
 const colorPresets = ['#1890ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#eb2f96', '#fa8c16', '#a0d911', '#2f54eb'];
-const filteredIcons = computed(() => icons.filter((icon) => icon.toLowerCase().includes(iconSearch.value.trim().toLowerCase())));
+const filteredIcons = computed(() => icons.value.filter((icon) => icon.toLowerCase().includes(iconSearch.value.trim().toLowerCase())));
 function openIconPicker() {
   iconSearch.value = '';
   iconPickerOpen.value = true;
@@ -251,11 +252,11 @@ function edit(row = null, parentId = '') {
         name: '',
         color: '#427bea',
         icon: '',
-        description: '',
         isTrackTime: 0,
         isEnabled: 1,
       };
   if (admin.value && !row) {
+    form.value.description = '';
     form.value.sortOrder = nextCategoryOrder(rows.value.filter(item => (item.parentId || '') === parentId));
   }
   editorError.value = '';
@@ -509,15 +510,15 @@ function privateCategory(row) {
       @close="opened = false"
     >
       <view class="category-editor">
-        <CategoryEditorHeading :title="form.name || '新分类'" :icon="form.icon" :color="form.color"
-          :caption="form.icon ? '更换图标' : '选择图标'" pick-icon :disabled="saving" @pick="openIconPicker">
+        <AdminCategoryHeading v-if="admin" :title="form.name || '新分类'" :icon="form.icon" :color="form.color"
+          :disabled="saving" @pick="openIconPicker">
           <view class="category-actions">
             <MobileButton label="自定义图标" icon="aio:edit-square" variant="ghost" :aria-expanded="showIconValue"
               :disabled="saving" @click="showIconValue = !showIconValue" />
             <MobileButton v-if="form.icon" label="清除图标" icon="ant-design:clear-outlined" variant="ghost" :disabled="saving" @click="form.icon = ''" />
           </view>
-        </CategoryEditorHeading>
-        <FormField v-if="showIconValue" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
+        </AdminCategoryHeading>
+        <FormField v-if="admin && showIconValue" label="图标名称" v-model="form.icon" placeholder="如 lucide:book-open" :disabled="saving" />
         <FormField :required="isRequired('category', 'name')" label="分类名称" display-label="名称" v-model="form.name" :disabled="saving" />
         <CategoryField
           label="上级分类"
@@ -528,7 +529,9 @@ function privateCategory(row) {
           :disabled="saving"
           @update:model-value="selectParent"
         />
-        <FormField :required="isRequired('category', 'color')" label="颜色">
+        <CategoryAppearancePicker v-if="!admin" personal dict-type="default" :color-options="colorPresets"
+          :required="isRequired('category', 'color')" v-model:icon="form.icon" v-model:color="form.color" :disabled="saving" />
+        <FormField v-else :required="isRequired('category', 'color')" label="颜色">
           <template #labelAction>
             <button hover-class="none" role="button" class="category-inline-action" :class="themeClass('category-inline-action')" :disabled="saving" :aria-expanded="showColorValue" aria-label="自定义颜色" @click="showColorValue = !showColorValue">
               <view class="category-current-color" :style="{ backgroundColor: form.color }" />
@@ -537,23 +540,23 @@ function privateCategory(row) {
           </template>
           <CategoryColorPalette v-model="form.color" :colors="colorPresets" :columns="5" :disabled="saving" />
         </FormField>
-        <FormField v-if="showColorValue" label="自定义颜色值" v-model="form.color" placeholder="#1890ff" :disabled="saving" />
+        <FormField v-if="admin && showColorValue" label="自定义颜色值" v-model="form.color" placeholder="#1890ff" :disabled="saving" />
         <view class="category-toggles">
           <view class="category-toggle">
             <text class="category-toggle-label" :class="themeClass('category-toggle-label')">显示时长统计卡</text>
             <MobileSwitch :checked="form.isTrackTime === 1" :disabled="saving" aria-label="显示时长统计卡" @change="(event) => (form.isTrackTime = event.detail.value ? 1 : 0)" />
           </view>
           <view class="category-toggle">
-            <text class="category-toggle-label" :class="themeClass('category-toggle-label')">启用分类</text>
+            <text class="category-toggle-label" :class="themeClass('category-toggle-label')">{{ admin ? '启用分类' : '启用' }}</text>
             <MobileSwitch :checked="form.isEnabled === 1" :disabled="saving" aria-label="启用分类" @change="(event) => (form.isEnabled = event.detail.value ? 1 : 0)" />
           </view>
         </view>
-        <button hover-class="none" role="button" class="category-description-toggle" :disabled="saving" :aria-expanded="showDescription" aria-label="分类描述" @click="showDescription = !showDescription">
+        <button v-if="admin" hover-class="none" role="button" class="category-description-toggle" :disabled="saving" :aria-expanded="showDescription" aria-label="分类描述" @click="showDescription = !showDescription">
           <text class="category-toggle-label" :class="themeClass('category-toggle-label')">描述</text>
           <text class="category-description-summary" :class="themeClass('category-description-summary')">{{ form.description ? '已填写' : '选填' }}</text>
           <AppIcon :name="showDescription ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="12" />
         </button>
-        <FormField v-if="showDescription" textarea-size="compact" label="描述" hide-label kind="textarea" v-model="form.description" :disabled="saving" />
+        <FormField v-if="admin && showDescription" textarea-size="compact" label="描述" hide-label kind="textarea" v-model="form.description" :disabled="saving" />
         <FormField v-if="admin" label="排序" :model-value="String(form.sortOrder || 0)" input-type="number" :disabled="saving" @update:model-value="(value) => (form.sortOrder = Number(value))" />
         <text v-if="editorError" class="category-error ui-mb-section ui-type-body" role="alert">{{ editorError }}</text>
       </view>

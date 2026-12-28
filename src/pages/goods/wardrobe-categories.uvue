@@ -17,11 +17,10 @@ import iconCatalog from '../../services/icons/catalog.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
 import { session } from '../../services/session.ts';
 import CategoryGroupList from '../../components/CategoryGroupList.uvue';
-import CategoryEditorHeading from '../../components/CategoryEditorHeading.uvue';
 import { useCategoryRemoval } from '../../services/category-removal.ts';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import WardrobeCategoryOptions from './WardrobeCategoryOptions.uvue';
-import { categoryArt, wardrobeIcons } from './services/wardrobe/category-art.ts';
+import { wardrobeIcons } from './services/wardrobe/category-art.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 import { fetchWardrobeCategories, saveCategory, deleteCategory } from './services/wardrobe/index.ts';
 
@@ -84,7 +83,6 @@ const selectedParent = computed(() => parentOptions.value.find(row => row.id ===
 const parentName = computed(() => selectedParent.value?.name || '无');
 const parentVisual = computed(() => selectedParent.value ? visualFor(selectedParent.value) : null);
 const iconLabel = computed(() => wardrobeIcons.find(item => item.icon === form.value.icon)?.name || (form.value.icon ? '更换图标' : '无'));
-const editorArt = computed(() => categoryArt(form.value, isDark.value));
 const detailVisual = computed(() => original.value ? visualFor(original.value) : null);
 
 function back() {
@@ -261,7 +259,6 @@ async function removeCategory(row: Category) {
         <ModalMotion>
           <AdaptiveModal ref="editor" v-if="modal === 'category'" label="衣橱分类编辑" dense plain blur-backdrop :max-width="440"
             :busy="busy" :content-key="formError" @close="modal = ''">
-            <CategoryEditorHeading :title="original ? '编辑' : '新增'" caption="衣橱分类" :icon="editorArt.icon" :color="editorArt.color" />
             <FormField :required="isRequired('wardrobe', 'name')" label="名称" placeholder="输入分类名称" v-model="form.name" :disabled="busy" />
             <FormField label="图标">
               <button hover-class="none" role="button" class="choice" :class="themeClass('choice')" aria-haspopup="dialog"

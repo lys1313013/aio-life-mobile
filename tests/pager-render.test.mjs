@@ -1,8 +1,11 @@
 import { createScrollLower } from '../src/services/scroll-lower.ts'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
-import { buildSync } from 'esbuild'
-import { effectScope, nextTick, reactive, ref } from 'vue'
+import { parse } from '@vue/compiler-sfc'
+import { buildSync, transformSync } from 'esbuild'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import { fixedPagerItems, usePagerPanes } from '../src/services/list-blocks.ts'
 import { setup } from './support/uvue-setup.mjs'
 
@@ -236,33 +239,82 @@ test('微信衣橱目录插入分类时，滑动和落位均以分类 ID 为准�
   await pending
 })
 
+const require = createRequire(import.meta.url)
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js')
+function categoryModule(source, vue) {
+  const { code } = transformSync(source, { loader: 'ts', format: 'cjs' })
+  const module = { exports: {} }
+  new Function('module', 'require', code)(module, () => vue)
+  return module.exports
+}
+
+function categoryRows(platform, source, tick = nextTick) {
+  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
+  const script = readFileSync('src/pages/records/services/category-rows.ts', 'utf8')
+  const api = categoryModule(preprocess(script, context, { type: 'js' }), { computed, ref, watch, nextTick: tick })
+  return api.useCategoryRows(source, 8)
+}
+
+test('微信运动分类在页面渲染时直接传递分组和每行操作，无需等待作用域插槽回填', () => {
+  const { compile } = require('@dcloudio/uni-mp-compiler')
+  const context = initScopedPreContext('mp-weixin', {}, undefined, true).preUVueContext
+  const filename = 'src/pages/records/categories.uvue'
+  const { descriptor } = parse(readFileSync(filename, 'utf8'))
+  const { code } = compile(preprocess(descriptor.template.content, context, { type: 'html' }), {
+    filename, mode: 'module', isX: true, isNativeTag: tag => ['view', 'text', 'button', 'template', 'slot'].includes(tag),
+  })
+  // 微信每次重绘都会清理上次的组件属性表。只收集本轮同步生成的属性，暂不执行作用域插槽。
+  const props = []
+  const { render } = categoryModule(code, {
+    e: Object.assign, f: (rows, fn) => rows.map(fn), o: fn => fn, p: data => props.push(data), w: () => undefined,
+  })
+  const root = { id: '9007199254741000', dictLabel: '走跑与户外', isEnabled: 1 }
+  const child = { id: '9007199254741001', parentId: root.id, dictLabel: '跑步', isEnabled: 0 }
+  const groups = [{ root: { row: root }, children: [{ row: child }] }]
+  const page = {
+    title: '运动分类', loadedType: 'exercise_type', isExerciseType: true, hierarchical: true, groupedLayout: true,
+    filtered: [root], categoryGroups: groups, expandedIds: [root.id], groupRows: [root, child],
+    pendingStatus: {}, deleting: {}, statuses: ['全部'], spacing: require('../src/styles/spacing.json'), themePalette: () => ({}),
+  }
+  for (const loading of [true, false]) {
+    props.length = 0
+    render({ ...page, loading }, [])
+    assert.equal(props.find(p => p.groups)?.groups, groups)
+    assert.deepEqual(props.filter(p => 'checked' in p).map(p => [p['aria-label'], p.checked]),
+      [['启用分类：走跑与户外', true], ['启用分类：跑步', false]])
+    assert.equal(props.filter(p => p.label === '编辑分类').length, 2)
+  }
+})
+
 test('微信分类页先显示首屏，追加、换页和卸载不会截断旧行或补入过期行', async t => {
   const scope = effectScope()
   t.after(() => scope.stop())
-  const props = reactive({ items: items(30), batchSize: 8 })
+  const source = ref([])
   const pending = []
-  const rows = scope.run(() => setup('components/PagerRows', {
-    defineProps: () => props, nextTick: () => new Promise(resolve => pending.push(resolve)),
-  }, 'rows'))
+  const rows = scope.run(() => categoryRows('mp-weixin', source, () => new Promise(resolve => pending.push(resolve))))
   const advance = async () => { pending.shift()(); await nextTick() }
+  assert.deepEqual(rows.value, [])
+  source.value = items(30)
+  await nextTick()
   assert.equal(rows.value.length, 8)
   await advance()
   assert.equal(rows.value.length, 16)
-  props.items = items(2, 'new')
+  source.value = items(2, 'new')
   await nextTick()
   await advance()
   assert.equal(pending.length, 0)
-  assert.equal(rows.value, props.items)
-  props.items.push(...items(28, 'more'))
+  assert.equal(rows.value, source.value)
+  source.value.push(...items(28, 'more'))
   await nextTick()
   for (const length of [8, 16, 24]) {
     assert.equal(rows.value.length, length)
     await advance()
   }
-  assert.equal(rows.value, props.items)
-  props.items = items(30, 'replace')
-  assert.equal(rows.value, props.items)
-  props.items.push(...items(30, 'next'))
+  assert.equal(rows.value, source.value)
+  source.value = items(30, 'replace')
+  assert.equal(rows.value, source.value)
+  source.value.push(...items(30, 'next'))
   await nextTick()
   assert.ok(rows.value.length >= 30)
   scope.stop()
@@ -271,9 +323,9 @@ test('微信分类页先显示首屏，追加、换页和卸载不会截断旧�
 })
 
 test('H5 分类页直接保留完整列表', () => {
-  const props = { items: items(30), batchSize: 8 }
-  const rows = setup('components/PagerRows', { defineProps: () => props }, 'rows', 'h5')
-  assert.equal(rows.value, props.items)
+  const source = ref(items(30))
+  const rows = categoryRows('h5', source)
+  assert.equal(rows.value, source.value)
 })
 
 test('微信运动日历在统计到齐后准备相邻月，跨年翻页时保留相邻月份且不越界', t => {

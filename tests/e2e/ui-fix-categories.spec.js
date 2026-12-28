@@ -207,6 +207,7 @@ test('个人时迹新增由服务端按最终选择的父级分配顺序', async
   await expect(editor).toHaveCount(0);
   expect(writes).toEqual([expect.objectContaining({ name: '通勤', parentId: categoryRows[0].id })]);
   expect(writes[0]).not.toHaveProperty('sortOrder');
+  expect(writes[0]).not.toHaveProperty('description');
 });
 
 test('admin moves public siblings with a single request and keeps the saved order in the editor', async ({ page, apiMock }) => {

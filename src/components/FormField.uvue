@@ -259,8 +259,10 @@ function change(event) {
   color: #eeeeef;
 }
 .form-field-label {
+  min-width: 0;
+  flex-shrink: 1;
+  @include wrap-long-text;
   @include type-style('label');
-
 }
 .form-field-heading {
   margin-bottom: $space-fieldLabel;

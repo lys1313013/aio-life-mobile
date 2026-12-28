@@ -96,7 +96,8 @@ function toggle(id: string) {
               </view>
               <AppIcon v-else-if="entry.showDetail" name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
             </button>
-            <slot name="actions" :item="entry.row" />
+            <slot v-if="$slots.actions" name="actions" :item="entry.row" />
+            <slot v-else :name="'actions-' + entry.row.id" />
           </view>
         </CategorySwipeRow>
         <view v-if="card.labels.length" class="category-preview">

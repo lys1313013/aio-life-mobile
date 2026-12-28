@@ -393,6 +393,11 @@ test('用户字典管理运动类型可配置按分钟计量，保存并回显�
   await page.getByRole('button',{name:'管理走跑与户外子分类'}).click();
   await edit.click();
   await expect(minutes).not.toBeChecked();
+  const help = dialog.getByRole('button', { name: '按分钟计量说明', exact: true });
+  await help.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.getByText(/数量默认填入时迹的总分钟数/)).toBeVisible();
+  await expect(minutes).not.toBeChecked();
   await minutes.click();
   await expect(minutes).toBeChecked();
   await waitForMotion(page);
@@ -401,6 +406,8 @@ test('用户字典管理运动类型可配置按分钟计量，保存并回显�
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual([{ extraData: '{"keep":7,"measureInMinutes":true}' }]);
   await edit.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog.getByText(/数量默认填入时迹的总分钟数/)).toHaveCount(0);
   await expect(minutes).toBeChecked();
   await minutes.click();
   await save.click();

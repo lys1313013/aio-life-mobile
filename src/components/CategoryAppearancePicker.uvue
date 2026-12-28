@@ -10,11 +10,21 @@ import MobileButton from './MobileButton.uvue';
 import ModalMotion from './ModalMotion.uvue';
 import catalog, { dictIconPresets } from '../services/icons/catalog.ts';
 import { categoryColorPresets, categoryIconColor } from '../services/icons/category-colors.ts';
+import { modalAvailableHeight } from '../services/mobile-ui.ts';
 import { isDark, themeClass, themePalette } from '../services/theme.ts';
 import { useWindowResize } from '../services/window-resize.ts';
 import spacing from '../styles/spacing.json';
+import typography from '../styles/typography.json';
 
-const props = defineProps<{ dictType: string; icon?: string; color?: string; disabled?: boolean; compact?: boolean }>();
+const props = defineProps<{
+  dictType: string;
+  icon?: string;
+  color?: string;
+  colorOptions?: string[];
+  required?: boolean;
+  disabled?: boolean;
+  personal?: boolean;
+}>();
 const emit = defineEmits(['update:icon', 'update:color']);
 const opened = ref(false);
 const draftIcon = ref('');
@@ -22,16 +32,18 @@ const draftColor = ref('');
 const search = ref('');
 const expanded = ref(false);
 const advanced = ref(false);
-const width = ref(uni.getWindowInfo().windowWidth);
-useWindowResize(() => { width.value = uni.getWindowInfo().windowWidth; });
+const viewport = ref(uni.getWindowInfo());
+useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
 const maxWidth = 440;
-// 每个选项至少 44px，窄屏的 12 种颜色按 4 列排列，其他宽度用 6 列。
+// 图标和颜色都保留最小点击区，色板按可用宽度均分为完整的行。
 const columns = computed(() => {
-  const available = Math.min(maxWidth, width.value - 2 * spacing.overlayInline) - 2 * spacing.modal;
+  const available = Math.min(maxWidth, viewport.value.windowWidth - 2 * spacing.overlayInline) - 2 * spacing.modal;
   const count = Math.floor(available / spacing.controlMin);
   return count >= 8 ? 8 : Math.max(1, Math.min(6, count));
 });
-const colors = computed(() => categoryColorPresets(props.dictType));
+const colors = computed(() => props.colorOptions?.length ? props.colorOptions : categoryColorPresets(props.dictType));
+const colorRows = computed(() => Math.ceil(colors.value.length / Math.min(6, columns.value)));
+const colorColumns = computed(() => Math.ceil(colors.value.length / colorRows.value));
 const currentColor = computed(() => categoryIconColor(props.dictType, props.color) || '');
 function presetColor(color?: string) {
   const value = (color || '').toLowerCase();
@@ -60,10 +72,27 @@ const presets = computed(() => {
   const type = Object.prototype.hasOwnProperty.call(dictIconPresets, props.dictType) ? props.dictType : 'default';
   return dictIconPresets[type];
 });
-const iconName = (icon?: string) => presets.value.find(item => item.icon === icon)?.label || icon || '无图标';
+function iconName(icon?: string) {
+  if (!icon) return '无图标';
+  const label = presets.value.find(item => item.icon === icon)?.label;
+  if (label || !props.personal) return label || icon;
+  for (const group of Object.values(dictIconPresets)) {
+    const match = group.find(item => item.icon === icon);
+    if (match) return match.label;
+  }
+  return '自定义图标';
+}
 const commonIcons = computed(() => presets.value.map(item => item.icon));
-// 搜索时保持网格高度，输入不会使整个弹窗反复上下移动。
-const rows = computed(() => expanded.value ? 4 : Math.min(3, Math.ceil(commonIcons.value.length / columns.value)));
+// 优先保留预览、搜索、颜色和底部操作。窄屏展开自定义字段时只收短图标滚动区，搜索不改变行数。
+const rows = computed(() => {
+  const { windowHeight, safeAreaInsets } = viewport.value;
+  const available = modalAvailableHeight(windowHeight, safeAreaInsets?.top, safeAreaInsets?.bottom);
+  const controls = (4 + colorRows.value) * spacing.controlMin + 3 * (spacing.modal + spacing.inline);
+  const custom = advanced.value
+    ? spacing.inline + typography.roles.label.lineHeight + spacing.fieldLabel + spacing.controlMin : 0;
+  const preferred = expanded.value ? 4 : Math.min(3, Math.ceil(commonIcons.value.length / columns.value));
+  return Math.max(1, Math.min(preferred, Math.floor((available - controls - custom) / spacing.controlMin)));
+});
 // 普通浏览只需常用预设。首次搜索或展开时再枚举完整目录。
 const allIcons = computed(() => [...new Set([...commonIcons.value, ...Object.keys(catalog.icons)])]);
 const options = computed(() => {
@@ -77,15 +106,15 @@ const options = computed(() => {
 });
 </script>
 <template>
-  <FormField kind="dialog" label="图标和颜色" :compact="compact" :model-value="iconName(icon)" :disabled="disabled" :expanded="opened" @open="open">
-    <template v-if="icon" #dialogPrefix><CategoryIcon optional :class="{ 'appearance-contrast': presetColor(currentColor) === surfaceColor }" :icon="icon" :color="currentColor" :size="24" /></template>
+  <FormField kind="dialog" label="图标和颜色" :required="required" :model-value="iconName(icon)" :disabled="disabled" :expanded="opened" @open="open">
+    <template v-if="icon || (personal && currentColor)" #dialogPrefix><CategoryIcon :optional="!personal" :class="{ 'appearance-contrast': presetColor(currentColor) === surfaceColor }" :icon="icon" :color="currentColor" :size="24" /></template>
   </FormField>
   <ModalMotion>
     <AdaptiveModal v-if="opened" label="选择图标和颜色" dense plain :max-width="maxWidth"
       :content-key="String(advanced) + rows" @close="opened = false">
       <view class="appearance-heading">
         <view class="appearance-current">
-          <CategoryIcon optional :class="{ 'appearance-contrast': previewContrast }" :icon="draftIcon" :color="draftColor" :size="28" />
+          <CategoryIcon :optional="!personal" :class="{ 'appearance-contrast': previewContrast }" :icon="draftIcon" :color="draftColor" :size="28" />
           <text class="appearance-name" :max-lines="1" :style="{ color: themePalette().navigationColor }">{{ iconName(draftIcon) }}</text>
         </view>
         <MobileButton v-if="draftIcon" label="清除图标" icon="ant-design:clear-outlined" variant="ghost" :disabled="disabled" @click="draftIcon = ''" />
@@ -118,7 +147,7 @@ const options = computed(() => {
           <AppIcon :name="advanced ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :color="themePalette().accentColor" :size="12" />
         </button>
       </view>
-      <CategoryColorPalette :colors="colors" :columns="columns < 6 ? 4 : 6" :model-value="selectedColor" :disabled="disabled"
+      <CategoryColorPalette :colors="colors" :columns="colorColumns" :model-value="selectedColor" :disabled="disabled"
         @update:model-value="draftColor = $event" />
       <view v-if="advanced" class="ui-row ui-mt-sm">
         <FormField compact stretch label="图标代码" v-model="draftIcon" :disabled="disabled" />

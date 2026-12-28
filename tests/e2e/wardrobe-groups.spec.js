@@ -129,6 +129,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await button(first, '为上衣新增子分类').click();
       const dialog = page.getByRole('dialog', { name: '衣橱分类编辑' });
       await expect(button(dialog, '选择父分类')).toHaveText('上衣');
+      await expect(dialog.getByText(/^(新增|编辑|衣橱分类)$/)).toHaveCount(0);
       await expect(button(dialog, '选择父分类').locator('.parent-preview img')).toHaveAttribute('src', topImage);
       await button(dialog, '取消').click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -153,6 +154,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(text.x + text.width).toBeLessThanOrEqual((await edit.boundingBox()).x);
       await edit.click();
       await expect(dialog.getByRole('textbox', { name: '名称' })).toHaveValue(child);
+      await expect(dialog.getByText(/^(新增|编辑|衣橱分类)$/)).toHaveCount(0);
       await expect(button(dialog, '选择父分类')).toHaveText('鞋子');
       await shot('edit');
       await button(dialog, '选择图标').click();

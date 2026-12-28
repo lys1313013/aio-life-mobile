@@ -22,7 +22,7 @@ const categories = [
   ['这是用于验证长名称换行与按钮对齐的个人支出分类', '', '#50afad'],
 ].map(([dictLabel, icon, color], index) => ({
   id: String(100 + index), dictType: 'exp_type', dictLabel, icon, color, dictValue: 'fixture-' + index,
-  sortOrder: index * 10, isEnabled: index === 5 || index === 8 ? 0 : 1, preset: index < 3,
+  remark: '模拟分类备注', sortOrder: index * 10, isEnabled: index === 5 || index === 8 ? 0 : 1, preset: index < 3,
   isReadonly: index === 0 ? 1 : 0,
 }));
 
@@ -220,8 +220,24 @@ test('支出分类编辑失败保留输入，重试只更新当前行并保留�
   expect(queries).toBe(1);
 });
 
+async function expectCategoryForm(dialog, name) {
+  await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(name);
+  await expect(dialog.getByRole('textbox')).toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: /分类标识|备注/ })).toHaveCount(0);
+  await expect(dialog).not.toContainText(/分类标识|备注|fixture-/);
+  await expect(dialog.getByText(/^(新增|编辑|支出分类)$/)).toHaveCount(0);
+  const [appearance, enabled, save] = await Promise.all([
+    button(dialog, '图标和颜色'),
+    dialog.getByRole('switch', { name: '启用分类', exact: true }),
+    button(dialog, '保存'),
+  ].map(control => stableBox(control)));
+  expect(enabled.y).toBeGreaterThanOrEqual(appearance.y + appearance.height);
+  expect(enabled.y + enabled.height).toBeLessThanOrEqual(save.y);
+  expect(enabled.height).toBeGreaterThanOrEqual(spacing.controlMin);
+}
+
 for (const [width, theme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']]) {
-  test(`支出分类折叠选填项与外观草稿 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`支出分类新增和编辑隐藏标识与备注，外观只提交改动 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
     await page.emulateMedia({ colorScheme: theme });
     const writes = [];
@@ -230,13 +246,8 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [14
     });
     await button(page, '编辑分类：购物').click();
     const editor = page.getByRole('dialog', { name: '编辑分类', exact: true });
-    const details = button(editor, '分类标识和备注');
-    const identifier = editor.getByRole('textbox', { name: '分类标识', exact: true });
-    const note = editor.getByRole('textbox', { name: '备注', exact: true });
     const save = button(editor, '保存');
-    await expect(details).toHaveAttribute('aria-expanded', 'false');
-    await expect(identifier).toHaveCount(0);
-    await expect(note).toHaveCount(0);
+    await expectCategoryForm(editor, '购物');
     await expect(save).toBeInViewport({ ratio: 1 });
     // WebKit 可能支持 backdrop-filter 却不实际模糊。实色面板防止列表文字透入表单。
     await expect(editor.locator('.modal-surface')).toHaveCSS('background-color', /^rgb\(/);
@@ -244,18 +255,10 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [14
     const panel = await stableBox(editor);
     expect(panel.width).toBeLessThanOrEqual(440);
     expect(panel.height).toBeLessThan(460);
-    await details.click();
-    await expect(identifier).toHaveValue('fixture-4');
-    await identifier.fill('shopping');
-    await note.fill('衣服、鞋子和日用品');
-    await waitForMotion(page);
-    await expect(save).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: info.outputPath('details.png') });
+    await page.screenshot({ path: info.outputPath('edit.png') });
     const editedRow = page.locator('.category-row').filter({ has: toggle(page, '购物') });
     await expect(editedRow).toBeVisible();
     expect(await editedRow.evaluate(row => row.scrollLeft === 0 && row.scrollWidth <= row.clientWidth)).toBe(true);
-    await details.click();
-    await expect(note).toHaveCount(0);
     const picker = await openAppearance(page, editor);
     await waitForMotion(page);
     await expect(picker.locator('.modal-surface')).toHaveCSS('background-color', /^rgb\(/);
@@ -271,16 +274,16 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [14
     await button(picker, '选择颜色 #6366f1').click();
     await button(picker, '确定').click();
     await expect(picker).toHaveCount(0);
-    await details.click();
-    await expect(identifier).toHaveValue('shopping');
-    await expect(note).toHaveValue('衣服、鞋子和日用品');
-    await details.click();
+    await expectCategoryForm(editor, '购物');
+    await expect(save).toBeInViewport({ ratio: 1 });
+    expect(writes).toEqual([]);
     await save.click();
     await expect(editor).toHaveCount(0);
-    expect(writes).toEqual([{ id: '104', dictValue: 'shopping', remark: '衣服、鞋子和日用品', color: '#6366f1' }]);
+    expect(writes).toEqual([{ id: '104', color: '#6366f1' }]);
     await button(page, '新增分类').click();
     const create = page.getByRole('dialog', { name: '新增分类', exact: true });
-    await expect(button(create, '分类标识和备注')).toHaveAttribute('aria-expanded', 'false');
+    await expectCategoryForm(create, '');
+    await expect(button(create, '保存')).toBeInViewport({ ratio: 1 });
     await expect(button(create, '删除')).toHaveCount(0);
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('add.png') });

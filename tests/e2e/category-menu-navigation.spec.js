@@ -8,6 +8,9 @@ const dictionaries = [
   ['income_type', '收入分类', '收入类型'], ['pay_type', '支付方式', '支付类型'],
   ['device_type', '设备分类', '设备类型'], ['household_type', '生活用品分类', '生活用品类型'],
 ];
+const grouped = type => type === 'exercise_type' || type === 'household_type';
+const exerciseRoot = { id: '11', dictType: 'exercise_type', dictLabel: '走跑与户外', isEnabled: 1, sortOrder: 0 };
+const exerciseChild = { ...exerciseRoot, id: '12', parentId: exerciseRoot.id, dictLabel: '跑步' };
 const general = { id: '1508', name: 'exerciseCategoryConfig', path: '/my-hub/exercise/category-config', meta: { visibleClients: 3, title: '通用分类', icon: 'lucide:settings-2' } };
 const personal = { id: '1303', name: 'CategoryConfig', path: '/time/my-categories', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
 const adminMenus = [
@@ -34,15 +37,24 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/quick-nav/my': ok([]),
     'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? adminMenus : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
     'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
-    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
-    'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: value === 'household_type' ? 2 : 1 }))),
+    'GET /api/userDictType/getByDictType': request => {
+      const type = new URL(request.url()).searchParams.get('dictType');
+      return ok({ dictDetailList: type === 'exercise_type' ? [exerciseRoot, exerciseChild] : [] });
+    },
+    'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: grouped(value) ? 2 : 1 }))),
     'GET /api/system/wardrobe-categories': ok([{ id: '31', parentId: null, name: '模拟公共衣橱分类', sortOrder: 0 }]),
     'GET /api/userDictData/admin/query': request => {
       const dictType = new URL(request.url()).searchParams.get('dictType');
       return ok({ items: [{ id: '21', dictLabel: '公共' + dictType, dictType, isEnabled: 1, preset: true, sortOrder: 0 }], total: 1 });
     },
     'GET /api/userDictData/query': request => {
-      const dictType = new URL(request.url()).searchParams.get('dictType');
+      const params = new URL(request.url()).searchParams;
+      const dictType = params.get('dictType');
+      if (dictType === 'exercise_type') {
+        const parent = params.get('parentId');
+        if (parent) expect(parent).toBe(exerciseRoot.id);
+        return ok({ items: [parent ? exerciseChild : exerciseRoot], total: 1 });
+      }
       return ok({ items: [{ id: '11', dictLabel: '模拟' + dictType, dictType, isEnabled: 1, sortOrder: 0 }], total: 1 });
     },
     'GET /api/timeTrackerCategory/list': ok([{ id: '12', parentId: '0', name: '模拟个人时迹分类', userId: '9223372036854775807', isEnabled: 1 }]),
@@ -69,9 +81,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page).toHaveURL('/#/pages/records/categories?dictType=' + type);
       await expect(page.locator('.navigation-title:visible')).toHaveText(name);
       await expect(page.locator('.category-type-tab')).toHaveCount(0);
-      await expect(page.getByText('模拟' + type, { exact: true })).toBeVisible();
-      const edit = type === 'household_type' ? '编辑分类' : '编辑分类：模拟' + type;
+      const label = type === 'exercise_type' ? exerciseRoot.dictLabel : '模拟' + type;
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+      const edit = grouped(type) ? '编辑分类' : '编辑分类：' + label;
       await expect(page.getByRole('button', { name: edit, exact: true })).toBeVisible();
+      if (type === 'exercise_type') {
+        await expect(page.getByRole('button', { name: '查看分类跑步', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: '查看分类走跑与户外', exact: true }).click();
+        await expect(page.getByRole('switch', { name: '启用分类：跑步', exact: true })).toBeChecked();
+        await page.screenshot({ path: info.outputPath('exercise-categories.png') });
+      }
       await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(page).toHaveURL('/#/pages/categories/directory');
     }

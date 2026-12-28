@@ -47,10 +47,10 @@ export function fetchCategoryPage(page = 1, dictType = 'exercise_type', isEnable
 /** 编辑个人分类时只覆盖实际改动，避免把基础值固化到个人配置。 */
 export function categoryChanges(original, form) {
   const patch: Record<string, unknown> = { id: original.id }
-  for (const key of ['dictLabel', 'dictValue', 'color', 'icon', 'isEnabled', 'remark', 'extraData']) {
+  for (const key of ['dictLabel', 'color', 'icon', 'isEnabled', 'extraData']) {
     if (!(key in form)) continue
     let value = form[key]
-    if (['dictValue', 'color', 'icon', 'remark'].includes(key)) {
+    if (key === 'color' || key === 'icon') {
       value = value || null
       if (!value && !original[key]) continue
     }

@@ -68,6 +68,10 @@ test('通用分类按字典推荐常用图标，搜索支持中文名称和完�
     await page.getByRole('button', { name: '新增分类', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '新增分类', exact: true });
     const field = editor.getByRole('button', { name: '图标和颜色', exact: true });
+    await expect(field).toBeVisible();
+    await expect(editor.getByText(/^(新增|编辑|运动分类|设备分类|支出分类|收入分类|支付方式|生活用品分类)$/)).toHaveCount(0);
+    await expect(editor.getByRole('switch', { name: '启用分类', exact: true })).toBeChecked();
+    await expect(editor.getByRole('textbox')).toHaveCount(1);
     const dialog = await openAppearance(page, editor);
     const buttons = dialog.getByRole('button', { name: /^选择图标 / });
     await expect(buttons.first()).toHaveAccessibleName('选择图标 ' + icon);
@@ -527,7 +531,7 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ colorScheme });
   const writes = [];
-  const root = { ...exercise[0], id: '9007199254741000', dictLabel:'走跑与户外' };
+  const root = { ...exercise[0], id: '9007199254741000', dictLabel: '走跑与户外', icon: 'mdi:hiking', color: '#1890ff' };
   const items = [{ ...exercise[0], parentId:root.id, isReadonly: 1 }, { ...exercise[1], parentId:root.id, extraData: '{"keep":7,"measureInMinutes":true}' }];
   await open(page, apiMock, {
     'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
@@ -546,6 +550,11 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
   await page.locator('.category-head').getByRole('button',{name:'编辑分类',exact:true}).click();
   const rootEditor = page.getByRole('dialog',{name:'编辑分类'});
   await expect(rootEditor).toBeVisible();
+  await expect(rootEditor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(root.dictLabel);
+  await expect(rootEditor.getByText('预设', { exact: true })).toBeVisible();
+  await expect(rootEditor.getByText(/^(编辑|运动分类)$/)).toHaveCount(0);
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('exercise-root.png') });
   await expect(rootEditor.getByRole('switch',{name:'按分钟计量'})).toHaveCount(0);
   await rootEditor.getByRole('button',{name:'取消',exact:true}).click();
   for (const item of items) {
@@ -554,6 +563,14 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
     const dialog = page.getByRole('dialog', { name: '编辑分类' });
     const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
     await expect(minutes).toBeChecked({ checked: !item.isReadonly });
+    const enabled = dialog.getByRole('switch', { name: '启用分类', exact: true });
+    const [minutesBox, enabledBox] = await Promise.all([stableBox(minutes), stableBox(enabled)]);
+    expect(minutesBox.x).toBeCloseTo(enabledBox.x, 0);
+    expect(minutesBox.y + minutesBox.height).toBeLessThanOrEqual(enabledBox.y);
+    if (item.isReadonly) {
+      await expect(dialog.getByText('只读', { exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '图标和颜色', exact: true })).toHaveCount(0);
+    }
     await minutes.click();
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath(item.id + '.png') });
@@ -568,6 +585,95 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
     { id: items[0].id, extraData: '{"measureInMinutes":true}' },
     { id: items[1].id, extraData: '{"keep":7,"measureInMinutes":false}' },
   ]);
+});
+
+for (const [width, height, colorScheme] of [[440, 790, 'light'], [320, 568, 'dark']]) {
+  pixelTest(`按分钟计量说明反复点击不叠加遮罩或修改草稿 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    const root = { ...exercise[0], id: '9007199254741000', dictLabel: '走跑与户外', icon: 'mdi:hiking', color: '#1890ff' };
+    const climb = { ...root, id: '9007199254741005', parentId: root.id, dictLabel: '爬楼梯', icon: 'svg:uphill-walk', extraData: '{"measureInMinutes":true}' };
+    const items = [{ ...exercise[0], parentId: root.id }, climb];
+    await open(page, apiMock, {
+      'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
+      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [root, ...items] }),
+      'GET /api/userDictData/query': request => {
+        const rows = new URL(request.url()).searchParams.get('parentId') === root.id ? items : [root];
+        return ok({ items: rows, total: rows.length });
+      },
+    }, root.dictLabel);
+    const edit = page.getByRole('button', { name: '查看分类爬楼梯', exact: true });
+    const dialog = page.getByRole('dialog', { name: '编辑分类', exact: true });
+    const help = dialog.getByRole('button', { name: '按分钟计量说明', exact: true });
+    const hint = dialog.getByText('在时迹中添加这项运动时，数量默认填入时迹的总分钟数，可修改。', { exact: true });
+    const name = dialog.getByRole('textbox', { name: '名称', exact: true });
+    const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
+    const enabled = dialog.getByRole('switch', { name: '启用分类', exact: true });
+    await edit.click();
+    await expect(name).toHaveValue(climb.dictLabel);
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(hint).toHaveCount(0);
+    await waitForMotion(page);
+    // 只比较远离弹窗及其阴影的页面顶部，检查实际绘制的遮罩是否加深。
+    const background = () => page.screenshot({ clip: { x: 0, y: 0, width, height: spacing.inline } });
+    const before = await background();
+    const collapsed = await stableBox(dialog);
+    for (const expanded of [true, false, true, false, true]) {
+      await help.click();
+      await expect(help).toHaveAttribute('aria-expanded', String(expanded));
+      if (expanded) await expect(hint).toBeInViewport({ ratio: 1 });
+      else await expect(hint).toHaveCount(0);
+      await waitForMotion(page);
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+      await expect(minutes).toBeChecked();
+      await expect(enabled).toBeChecked();
+      expect((await background()).equals(before), '点击问号后背景应保持不变').toBe(true);
+      if (!expanded) expect(await stableBox(dialog)).toEqual(collapsed);
+    }
+    await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('exercise-help.png') });
+    await name.fill('爬楼梯训练');
+    await help.click();
+    await expect(hint).toHaveCount(0);
+    await expect(name).toHaveValue('爬楼梯训练');
+    await help.click();
+    await expect(hint).toBeVisible();
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await edit.click();
+    await expect(name).toHaveValue(climb.dictLabel);
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(hint).toHaveCount(0);
+  });
+}
+
+test('小屏运动子分类保留较长的父分类名称和只读状态', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const root = { ...exercise[0], id: '9007199254741000', dictLabel: '户外徒步、越野跑与长距离耐力训练' };
+  const child = { ...exercise[0], parentId: root.id, isReadonly: 1 };
+  await open(page, apiMock, {
+    'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
+    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [root, child] }),
+    'GET /api/userDictData/query': request => {
+      const parent = new URL(request.url()).searchParams.get('parentId');
+      return ok({ items: [parent ? child : root], total: 1 });
+    },
+  }, root.dictLabel);
+  await page.getByRole('button', { name: '查看分类散步', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '编辑分类', exact: true });
+  await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(child.dictLabel);
+  const parentLabel = dialog.locator('.form-field-label').filter({ hasText: root.dictLabel });
+  const readonlyBadge = dialog.locator('.category-badge');
+  await expect(parentLabel).toBeVisible();
+  await expect(readonlyBadge).toHaveText('只读');
+  await waitForMotion(page);
+  await page.screenshot({ path: info.outputPath('long-parent.png') });
+  const save = dialog.getByRole('button', { name: '保存', exact: true });
+  // 对齐的是标签底色的外缘，文本自身还带有左右内边距。
+  const [name, badge, action] = await Promise.all([parentLabel, readonlyBadge, save].map(control => stableBox(control)));
+  expect(name.x + name.width).toBeLessThanOrEqual(badge.x);
+  expect(badge.x + badge.width).toBeCloseTo(action.x + action.width, 0);
+  await expect(save).toBeInViewport({ ratio: 1 });
 });
 
 test('运动分类筛选后新增按全部状态的末页追加，读取失败可重试且不重复写入', async ({ page, apiMock }) => {
@@ -616,6 +722,8 @@ test('运动分类筛选后新增按全部状态的末页追加，读取失败�
   await expect(page.locator('.categories-page .category-name')).toHaveText(['散步', '跑步', '平板支撑', '攀岩']);
   expect(pages).toEqual([1, 1, 3, 1, 3]);
   expect(writes).toEqual([expect.objectContaining({ dictType: 'exercise_type', dictLabel: '攀岩', sortOrder: 1067 })]);
+  expect(writes[0]).not.toHaveProperty('dictValue');
+  expect(writes[0]).not.toHaveProperty('remark');
 });
 
 test('分类总数未知时新增继续读到空页，不因短页漏掉最后一项', async ({ page, apiMock }) => {
