@@ -415,7 +415,6 @@ try {
       if (url === '/api/auth/login') data = { accessToken: 'fixture-notice-token' };
       if (url.endsWith('/capabilities')) data = { enabled: false };
       if (url.endsWith('/user/info')) data = { id: '9223372036854775807', nickname: '通知测试用户' };
-      if (url.endsWith('/channels/feishu')) data = { configured: false, isEnabled: 0 };
       if (url.endsWith('/channels/wechat-mini')) data = { enabled, bound, bizType: 'HOME_CARD_REMINDER', templateId: 'fixture-template' };
       if (url.endsWith('/notification/home-cards')) data = [{ cardKey: 'overview.exercise', title: '今日运动', isEnabled: 0 }];
       if (url.endsWith('/notification/preferences')) {

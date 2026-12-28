@@ -65,7 +65,6 @@ async function setup(page, theme) {
       { bizType: 'TODO', description: '待办提醒', visible: true, channels: [{ channel: 'STATION', isEnabled: 1 }, { channel: 'EMAIL', isEnabled: 0 }] },
       { bizType: 'GOAL', description: '目标提醒', visible: true, channels: [{ channel: 'STATION', isEnabled: 1 }, { channel: 'EMAIL', isEnabled: 0 }] },
     ];
-    if (path === '/api/notification/channels/feishu') data = { configured: false, isEnabled: 0 };
     if (path === '/api/notification/channels/wechat-mini') data = { enabled: false, bound: false };
     await route.fulfill({ json: { code: 0, data: data ?? [] } });
   });

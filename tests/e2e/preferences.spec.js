@@ -2,7 +2,7 @@ const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
 async function setup(page) {
- const state={writes:[],fail:false,unlock:false,security:[] ,notifications:[],wechat:{enabled:false,bound:false,bizType:'HOME_CARD_REMINDER',templateId:null}};
+ const state={writes:[],fail:false,unlock:false,security:[],wechat:{enabled:false,bound:false,bizType:'HOME_CARD_REMINDER',templateId:null}};
  await page.route(/^https?:\/\/[^/]+\/api\//, async route=>{
   const path=new URL(route.request().url()).pathname,method=route.request().method();
   let data=dashboardFixture(path);
@@ -11,7 +11,6 @@ async function setup(page) {
   if(path==='/api/menu/all')data=[{name:'记录',meta:{menuId:'root',title:'记录'},children:[{name:'笔记',meta:{menuId:'9223372036854775807',title:'笔记'}}]}];
   if(path==='/api/auth/secondary-lock/menus'){data=[];if(method==='PUT'){state.security.push(route.request().postDataJSON());data=true;}}
   if(path==='/api/auth/secondary-password/status')data={hasPassword:true};
-  if(path==='/api/notification/channels/feishu'){data={configured:true,bound:true,isEnabled:1,appId:'fixture-app',receiverOpenId:'fixture-open',receiverName:'模拟接收人'};if(method==='PUT')state.notifications.push(route.request().postDataJSON());}
   if(path==='/api/notification/channels/wechat-mini')data=state.wechat;
   if(path==='/api/notification/home-cards')data=[];
   if(path==='/api/notification/preferences')data=[{bizType:'fixture-visible',visible:true,description:'通知事件',channels:[{channel:'EMAIL',isEnabled:1}]},{bizType:'fixture-hidden',visible:false,description:'隐藏事件',channels:[{channel:'STATION',isEnabled:1}]}];
@@ -250,7 +249,7 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`设�
  await page.screenshot({path:`test-results/preferences-${width}-${theme}.png`,fullPage:true});
 });
 
-test('菜单锁使用完整字符串ID与二级密码；通知留空保留应用凭证',async({page})=>{
+test('菜单锁使用完整字符串ID与二级密码',async({page})=>{
  const state=await setup(page);
  await page.goto('/#/pages/profile-settings/security');
  await page.getByRole('button',{name:'展开记录',exact:true}).click();
@@ -261,13 +260,6 @@ test('菜单锁使用完整字符串ID与二级密码；通知留空保留应用
  await lock.getByRole('button',{name:'确认密码',exact:true}).click();
  await expect(lock).toHaveCount(0);
  expect(state.security[0]).toEqual({menuIds:['9223372036854775807','root'],secondaryPassword:'001234'});
- await page.goto('/#/pages/profile-settings/notifications');
- await page.getByRole('button',{name:'配置飞书',exact:true}).click();
- const notification=page.getByRole('dialog',{name:'飞书通知配置',exact:true});
- await expect(notification.locator('[aria-label="App Secret"] input')).toHaveValue('');
- await notification.getByRole('button',{name:'保存',exact:true}).click();
- await expect(notification).toHaveCount(0);
- expect(state.notifications[0]).toEqual({isEnabled:1,appId:'fixture-app',openId:'fixture-open'});
 });
 
 test('离开锁定页面取消等待，返回不保留二级密码',async({page})=>{
@@ -334,11 +326,10 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
     'overview.github': { icon:'simple-icons:github' },
     'overview.leetcode': { icon:'platform:leetcode' },
   } }),
-  'GET /api/notification/channels/feishu': ok({ configured:false, bound:false, isEnabled:0 }),
   'GET /api/notification/channels/wechat-mini': ok({ enabled:false, bound:false, bizType:'HOME_CARD_REMINDER' }),
   'GET /api/notification/preferences': ok(['首页卡片提醒', '新反馈通知', '反馈回复通知'].map((description, index) => ({
     description, bizType:['HOME_CARD_REMINDER','FEEDBACK_ADMIN','FEEDBACK_REPLY'][index], visible:true,
-    channels:['STATION','EMAIL','FEISHU',...(index ? [] : ['WECHAT_MINI'])].map(channel => ({channel,isEnabled:channel==='WECHAT_MINI'?0:1})),
+    channels:['STATION','EMAIL',...(index ? [] : ['WECHAT_MINI'])].map(channel => ({channel,isEnabled:channel==='WECHAT_MINI'?0:1})),
   }))),
   'GET /api/notification/home-cards': () => ok(cards),
   'PUT /api/notification/home-cards/overview.read': write(0),
@@ -350,6 +341,8 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  const exercise = page.getByRole('switch',{ name:'今日运动未完成提醒' });
  await expect(page.getByRole('switch',{name:'首页卡片提醒微信',exact:true})).toBeDisabled();
  await expect(page.getByRole('switch',{name:'新反馈通知微信',exact:true})).toHaveCount(0);
+ await expect(page.locator('.providers .provider')).toHaveCount(1);
+ await expect(page.locator('.heading .channel-label')).toHaveText(['站内','邮件','微信']);
  await expect(page.getByText('已选 0 / 6',{exact:true})).toBeVisible();
  await expect(read).not.toBeChecked();
  await read.click();

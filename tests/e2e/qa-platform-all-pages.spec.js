@@ -49,7 +49,7 @@ await click(page,'退出登录');await shot(page,`${width}-${theme}-logout-confi
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`我的其余入口弹窗 ${width} ${theme}`,async({page})=>{
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
-await profileEntries(page,width,theme,[['API Key','新增'],['消息通知','配置飞书'],['系统设置','清除缓存'],['MBTI 测试',null],['CBTI 测试','开始测试'],['关于',null]]);
+await profileEntries(page,width,theme,[['API Key','新增'],['消息通知',null],['系统设置','清除缓存'],['MBTI 测试',null],['CBTI 测试','开始测试'],['关于',null]]);
 expect(errors).toEqual([]);
 });
 async function adminKindClicks(page,width,theme,kinds){
@@ -263,13 +263,11 @@ async function nativePicker(page, locator, name) {
   }
 }
 
-test('390补漏：通知删除测试接收人与反馈状态回复控件',async({page})=>{
-await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await setup(page,true);await page.route('**/api/notification/channels/feishu/recipients',route=>route.fulfill({json:{code:0,data:{items:[{name:'模拟接收人',openId:'fixture-recipient'}]}}}));await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'消息通知');await click(page,'删除飞书配置');await shot(page,'390-light-deep-notification-delete');
-const confirmation = page.getByRole('dialog', { name: '删除飞书配置', exact: true });
-await confirmation.getByRole('button', { name: '取消', exact: true }).click();
-await expect(confirmation).toHaveCount(0);
-await expect(page).toHaveURL(/profile-settings\/notifications$/);
-await click(page,'测试通知');await expect(page.getByText('测试已发送',{exact:true})).toBeVisible();await shot(page,'390-light-deep-notification-test-toast');await click(page,'配置飞书');await click(page,'选择接收人');await expect(page.getByRole('button',{name:'模拟接收人',exact:true})).toBeVisible();await shot(page,'390-light-deep-notification-recipients');await click(page,'模拟接收人');await expect(page.locator('[aria-label="接收人 Open ID"] input')).toHaveValue('fixture-recipient');await dismissModal(page);await back(page);
+test('390补漏：通知偏好与反馈状态回复控件',async({page})=>{
+await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));const state=await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'消息通知');
+await expect(page.getByRole('switch',{name:'模拟通知邮件',exact:true})).toBeChecked();
+await shot(page,'390-light-deep-notification-preferences');
+await back(page);
 await openProfileEntry(page,'管理与配置');await click(page,'反馈管理');await click(page,'详情');const detail=page.getByRole('dialog',{name:'反馈详情',exact:true});await nativePicker(page,detail.locator('[aria-label="状态"]'),'feedback-status');await detail.locator('[aria-label="回复"] textarea').fill('仅模拟回复');state.fail=true;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.getByRole('alert')).toContainText('模拟保存失败');await shot(page,'390-light-deep-feedback-reply-fail');await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('仅模拟回复');state.fail=false;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('');await shot(page,'390-light-deep-feedback-reply-success');await detail.getByRole('button',{name:'更新状态',exact:true}).click();await shot(page,'390-light-deep-feedback-status-update');await dismissModal(page);await page.waitForTimeout(400);expect(errors).toEqual([]);
 });
 test('390补漏：资料与设置深层picker逐个开关',async({page})=>{
