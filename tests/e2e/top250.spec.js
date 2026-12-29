@@ -11,7 +11,9 @@ test('榜单封面首次按需下载，往返滚动沿用已加载的图片', as
   });
   const coverRoutes = Object.fromEntries(works.map(work => ['GET /api' + work.coverPath, () => {
     calls.set(work.workId, (calls.get(work.workId) || 0) + 1);
+    // 503 在当前视口内自动恢复，404 等重新进入加载范围后再请求。
     if (work === works[1] && calls.get(work.workId) === 1) return { status: 503 };
+    if (work === works[2] && calls.get(work.workId) === 1) return { status: 404 };
     return { path: require('path').resolve('src/static/book.png'), headers: { 'Cache-Control': 'no-store' } };
   }]));
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-ranking'));
@@ -30,7 +32,10 @@ test('榜单封面首次按需下载，往返滚动沿用已加载的图片', as
     await expect(row(index).locator('.image-placeholder')).toHaveCount(0);
   }
   await expectCover(0);
-  await expect(row(1).locator('.image-placeholder[aria-busy="false"]')).toBeVisible();
+  await expectCover(1);
+  expect(calls.get(works[1].workId)).toBe(2);
+  await expect(row(2).locator('.image-placeholder[aria-busy="false"]')).toBeVisible();
+  expect(calls.get(works[2].workId)).toBe(1);
   expect(calls.has(works[30].workId)).toBe(false);
   await row(0).hover();
   await page.mouse.wheel(0, 3000);
@@ -38,8 +43,10 @@ test('榜单封面首次按需下载，往返滚动沿用已加载的图片', as
   await page.mouse.wheel(0, -3000);
   await expectCover(0);
   await expectCover(1);
+  await expectCover(2);
   expect(calls.get(works[0].workId)).toBe(1);
   expect(calls.get(works[1].workId)).toBe(2);
+  expect(calls.get(works[2].workId)).toBe(2);
   expect(calls.has(works[64].workId)).toBe(false);
 });
 
