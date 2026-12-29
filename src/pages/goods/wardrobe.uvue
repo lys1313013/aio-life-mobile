@@ -553,7 +553,15 @@ function openOrder() {
 @use '../../styles/spacing-tokens' as *;
 @use './outfit' as outfit;
 
-.wardrobe-switch { @include outfit.line; flex-shrink:1; min-width:2 * $space-controlMin; border-radius:12px; height:$space-compactRowMin + $space-detail; }
+// 触控区比背景高，允许超出背景绘制，避免按钮聚焦时滚动切换栏。
+.wardrobe-switch {
+  @include outfit.line;
+  flex-shrink: 1;
+  min-width: 2 * $space-controlMin;
+  height: $space-compactRowMin + $space-detail;
+  border-radius: 12px;
+  overflow: visible;
+}
 .wardrobe-switch-btn { @include outfit.press { width:$space-controlMin + $space-inline; flex-shrink:1; padding:0 $space-micro; } }
 .switch-face { height:$space-compactRowMin; flex:1; align-items:center; justify-content:center; border-radius:10px; }
 .switch-label { @include outfit.label; }

@@ -671,6 +671,9 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导�
   await page.setViewportSize({ width: 1024, height: 768 })
   await button(header, '衣物').click()
   await expect(button(types, '上衣')).toHaveAttribute('aria-pressed', 'true')
+  // 搜索收起后，浏览器可能自动将聚焦按钮的下缘滚入视口。此时切换栏内不能发生纵向滚动。
+  await button(header, '衣物').evaluate(node => node.scrollIntoView({ block: 'end', inline: 'nearest' }))
+  expect(await header.locator('.wardrobe-switch').evaluate(node => node.scrollTop)).toBe(0)
   await expectHeader()
   await button(types, '全部').click()
   await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
