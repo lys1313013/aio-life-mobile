@@ -621,17 +621,26 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导�
   const state = await setup(page, apiMock)
   state.looks = [seed()]
   const header = page.locator('.page-navigation')
-  async function expectHeader() {
+  async function expectHeader(outfits = false, wrapped = false) {
     await expect(button(header, '清除筛选')).toHaveCount(0)
     await expect(header.locator('.navigation-title')).toHaveCount(0)
     await expect(page).not.toHaveTitle('衣橱')
-    const controls = await header.locator('.navigation-row').getByRole('button')
-      .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
-    expect(controls).toHaveLength(5)
-    for (const [index, box] of controls.entries()) {
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin)
-      if (index) expect(box.left).toBeGreaterThanOrEqual(controls[index - 1].right)
-      expect(box.right).toBeLessThanOrEqual(page.viewportSize().width - spacing.page)
+    await expect(button(header, '调整衣物顺序')).toHaveCount(outfits ? 0 : 1)
+    const count = outfits ? 5 : 6
+    const first = header.locator('.navigation-row').getByRole('button')
+    const second = header.locator('.navigation-actions-row').getByRole('button')
+    await expect(first).toHaveCount(wrapped ? 1 : count)
+    await expect(second).toHaveCount(wrapped ? count - 1 : 0)
+    let bottom = 0
+    for (const row of [first, second]) {
+      const controls = await row.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+      for (const [index, box] of controls.entries()) {
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(spacing.controlMin)
+        expect(box.top).toBeGreaterThanOrEqual(bottom)
+        expect(box.left).toBeGreaterThanOrEqual(index ? controls[index - 1].right : spacing.page)
+        expect(box.right).toBeLessThanOrEqual(page.viewportSize().width - spacing.page)
+      }
+      bottom = Math.max(bottom, ...controls.map(box => box.bottom))
     }
   }
   const types = page.getByRole('group', { name: '衣物类型筛选' })
@@ -642,20 +651,23 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导�
   await expectHeader()
   await waitForMotion(page)
   await page.screenshot({ path: info.outputPath('filtered-dark.png') })
-  // 返回、衣物、搭配、搜索和筛选刚好占满一行。
-  await page.setViewportSize({ width: 2 * spacing.page + 5 * spacing.controlMin, height: 720 })
+  // 衣物页多一个排序入口。六个按钮在临界宽度同排，再缩窄时操作区换行，搭配页仍为五个按钮。
+  await page.setViewportSize({ width: 2 * spacing.page + 6 * spacing.controlMin, height: 720 })
   await waitForMotion(page)
   await expectHeader()
+  await page.setViewportSize({ width: 2 * spacing.page + 5 * spacing.controlMin, height: 720 })
+  await waitForMotion(page)
+  await expectHeader(false, true)
   await button(header, '搭配').click()
   const scenes = page.getByRole('group', { name: '场景筛选' })
   await expect(button(scenes, '聚会')).toBeVisible()
-  await expectHeader()
+  await expectHeader(true)
   await button(scenes, '聚会').click()
   await expect(button(scenes, '聚会')).toHaveAttribute('aria-pressed', 'true')
-  await expectHeader()
+  await expectHeader(true)
   await button(header, '展开搜索').click()
   await expect(page.getByRole('searchbox', { name: '搜索搭配、场景或衣物' })).toBeVisible()
-  await expectHeader()
+  await expectHeader(true)
   await page.setViewportSize({ width: 1024, height: 768 })
   await button(header, '衣物').click()
   await expect(button(types, '上衣')).toHaveAttribute('aria-pressed', 'true')

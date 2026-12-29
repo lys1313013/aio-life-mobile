@@ -11,14 +11,15 @@ async function subscriptions(page) {
   const state = {
     fail: false,
     writes: [],
+    // 列表接口返回已排好的顺序。此账号尚未拖动，按未过期优先、组内到期日升序返回。
     rows: [
-      { id: '41', name: '模拟过期订阅', status: 'expired', remainingDays: -30, category: 'study', expiryDate: '2026-09-01' },
       { id: longId, name: '模拟即将到期订阅', status: 'expiring', remainingDays: 3, category: 'video', expiryDate: '2026-10-04', remark: '模拟备注，保存后应保留' },
-      { id: '43', name: '模拟音乐订阅', status: 'active', remainingDays: 80, category: 'music', expiryDate: '2026-12-20' },
       { id: '44', name: '模拟名称特别长的家庭共享影音年度订阅', status: 'active', remainingDays: 40, category: 'video', expiryDate: '2026-11-10' },
-      { id: '45', name: '模拟第二个过期订阅', status: 'expired', remainingDays: -15, category: 'cloud', expiryDate: '2026-09-16' },
       { id: '46', name: '模拟云盘订阅', status: 'active', remainingDays: 60, category: 'cloud', expiryDate: '2026-11-30' },
-    ].map((row) => ({ startDate: '2026-01-01', price: 99, monthlyAmount: 8.25, billingCycle: 'year', provider: '模拟平台', autoRenew: 0, color: '#1677ff', ...row })),
+      { id: '43', name: '模拟音乐订阅', status: 'active', remainingDays: 80, category: 'music', expiryDate: '2026-12-20' },
+      { id: '41', name: '模拟过期订阅', status: 'expired', remainingDays: -30, category: 'study', expiryDate: '2026-09-01' },
+      { id: '45', name: '模拟第二个过期订阅', status: 'expired', remainingDays: -15, category: 'cloud', expiryDate: '2026-09-16' },
+    ].map((row) => ({ startDate: '2026-01-01', price: 99, monthlyAmount: 8.25, billingCycle: 'year', provider: '模拟平台', autoRenew: 0, color: '#1677ff', isPinned: 0, ...row, remainingDays: String(row.remainingDays) })),
   };
   await page.route('**/api/membership/**', (route) => {
     const path = new URL(route.request().url()).pathname;
