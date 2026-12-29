@@ -1,5 +1,6 @@
 const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
+const { withScrollSettled } = require('./gestures');
 const { waitForMotion } = require('./support/motion');
 const { dashboardFixture } = require('./fixtures');
 const spacing = require('../../src/styles/spacing.json');
@@ -409,12 +410,14 @@ test.describe('触屏底栏', () => {
         });
         const expanded = await checkBar(page, bar, 0, false, inset);
         await shots('expanded');
-        // 使用合成触点驱动浏览器原生滚动，不给生产页面注入状态。
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y: 600 }] });
-        for (let y = 580; y >= 420; y -= 20) {
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 8, y }] });
-        }
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        // 底栏收缩结束时首页可能仍在惯性滚动，此时第一次轻触只会停下滚动。
+        await withScrollSettled(page.locator('.dashboard-scroll'), async () => {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y: 600 }] });
+          for (let y = 580; y >= 420; y -= 20) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 8, y }] });
+          }
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        });
         const compact = await checkBar(page, bar, 0, true, inset);
         await shots('compact');
         // 同时检测切换过程中的瞬间放大和切换后的最终位置。
