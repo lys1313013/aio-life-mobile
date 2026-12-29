@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
-import { orderedItems, orderRows } from '../../services/item-order.ts';
+import { orderedItems, orderRows, type OrderResult } from '../../services/item-order.ts';
 import MobileButton from '../../components/MobileButton.uvue';
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
@@ -28,7 +28,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import HouseholdCover from './HouseholdCover.uvue';
-import { householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
+import { householdVisual, householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
 const { preview, backFromPhoto } = usePhotoPreview();
 const orderOpen = ref(false);
 const orderPanel = ref(null);
@@ -118,8 +118,11 @@ const refresh = usePageRefresh(() => load(), {
 });
 onShow(() => !loaded.value || version === dataVersion() ? refresh() : load());
 
-function applyOrder(ids: string[]) {
-  rows.value = orderedItems(rows.value, ids);
+function orderVisual(id: string) {
+  return householdVisual(typesById.value.get(id));
+}
+function applyOrder(result: OrderResult) {
+  rows.value = orderedItems(rows.value, result);
   version = dataVersion();
 }
 function matches(row: Item) {
@@ -155,7 +158,7 @@ const listBlocks = useListBlocks();
       <PageSearch v-model="searchDraft" v-model:open="searchOpen" title="生活用品" label="搜索生活用品" manual back clearable
         :actions-min-width="spacing.controlMin * 2" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
         <template #trailing-actions>
-          <MobileButton navigation label="调整生活用品顺序" icon="lucide:list-ordered" variant="ghost"
+          <MobileButton navigation label="调整生活用品顺序" icon="aio:list-check" variant="ghost"
             :disabled="loading || loadingMore || !!error || rows.length < 2" @click="searchOpen = false; orderOpen = true" />
           <FilterTrigger navigation label="筛选" :open="choosing" :active="activeFilters.length > 0"
             :disabled="!loaded" @click="searchOpen = false; choosing = true" />
@@ -209,7 +212,7 @@ const listBlocks = useListBlocks();
     <template #fixed>
       <ModalMotion>
         <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整生活用品顺序" resource="/household/items"
-          :rows="orderRows(rows, '/household/items')" :has-more="more" :loading="loadingMore" :error="moreError" @more="load(true, $event)"
+          :rows="orderRows(rows, '/household/items', orderVisual)" :has-more="more" :loading="loadingMore" :error="moreError" :request-more="retry => load(true, retry)"
           @ordered="applyOrder" @close="orderOpen = false" />
       </ModalMotion>
       <FloatingActionButton v-if="loaded && !choosing" @click="open()" />

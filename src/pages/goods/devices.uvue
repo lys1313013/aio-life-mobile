@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
-import { orderedItems, orderRows } from '../../services/item-order.ts';
+import { orderedItems, orderRows, type OrderResult } from '../../services/item-order.ts';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import { usePagerPanes } from '../../services/list-blocks.ts';
 import DeviceCover from './DeviceCover.uvue';
@@ -84,7 +84,7 @@ const loaded = computed(() => !!activeState.value?.loaded);
 const canOrder = computed(() => {
   const state = activeState.value;
   return !!state?.loaded && !state.stale && !state.loading && !state.moreLoading && !state.error
-    && keyword.value.trim() === queryKeyword.value && state.rows.length > 1;
+    && keyword.value.trim() === queryKeyword.value && state.rows.length > 0;
 });
 const error = computed(() => optionsError.value || activeState.value?.error || '');
 const visible = ref(true);
@@ -268,7 +268,7 @@ async function loadStatistics() {
 function loadMore(index: number, retry = false) {
   if (queryKeyword.value !== keyword.value.trim()) return;
   const id = typeTabs.value[index]?.id;
-  if (id === typeFilter.value) void loadPage(id, true, retry);
+  if (id === typeFilter.value) return loadPage(id, true, retry);
 }
 async function loadPage(id: string, more = false, retry = false) {
   const target = pageState(id);
@@ -334,9 +334,12 @@ async function load(refresh = false, filtering = false) {
   await Promise.all(requests);
   if (current === generation) refreshing.value = false;
 }
-function applyOrder(ids: string[]) {
+function orderVisual(id: string) {
+  return deviceTypeVisuals.value[id] ?? deviceTypeVisual();
+}
+function applyOrder(result: OrderResult) {
   for (const [id, state] of Object.entries(pages.value)) {
-    const rows = orderedItems(state.rows, ids);
+    const rows = orderedItems(state.rows, result);
     // 切换分类时可能尚有旧续页在途，替换状态对象让旧请求无法写回。
     pages.value[id] = { ...state, rows, loading: false, moreLoading: false,
       stale: id !== typeFilter.value && (state.stale || state.loading || state.hasMore) };
@@ -398,7 +401,7 @@ function openOrder() {
           <MobileButton navigation v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="lucide:rotate-cw" variant="ghost" @click="loadStatistics" />
         </template>
         <template #trailing-actions>
-          <MobileButton navigation label="调整设备顺序" icon="lucide:list-ordered" variant="ghost"
+          <MobileButton navigation label="调整设备顺序" icon="aio:list-check" variant="ghost"
             :disabled="!canOrder" @click="openOrder" />
           <FilterTrigger navigation label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
@@ -481,7 +484,7 @@ function openOrder() {
     <template #fixed>
       <ModalMotion>
         <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整设备顺序" resource="/device"
-          :rows="orderRows(activeState?.rows || [], '/device')" :has-more="activeState?.hasMore" :loading="activeState?.moreLoading" :error="activeState?.moreError" @more="loadMore(activePage, $event)"
+          :rows="orderRows(activeState?.rows || [], '/device', orderVisual)" :has-more="activeState?.hasMore" :loading="activeState?.moreLoading" :error="activeState?.moreError" :request-more="retry => loadMore(activePage, retry)"
           @ordered="applyOrder" @close="orderOpen = false" />
       </ModalMotion>
       <FilterSheet :open="filtersOpen" :error="filterError"

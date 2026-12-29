@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
-import { orderedItems, orderRows } from '../../services/item-order.ts';
+import { orderedItems, orderRows, type OrderResult } from '../../services/item-order.ts';
 
 import type { ItemSort } from './services/item-sort.ts';
 import type { Filters, Look } from './services/wardrobe/outfit/model.ts';
@@ -48,7 +48,9 @@ import { sameSeasons } from './services/wardrobe/filter.ts';
 import { wardrobeQuery, wardrobeStatusLabel } from './services/wardrobe/contract.ts';
 import { useGoodsGrid } from './services/goods-grid.ts';
 import { session } from '../../services/session.ts';
-import { themeClass } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
+import { categoryArt } from './services/wardrobe/category-art.ts';
+import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 const searchOpen = ref(false);
 const { columns, width, placeholderCount, needsFloatingActionInset } = useGoodsGrid();
 const { preview, liftedPhoto, openPhoto, backFromPhoto, locatePhoto } = usePhotoPreview();
@@ -276,7 +278,7 @@ function applyFilters(filters: { sort: ItemSort | null; seasons: string[] }) {
   filtersOpen.value = false;
 }
 function loadMore(index: number, retry = false) {
-  if (index === activePage.value) void load(true, retry);
+  if (index === activePage.value) return load(true, retry);
 }
 async function load(append = false, retry = false) {
   if (!visible || !alive || !session.token) return;
@@ -335,9 +337,16 @@ async function load(append = false, retry = false) {
     }
   }
 }
-function applyOrder(ids: string[]) {
+const orderCategories = computed(() => new Map(categories.value.map(row => [row.id, row])));
+function orderVisual(id: string) {
+  const category = orderCategories.value.get(id);
+  if (!category) return categoryArt({ name: '' }, isDark.value);
+  const { preview, art } = categoryVisual(category, isDark.value, 'child');
+  return preview ? { preview } : art ?? categoryArt(category, isDark.value);
+}
+function applyOrder(result: OrderResult) {
   for (const [id, state] of Object.entries(pages.value)) {
-    state.items = orderedItems(state.items, ids);
+    state.items = orderedItems(state.items, result);
     // 从分类跨过「全部」已加载边界时，切回该页再补齐实际范围。
     if (id !== category.value && state.hasMore) state.stale = true;
   }
@@ -431,8 +440,8 @@ function openOrder() {
           </view>
         </template>
         <template #trailing-actions>
-          <MobileButton v-if="!outfits" navigation label="调整衣物顺序" icon="lucide:list-ordered" variant="ghost"
-            :disabled="loading || loadingMore || !!activeState?.error || (activeState?.items.length ?? 0) < 2" @click="openOrder" />
+          <MobileButton v-if="!outfits" navigation label="调整衣物顺序" icon="aio:list-check" variant="ghost"
+            :disabled="loading || loadingMore || !!activeState?.error || !activeState?.items.length" @click="openOrder" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
@@ -524,7 +533,7 @@ function openOrder() {
     <template #fixed>
       <ModalMotion>
         <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整衣物顺序" resource="/wardrobe/items"
-          :rows="orderRows(activeState?.items || [], '/wardrobe/items')" :has-more="activeState?.hasMore" :loading="loadingMore" :error="activeState?.moreError" @more="loadMore(activePage, $event)"
+          :rows="orderRows(activeState?.items || [], '/wardrobe/items', orderVisual)" :has-more="activeState?.hasMore" :loading="loadingMore" :error="activeState?.moreError" :request-more="retry => loadMore(activePage, retry)"
           @ordered="applyOrder" @close="orderOpen = false" />
       </ModalMotion>
       <ModalMotion>

@@ -2,12 +2,14 @@
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import AdaptiveModal from './AdaptiveModal.uvue'
 import AppIcon from './AppIcon.uvue'
+import ItemOrderCover from './ItemOrderCover.uvue'
 import LoadMore from './LoadMore.uvue'
 import MobileButton from './MobileButton.uvue'
-import { canMove, moveItem, type OrderResource, type OrderRow } from '../services/item-order.ts'
+import { moveItem, planMove, type OrderResource, type OrderRow } from '../services/item-order.ts'
+import { filterPanelMaxHeight } from '../services/mobile-ui.ts'
 import { createScrollLower } from '../services/scroll-lower.ts'
 import { session } from '../services/session.ts'
-import { themeClass } from '../services/theme.ts'
+import { themeClass, themePalette } from '../services/theme.ts'
 import { useWindowResize } from '../services/window-resize.ts'
 import spacing from '../styles/spacing.json'
 
@@ -17,25 +19,78 @@ const props = defineProps<{
   rows: OrderRow[]
   loading?: boolean
   hasMore?: boolean
+  requestMore?: (retry: boolean) => Promise<void> | void
   error?: string
 }>()
-const emit = defineEmits(['close', 'more', 'ordered'])
+const emit = defineEmits(['close', 'ordered'])
 const instance = getCurrentInstance()
 const modal = ref(null)
-const rowHeight = spacing.controlMin + 2 * spacing.inline
-const panelHeight = computed(() => 2 * spacing.modal + spacing.controlMin + Math.min(props.rows.length, 10) * rowHeight
-  + (props.hasMore ? spacing.controlMin : 0))
+const rowHeight = spacing.controlMin + 2 * spacing.section + spacing.detail
+const groupHeight = spacing.compactRowMin + spacing.detail
+const headerHeight = spacing.controlMin + spacing.inline + spacing.section
+const viewport = ref(uni.getWindowInfo())
+const narrow = computed(() => viewport.value.windowWidth < spacing.tabBarTabletMinSide)
 const preview = shallowRef<OrderRow[] | null>(null)
 const items = computed(() => preview.value ?? props.rows)
+const selected = ref('')
+const supportsPin = computed(() => props.resource !== '/household/items')
+const pinnedCount = computed(() => items.value.filter(row => row.isPinned === 1).length)
+const groups = computed(() => {
+  const split = pinnedCount.value
+  const rows = items.value
+  if (!supportsPin.value) return [{ title: '', pinned: 0, start: 0, rows }]
+  return [
+    { title: '已固定', pinned: 1, start: 0, rows: rows.slice(0, split) },
+    { title: '未固定', pinned: 0, start: split, rows: rows.slice(split) },
+  ]
+})
+// 拖动时保留原分组和空区的高度，松手后再换组，防止分界线在手指下跳动。
+const boundary = computed(() => groupHeight + (pinnedCount.value * rowHeight || spacing.controlMin))
+const groupSpace = computed(() => supportsPin.value
+  ? 2 * groupHeight + (groups.value.some(group => !group.rows.length) ? spacing.controlMin : 0) : 0)
+const contentHeight = computed(() => items.value.length * rowHeight + groupSpace.value)
+const panelHeight = computed(() => {
+  // 首屏尽量显示完整缩略图，最终高度由弹层按实际安全区和可用高度限制。
+  const fixed = 2 * spacing.modal + headerHeight + groupSpace.value
+  const available = narrow.value
+    ? filterPanelMaxHeight(viewport.value.windowHeight) - (viewport.value.safeAreaInsets?.bottom || 0)
+    : viewport.value.windowHeight - 2 * spacing.overlayBlock
+  const slots = Math.max(3, Math.min(9, Math.floor((available - fixed) / rowHeight)))
+  return fixed + Math.min(slots, items.value.length) * rowHeight
+})
+const handleColor = computed(() => themePalette().secondaryTextColor)
 const saving = ref('')
 const from = ref(-1), target = ref(-1), offset = ref(0), scrollTop = ref(0)
 const dragging = computed(() => from.value >= 0)
+const targetPin = ref(0)
+const crossing = computed(() => dragging.value && supportsPin.value && targetPin.value !== items.value[from.value]?.isPinned)
+const hint = computed(() => {
+  if (saving.value) return props.loading ? '正在加载下一页' : '保存中'
+  if (crossing.value) return targetPin.value ? '松开即可固定到首页' : '松开即可取消固定'
+  if (dragging.value && supportsPin.value) return targetPin.value ? '拖到「未固定」可取消固定' : '拖到「已固定」可固定到首页'
+  if (supportsPin.value && selected.value) {
+    if (items.value[pinnedCount.value]?.id === selected.value) return '点按上箭头可固定到首页'
+    if (items.value[pinnedCount.value - 1]?.id === selected.value) return '点按下箭头可取消固定'
+  }
+  return '拖动排序或点按微调，自动保存'
+})
+const dropTop = computed(() => groupHeight + (targetPin.value ? target.value : target.value - pinnedCount.value + 1) * rowHeight)
 const blocked = computed(() => !!saving.value || !!props.loading)
 let currentScroll = 0, initialScroll = 0, startY = 0, lastY = 0, revision = 0
 let autoScroll: ReturnType<typeof setInterval> | null = null
 let pendingMore = false
 const bottom = createScrollLower()
 
+// 仅加载当前屏幕和前后缓冲区的封面，长列表滚动时保留正在拖动的缩略图。
+const coverStart = ref(0)
+const coverBatch = 12
+function showCover(index: number) {
+  return from.value === index || (index >= coverStart.value - coverBatch && index < coverStart.value + 2 * coverBatch)
+}
+function toggle(id: string) {
+  if (dragging.value || saving.value) return
+  selected.value = selected.value === id ? '' : id
+}
 function close() {
   if (!saving.value && !dragging.value) modal.value?.close()
 }
@@ -53,10 +108,13 @@ function cancel() {
   window.removeEventListener('blur', cancel)
   // #endif
 }
-useWindowResize(() => { if (dragging.value) cancel() })
+useWindowResize(() => {
+  if (dragging.value) cancel()
+  viewport.value = uni.getWindowInfo()
+})
 onUnmounted(cancel)
 watch(() => props.rows, (rows, old) => {
-  if (dragging.value && (rows.length !== old.length || rows.some((row, i) => row.id !== old[i].id))) cancel()
+  if (dragging.value && (rows.length !== old.length || rows.some((row, i) => row.id !== old[i].id || row.isPinned !== old[i].isPinned))) cancel()
 })
 watch(() => session.token, () => { cancel(); emit('close') })
 
@@ -64,17 +122,34 @@ function loadMore(retry = false) {
   if (!props.hasMore || props.loading || (props.error && !retry)) return
   if (dragging.value || saving.value) { pendingMore = true; return }
   pendingMore = false
-  emit('more', retry)
+  void props.requestMore?.(retry)
 }
 function update() {
   if (!dragging.value) return
   const distance = lastY - startY + currentScroll - initialScroll
-  const index = Math.max(0, Math.min(items.value.length - 1, from.value + Math.round(distance / rowHeight)))
-  target.value = canMove(items.value, from.value, index) ? index : from.value
-  offset.value = Math.max(-from.value * rowHeight, Math.min(distance, (items.value.length - 1 - from.value) * rowHeight))
+  const split = pinnedCount.value
+  const pinned = from.value < split
+  const top = !supportsPin.value ? 0 : groupHeight + (pinned ? 0 : boundary.value - split * rowHeight)
+  const center = top + (from.value + 0.5) * rowHeight
+  const y = center + distance
+  targetPin.value = supportsPin.value && y < boundary.value ? 1 : 0
+  if (crossing.value) {
+    // 跨组时，按目标行的上、下半区决定插入前后。落在标题或空组也能换组。
+    const slot = targetPin.value
+      ? Math.ceil((y - groupHeight) / rowHeight - 0.5)
+      : Math.floor((y - boundary.value - groupHeight) / rowHeight + 0.5)
+    const count = targetPin.value ? split : items.value.length - split
+    target.value = (targetPin.value ? 0 : split - 1) + Math.max(0, Math.min(slot, count))
+  } else {
+    const first = pinned ? 0 : split
+    const last = (pinned ? split : items.value.length) - 1
+    target.value = Math.max(first, Math.min(last, from.value + Math.round(distance / rowHeight)))
+  }
+  offset.value = Math.max(rowHeight / 2 - center, Math.min(distance, contentHeight.value - rowHeight / 2 - center))
 }
 function scroll(event) {
   currentScroll = event.detail.scrollTop
+  coverStart.value = Math.floor(currentScroll / (rowHeight * coverBatch)) * coverBatch
   if (bottom.scroll(event)) loadMore()
   update()
 }
@@ -93,17 +168,20 @@ function start(index: number, event) {
     window.addEventListener('blur', cancel)
   }
   // #endif
+  selected.value = ''
   startY = lastY = (event.touches?.[0] ?? event).clientY
   scrollTop.value = initialScroll = currentScroll
   from.value = target.value = index
+  targetPin.value = items.value[index].isPinned ?? 0
   const current = ++revision
   uni.createSelectorQuery().in(instance?.proxy).select('.order-scroll').boundingClientRect(rect => {
     if (revision !== current || !rect || Array.isArray(rect)) return
-    const max = Math.max(0, items.value.length * rowHeight - rect.height)
+    const max = Math.max(0, contentHeight.value - rect.height)
     autoScroll = setInterval(() => {
       const step = lastY < rect.top + spacing.controlMin ? -spacing.inline
         : lastY > rect.bottom - spacing.controlMin ? spacing.inline : 0
-      if (step) scrollTop.value = Math.max(0, Math.min(max, currentScroll + step))
+      if (step > 0 && currentScroll < max) scrollTop.value = Math.min(max, currentScroll + step)
+      if (step < 0 && currentScroll > 0) scrollTop.value = Math.max(0, currentScroll + step)
     }, 40)
   }).exec()
 }
@@ -117,29 +195,48 @@ async function finish(event) {
   if (!dragging.value) return
   const point = event.changedTouches?.[0] ?? event
   if (Number.isFinite(point.clientY)) { lastY = point.clientY; update() }
-  const source = from.value, destination = target.value
+  const source = from.value, destination = target.value, pinned = targetPin.value
   cancel()
   const current = revision
   // 微信先清除原节点的拖动态，再按字符串 key 更新顺序。
   if (instance?.proxy) await instance.proxy.$nextTick()
   else await nextTick()
   if (current !== revision) return
-  if (source !== destination) await save(source, destination)
-  else if (pendingMore) loadMore()
+  await save(source, destination, pinned)
 }
 
-async function save(source: number, destination: number) {
-  if (blocked.value || dragging.value || !canMove(props.rows, source, destination)) return
-  const rows = [...props.rows]
-  const item = rows[source], targetId = rows[destination].id
+function changesGroup(index: number, direction: number) {
+  return supportsPin.value && index === pinnedCount.value - (direction > 0 ? 1 : 0)
+}
+function stepLabel(index: number, direction: number) {
+  if (changesGroup(index, direction)) return direction < 0 ? '固定到首页' : '取消固定'
+  return direction < 0 ? '上移' : '下移'
+}
+function step(index: number, direction: number) {
+  if (changesGroup(index, direction)) return save(index, index, direction < 0 ? 1 : 0)
+  return save(index, index + direction, items.value[index].isPinned ?? 0)
+}
+async function save(source: number, destination: number, pinned: number) {
+  if (blocked.value || dragging.value) return
+  const id = props.rows[source]?.id
+  if (!id) return
   const current = revision
-  rows.splice(source, 1)
-  rows.splice(destination, 0, item)
-  preview.value = rows
-  saving.value = item.id
+  saving.value = id
   try {
-    const ids = await moveItem(props.resource, { id: item.id, targetId, after: destination > source })
-    if (current === revision) emit('ordered', ids)
+    // 已加载的全是固定项时，先补到真正的分界处，防止取消固定后续页漏掉一行。
+    while (supportsPin.value && pinned === 0 && props.hasMore && pinnedCount.value === props.rows.length) {
+      pendingMore = false
+      const count = props.rows.length
+      await props.requestMore?.(true)
+      await nextTick()
+      if (current !== revision || props.rows[source]?.id !== id || props.error || (props.hasMore && props.rows.length <= count)) return
+      destination = pinnedCount.value - 1
+    }
+    const plan = planMove(props.rows, source, destination, supportsPin.value ? pinned : undefined)
+    if (!plan) return
+    preview.value = plan.preview
+    const result = await moveItem(props.resource, plan.move)
+    if (current === revision) emit('ordered', result)
   } catch (error) {
     if (current === revision) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' })
   } finally {
@@ -151,36 +248,66 @@ async function save(source: number, destination: number) {
 function rowStyle(index: number) {
   let delta = 0
   if (index === from.value) delta = offset.value
-  else if (index > from.value && index <= target.value) delta = -rowHeight
-  else if (index < from.value && index >= target.value) delta = rowHeight
+  else if (!crossing.value && index > from.value && index <= target.value) delta = -rowHeight
+  else if (!crossing.value && index < from.value && index >= target.value) delta = rowHeight
   return { transform: 'translateY(' + delta + 'px)', zIndex: index === from.value ? 1 : 0 }
 }
 </script>
 
 <template>
-  <AdaptiveModal ref="modal" fill plain :label="label" :busy="!!saving || dragging" :max-width="480" :fill-max-height="panelHeight" @close="emit('close')">
+  <AdaptiveModal ref="modal" fill plain blur-backdrop :placement="narrow ? 'bottom' : 'center'"
+    :filter-panel="narrow" :slide-from-bottom="narrow" :max-width="600" :fill-max-height="panelHeight"
+    :label="label" :busy="!!saving || dragging" @close="emit('close')">
     <view class="order-head">
-      <text class="order-hint" :class="themeClass('order-hint')">{{ saving ? '保存中' : '拖动左侧手柄，松开即保存' }}</text>
-      <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :interaction-locked="!!saving" @click="close" />
+      <view class="order-heading" @touchstart="modal?.drag.start($event)" @touchmove.stop.prevent="modal?.drag.move($event)"
+        @touchend="modal?.drag.end($event)" @touchcancel="modal?.drag.cancel()">
+        <text class="order-title" :class="themeClass('order-title')">调整顺序</text>
+        <text class="order-hint" :class="themeClass('order-hint')" aria-live="polite">{{ hint }}</text>
+      </view>
+      <MobileButton label="完成" compact variant="contrast" :interaction-locked="!!saving || dragging" @click="close" />
     </view>
     <scroll-view class="order-scroll" direction="vertical" scroll-y enhanced :scroll-top="scrollTop" :show-scrollbar="false"
       @scroll="scroll" @scrolltolower="lower">
-      <view v-for="(row, index) in items" :key="row.id" class="order-row" :aria-busy="saving === row.id"
-        :class="[themeClass('order-row'), { 'order-dragging': from === index }]" :style="rowStyle(index)">
-        <button class="order-handle" hover-class="none" role="button" :aria-label="'拖动排序：' + row.name"
-          @touchstart.stop="start(index, $event)" @touchmove.stop.prevent="move" @touchend.stop="finish" @touchcancel.stop="cancel"
-          @mousedown="start(index, $event)" @keydown.up.stop.prevent="save(index, index - 1)" @keydown.down.stop.prevent="save(index, index + 1)">
-          <AppIcon name="lucide:grip-vertical" :size="24" />
-        </button>
-        <view class="order-label">
-          <text class="order-name" :class="themeClass('order-name')" :max-lines="1">{{ row.name }}</text>
-          <text v-if="row.detail" class="order-detail" :class="themeClass('order-detail')" :max-lines="1">{{ row.detail }}</text>
+      <view v-for="group in groups" :key="group.title" class="order-group">
+        <view v-if="group.title" class="order-section">
+          <AppIcon v-if="group.pinned === 1" name="ant-design:pushpin-filled" :size="16" />
+          <text class="order-section-title" :class="themeClass('order-section-title')">{{ group.title }}</text>
+          <view class="order-rule" :class="themeClass('order-rule')" />
         </view>
-        <view v-if="row.isPinned === 1" role="img" aria-label="已固定"><AppIcon name="lucide:pin" :size="16" /></view>
-        <MobileButton :label="'上移：' + row.name" icon="ant-design:arrow-up-outlined" variant="ghost"
-          prevent-repeat :disabled="!canMove(items, index, index - 1)" :interaction-locked="blocked || dragging" @click="save(index, index - 1)" />
-        <MobileButton :label="'下移：' + row.name" icon="ant-design:arrow-down-outlined" variant="ghost"
-          prevent-repeat :disabled="!canMove(items, index, index + 1)" :interaction-locked="blocked || dragging" @click="save(index, index + 1)" />
+        <view v-if="!group.rows.length" class="order-empty"
+          :class="[themeClass('order-empty'), { 'order-over': crossing && targetPin === group.pinned }, themeClass({ 'order-over': crossing && targetPin === group.pinned })]">
+          <text class="order-empty-text" :class="themeClass('order-empty-text')">{{ group.pinned ? '拖到这里固定到首页' : '拖到这里取消固定' }}</text>
+        </view>
+        <view v-else-if="crossing && targetPin === group.pinned" class="order-drop" :class="themeClass('order-drop')" :style="{ top: dropTop + 'px' }" />
+        <view v-for="(row, i) in group.rows" :key="row.id" class="order-row" :aria-busy="saving === row.id"
+          :class="[themeClass('order-row'), { 'order-dragging': from === group.start + i, 'order-shifting': dragging && from !== group.start + i,
+            'order-selected': selected === row.id }, themeClass({ 'order-selected': selected === row.id })]"
+          :style="rowStyle(group.start + i)">
+          <view class="order-artwork" :class="themeClass('order-artwork')" @click="toggle(row.id)">
+            <ItemOrderCover v-if="showCover(group.start + i)" :row="row" />
+          </view>
+          <button class="order-label" hover-class="none" role="button" :aria-label="'微调顺序：' + row.name"
+            :aria-expanded="selected === row.id" @click="toggle(row.id)">
+            <text class="order-name" :class="themeClass('order-name')" :max-lines="2">{{ row.name }}</text>
+            <text v-if="row.detail" class="order-detail" :class="themeClass('order-detail')" :max-lines="1">{{ row.detail }}</text>
+          </button>
+          <view v-if="selected === row.id" class="order-steps" :class="themeClass('order-steps')">
+            <MobileButton :label="stepLabel(group.start + i, -1) + '：' + row.name" icon="ant-design:arrow-up-outlined" variant="ghost" prevent-repeat
+              :disabled="group.start + i === 0 && !changesGroup(0, -1)" :interaction-locked="blocked || dragging"
+              @click="step(group.start + i, -1)" />
+            <MobileButton :label="stepLabel(group.start + i, 1) + '：' + row.name" icon="ant-design:arrow-down-outlined" variant="ghost" prevent-repeat
+              :disabled="group.start + i === items.length - 1 && !changesGroup(group.start + i, 1)" :interaction-locked="blocked || dragging"
+              @click="step(group.start + i, 1)" />
+          </view>
+          <button v-else class="order-handle" hover-class="none" role="button" :aria-label="'拖动排序：' + row.name"
+            :aria-disabled="blocked" @touchstart.stop="start(group.start + i, $event)" @touchmove.stop.prevent="move"
+            @touchend.stop="finish" @touchcancel.stop="cancel" @mousedown="start(group.start + i, $event)"
+            @keydown.up.stop.prevent="step(group.start + i, -1)" @keydown.down.stop.prevent="step(group.start + i, 1)">
+            <AppIcon name="lucide:grip-vertical" :size="22" :color="handleColor" />
+          </button>
+          <view v-if="i < group.rows.length - 1 && !dragging && selected !== row.id && selected !== group.rows[i + 1]?.id"
+            class="order-line" :class="themeClass('order-line')" />
+        </view>
       </view>
       <LoadMore :loading="loading" :has-more="hasMore" :error="error" @load="loadMore(true)" />
     </scroll-view>
@@ -192,32 +319,96 @@ function rowStyle(index: number) {
 @use '../styles/platform' as *;
 @use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
-.order-head, .order-row { display: flex; flex-direction: row; align-items: center; }
-.order-head { flex-shrink: 0; justify-content: space-between; min-height: $space-controlMin; }
-.order-hint { @include type-style('body'); color: $theme-text-secondary-light; }
+
+.order-head, .order-row, .order-section, .order-steps { display: flex; flex-direction: row; align-items: center; }
+.order-head { height: $space-controlMin + $space-inline; padding-left: $space-detail; margin-bottom: $space-section; flex-shrink: 0; }
+.order-heading { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: $space-detail; }
+.order-title { @include type-style('heading'); font-weight: type-weight('strong'); color: $theme-navigation-light; }
+.order-hint { @include type-style('caption'); color: $theme-text-secondary-light; }
 .order-scroll { flex: 1; height: 0; }
-.order-row { position: relative; height: $space-controlMin + 2 * $space-inline; border-radius: 10px; background-color: $theme-surface-light; }
-.order-row-dark { background-color: $theme-surface-dark; }
-.order-dragging { box-shadow: 0 2px 12px rgba(0,0,0,.16); }
-.order-handle {
-  @include button-background(transparent);
-  width: $space-controlMin;
+.order-group { position: relative; overflow: visible; }
+.order-empty {
   height: $space-controlMin;
-  flex-shrink: 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: $space-hairline dashed rgba($theme-text-secondary-light,.32);
+  border-radius: 12px;
+}
+.order-empty-dark { border-color: rgba($theme-text-secondary-dark,.36); }
+.order-empty-text { @include type-style('caption'); color: $theme-text-secondary-light; }
+.order-empty-text-dark { color: $theme-text-secondary-dark; }
+.order-over { border-color: $theme-info-light; background-color: rgba($theme-info-light,.08); }
+.order-over-dark { border-color: $theme-info-dark; background-color: rgba($theme-info-dark,.1); }
+.order-drop { position: absolute; z-index: 2; left: $space-detail; right: $space-detail; height: $space-micro; background-color: $theme-info-light; }
+.order-drop-dark { background-color: $theme-info-dark; }
+.order-section { height: $space-compactRowMin + $space-detail; padding: 0 $space-detail; gap: $space-detail; }
+.order-section-title { @include type-style('label-strong'); color: $theme-text-secondary-light; }
+.order-rule { flex: 1; height: $space-hairline; margin-left: $space-inline; background-color: rgba($theme-text-secondary-light,.15); }
+.order-rule-dark { background-color: rgba($theme-text-secondary-dark,.2); }
+.order-row {
+  position: relative;
+  height: $space-controlMin + 2 * $space-section + $space-detail;
+  padding-left: $space-detail;
+  border-radius: 14px;
+  background-color: $theme-surface-light;
+}
+.order-row-dark { background-color: $theme-surface-dark; }
+.order-line {
+  position: absolute;
+  left: $space-detail + $space-controlMin + $space-inline + $space-section;
+  bottom: 0;
+  right: $space-detail;
+  height: $space-hairline;
+  background-color: rgba($theme-text-secondary-light,.11);
+}
+.order-line-dark { background-color: rgba($theme-text-secondary-dark,.14); }
+.order-artwork {
+  width: $space-controlMin + $space-inline;
+  height: $space-controlMin + $space-inline;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background-color: $theme-page-light;
+}
+.order-artwork-dark { background-color: $theme-page-dark; }
+.order-handle, .order-label {
+  display: flex;
+  justify-content: center;
   padding: 0;
   margin: 0;
+  border: 0;
+  min-height: $space-controlMin;
+  @include button-background(transparent);
   @include borderless-button;
 }
-.order-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.order-name { @include type-style('body-strong'); color: $theme-navigation-light; }
-.order-name-dark { color: $theme-navigation-dark; }
+.order-handle { width: $space-controlMin; height: 100%; flex-shrink: 0; align-items: center; opacity: .72; }
+.order-label { flex: 1; min-width: 0; height: 100%; padding: 0 $space-inline 0 $space-section; flex-direction: column; align-items: stretch; text-align: left; gap: $space-micro; }
+.order-name {
+  @include type-style('card-title');
+  @include clamp-text(2);
+  @include wrap-long-text;
+  line-height: type-line('body');
+  color: $theme-navigation-light;
+  /* #ifndef APP */
+  white-space: normal;
+  /* #endif */
+}
 .order-detail { @include type-style('caption'); color: $theme-text-secondary-light; }
-.order-hint-dark, .order-detail-dark { color: $theme-text-secondary-dark; }
-/* #ifdef WEB */
-.order-handle { touch-action: none; cursor: grab; user-select: none; }
-.order-name, .order-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.order-title-dark, .order-name-dark { color: $theme-navigation-dark; }
+.order-hint-dark, .order-detail-dark, .order-section-title-dark { color: $theme-text-secondary-dark; }
+.order-steps { border-radius: 24px; margin-right: $space-detail; background-color: $theme-surface-light; }
+.order-steps-dark { background-color: $theme-surface-dark; }
+.order-selected { background-color: $theme-page-light; }
+.order-selected-dark { background-color: $theme-skeleton-dark; }
+.order-dragging { opacity: .88; box-shadow: 0 $space-detail $space-section rgba($theme-navigation-light,.16); }
+/* #ifdef WEB || MP-WEIXIN */
+.order-shifting { transition: transform 160ms ease-out; }
+.order-dragging { outline: 1px solid rgba($theme-info-light,.3); outline-offset: -1px; }
+.order-heading, .order-handle { touch-action: none; user-select: none; }
+.order-handle { cursor: grab; }
+.order-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .order-shifting { transition: none; } }
 /* #endif */
 </style>

@@ -16,6 +16,8 @@ const names = new Set([
   'ant-design:clear-outlined', 'ant-design:edit-outlined', 'ant-design:sync-outlined',
   'ant-design:import-outlined', 'ant-design:tags-outlined', 'ant-design:unlock-outlined',
   'ant-design:zoom-in-outlined', 'ant-design:zoom-out-outlined',
+  'ant-design:border-outlined', 'ant-design:check-square-filled', 'ant-design:check-square-outlined',
+  'lucide:list-ordered',
 ])
 // 保留公共操作图标集合中的导航图形；底栏使用独立手绘源文件。
 const tabs = { 'home-house': 'lucide:house', time: 'lucide:clock', life: 'lucide:layout-grid', profile: 'lucide:user' }
@@ -68,6 +70,12 @@ icons['aio:search'] = {
   height: 22,
   body: '<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
     '<circle cx="9.65" cy="9.65" r="7.85"/><path d="M15.2 15.2L20.2 20.2"/></g>',
+}
+// 调整顺序使用右下角单勾，区别于多选入口的左侧双勾。
+icons['aio:list-check'] = {
+  width: 24,
+  height: 24,
+  body: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M2 3.5h20M2 11.5h20M2 19.5h9M14.5 19.5l2.5 2.5 5-6"/>',
 }
 if (!process.argv.includes('--tabs-only')) {
   writeFileSync(resolve(root, 'src/services/icons/action-icons.json'), JSON.stringify({ sources, icons }, null, 2) + '\n')

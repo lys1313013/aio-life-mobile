@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
-import { orderedItems, orderRows } from '../../services/item-order.ts';
+import { orderedItems, orderRows, type OrderResult } from '../../services/item-order.ts';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
@@ -67,8 +67,8 @@ const grouped = computed(() => {
   return groups;
 });
 const orderMembers = computed(() => grouped.value.get(selectedCategory.value) || []);
-function applyOrder(ids: string[]) {
-  rows.value = orderedItems(rows.value, ids);
+function applyOrder(result: OrderResult) {
+  rows.value = orderedItems(rows.value, result);
 }
 const categoryTabs = computed(() => [
   { value: '', label: '全部', count: grouped.value.get('')!.length },
@@ -196,8 +196,8 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
     <template #header>
       <PageHeader title="订阅" :back="true" :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
         <template #actions>
-          <MobileButton navigation label="调整订阅顺序" icon="lucide:list-ordered" variant="ghost"
-            :disabled="loading || !!error || orderMembers.length < 2" @click="orderOpen = true" />
+          <MobileButton navigation label="调整订阅顺序" icon="aio:list-check" variant="ghost"
+            :disabled="loading || !!error || orderMembers.length === 0" @click="orderOpen = true" />
         </template>
       </PageHeader>
     </template>

@@ -7,7 +7,7 @@ function read(name) {
   return JSON.parse(readFileSync(new URL(`../src/services/icons/${name}.json`, import.meta.url), 'utf8'));
 }
 
-test('顶部导航和编辑页使用自绘搜索、通用编辑及 Lucide 线性图标', () => {
+test('顶部导航和编辑页使用自绘搜索、通用编辑、调整顺序及 Lucide 线性图标', () => {
   const { icons } = read('catalog.generated');
   const root = new URL('../src/', import.meta.url);
   const timeToolIcons = [];
@@ -32,7 +32,8 @@ test('顶部导航和编辑页使用自绘搜索、通用编辑及 Lucide 线性
         assert.ok(attrs.navigation, `${location} 缺少 navigation`);
         for (const name of String(attrs.icon || attrs.name).match(/[\w-]+:[\w-]+/g) || []) {
           assert.notEqual(name, 'lucide:search', location);
-          if (name === 'aio:edit-square') assert.equal(file, 'pages/goods/wardrobe-outfit.uvue', location);
+          if (/^调整.+顺序$/.test(attrs.label)) assert.equal(name, 'aio:list-check', location);
+          else if (name === 'aio:edit-square') assert.equal(file, 'pages/goods/wardrobe-outfit.uvue', location);
           else if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
           assert.match(icons[name]?.body || '', /stroke-width=/, `${location} ${name}`);
         }

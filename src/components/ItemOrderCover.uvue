@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import AppIcon from './AppIcon.uvue'
+import ImagePlaceholder from './ImagePlaceholder.uvue'
+import MembershipLogo from './MembershipLogo.uvue'
+import type { OrderRow } from '../services/item-order.ts'
+import { scheduleListImage } from '../services/list-image-queue.ts'
+import { categoryIconTint } from '../services/icons/category-colors.ts'
+import { isDark, themePalette } from '../services/theme.ts'
+import { useImageSource } from '../services/use-image-source.ts'
+
+const props = defineProps<{ row: OrderRow }>()
+const background = computed(() => props.row.visual?.backgroundColor
+  || categoryIconTint(props.row.visual?.color, isDark.value, themePalette().backgroundColor))
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({
+  fileId: props.row.fileId, schedule: scheduleListImage,
+}))
+</script>
+
+<template>
+  <view class="order-cover" :style="{ backgroundColor: background }">
+    <MembershipLogo v-if="row.provider" :icon-key="row.provider.iconKey" :category="row.provider.category" :name="row.name" :size="30" />
+    <template v-else-if="row.fileId">
+      <image v-if="source && !failed" :key="source" class="order-photo" mode="aspectFill" :src="source"
+        :aria-label="row.name + '照片'" @load="imageLoad" @error="imageError" />
+      <ImagePlaceholder v-if="loading || failed" :loading="loading" :failed="failed" :retry-label="'重试加载' + row.name + '照片'" @retry="load" />
+    </template>
+    <image v-else-if="row.visual?.preview" class="order-art" mode="aspectFit" :src="row.visual.preview" aria-hidden="true" />
+    <AppIcon v-else-if="row.visual?.icon" :name="row.visual.icon" :color="row.visual.color" :size="26" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+.order-cover {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.order-photo { width: 100%; height: 100%; }
+.order-art { width: $space-controlMin; height: $space-controlMin; }
+</style>

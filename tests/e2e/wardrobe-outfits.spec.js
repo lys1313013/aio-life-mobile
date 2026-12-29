@@ -85,7 +85,7 @@ function describe(body, id, version) {
   }
 }
 
-async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
+async function setup(page, apiMock, width = 390, height = 844, theme = 'dark', clothes = rows) {
   await page.setViewportSize({ width, height })
   await page.emulateMedia({ colorScheme: theme })
   await page.addInitScript(() =>
@@ -114,7 +114,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark') {
     'GET /api/wardrobe/categories': ok(categories),
     'GET /api/wardrobe/items': (req) => {
       state.wardrobeReads++
-      return ok(wardrobePage(rows, req))
+      return ok(wardrobePage(clothes, req))
     },
     'GET /api/wardrobe/outfits': (req) => {
       const p = new URL(req.url()).searchParams,
@@ -616,6 +616,41 @@ async function cancelReset(page, dialog, selected, unchanged) {
     await unchanged()
   }
 }
+
+test('衣物排序用缩略图辨认同名款式，区分固定分组和单行微调', async ({ page, apiMock }, info) => {
+  const clothes = [0, 2, 7, 1, 6, 3, 8, 4, 5, 9, 10].map((id, index) => ({
+    ...rows[id], isPinned: index < 2 ? 1 : 0, categoryName: directory.find(c => c.id === rows[id].categoryId).name,
+    brand: ['Studio North', 'Common Lines', 'Summer', 'Weekday', 'Field'][index],
+    size: ['L', '41', 'M', '32', '小号'][index],
+    color: ['藏蓝', '棕色', '雾蓝', '卡其', '焦糖色'][index],
+  }))
+  clothes[1].name = 'Common Lines Derby 经典系带皮鞋'
+  const state = await setup(page, apiMock, 440, 870, 'light', clothes)
+  await button(page, '调整衣物顺序').click()
+  const panel = page.getByRole('dialog', { name: '调整衣物顺序' })
+  const covers = panel.locator('.order-photo')
+  await expect(covers).toHaveCount(9)
+  await expect(panel.locator('.order-section-title')).toHaveText(['已固定', '未固定'])
+  await expect(panel.locator('.order-name')).toHaveText(clothes.map(item => item.name))
+  await expect(panel.locator('.order-cover .image-placeholder')).toHaveCount(0)
+  await waitForMotion(page)
+  await page.screenshot({ path: info.outputPath('wardrobe-order.png') })
+  const selected = button(panel, '微调顺序：棉麻衬衫')
+  await selected.click()
+  await expect(button(panel, '固定到首页：棉麻衬衫')).toBeEnabled()
+  await expect(button(panel, '下移：棉麻衬衫')).toBeEnabled()
+  await expect(panel.locator('.order-steps')).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('wardrobe-adjust.png') })
+  await page.setViewportSize({ width: 768, height: 960 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(panel).not.toHaveClass(/modal-panel-bottom/)
+  await expect(panel).toHaveClass(/modal-panel-dark/)
+  await waitForMotion(page)
+  await page.screenshot({ path: info.outputPath('wardrobe-tablet.png') })
+  await button(panel, '完成').click()
+  await expect(panel).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
 
 test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导航不显示清除筛选', async ({ page, apiMock }, info) => {
   const state = await setup(page, apiMock)
