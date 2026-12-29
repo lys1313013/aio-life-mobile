@@ -178,9 +178,9 @@ function rowStyle(index: number) {
         </view>
         <view v-if="row.isPinned === 1" role="img" aria-label="已固定"><AppIcon name="lucide:pin" :size="16" /></view>
         <MobileButton :label="'上移：' + row.name" icon="ant-design:arrow-up-outlined" variant="ghost"
-          :disabled="!canMove(items, index, index - 1)" :interaction-locked="blocked || dragging" @click="save(index, index - 1)" />
+          prevent-repeat :disabled="!canMove(items, index, index - 1)" :interaction-locked="blocked || dragging" @click="save(index, index - 1)" />
         <MobileButton :label="'下移：' + row.name" icon="ant-design:arrow-down-outlined" variant="ghost"
-          :disabled="!canMove(items, index, index + 1)" :interaction-locked="blocked || dragging" @click="save(index, index + 1)" />
+          prevent-repeat :disabled="!canMove(items, index, index + 1)" :interaction-locked="blocked || dragging" @click="save(index, index + 1)" />
       </view>
       <LoadMore :loading="loading" :has-more="hasMore" :error="error" @load="loadMore(true)" />
     </scroll-view>
