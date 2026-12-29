@@ -131,7 +131,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.getByRole('button', { name: '取消收藏', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const pin = await page.getByRole('button', { name: '取消收藏', exact: true }).locator('img').getAttribute('src');
       expect(Buffer.from(pin.split(',')[1], 'base64').toString()).toContain(palette[theme].pinnedIconColor);
-      await expect(page.locator('.note-save-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(122, 167, 255)' : 'rgb(37, 99, 235)');
+      await expect(page.locator('.note-save-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
       expect(fixture.state.writes.at(-1)).toEqual({ favorite: true });
       await expect(titleInput(page)).toHaveValue('模拟未保存标题');
       await expect(bodyInput(page)).toHaveValue(content);

@@ -590,7 +590,7 @@ const listBlocks = useListBlocks();
   .tool-item:hover .tool-copy, .tool-item:focus-within .tool-copy { opacity: 1; }
 }
 .connection-entry:focus-visible, .tool-row:focus-visible, .key-entry:focus-visible {
-  outline: 2px solid $theme-accent-light;
+  outline: 2px solid var(--aio-native-accent, currentColor);
   outline-offset: -2px;
 }
 /* #endif */

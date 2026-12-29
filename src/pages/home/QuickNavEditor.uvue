@@ -195,6 +195,7 @@ function visual(item: QuickLink) {
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
 @use '../../styles/spacing-tokens' as *;
@@ -221,8 +222,8 @@ function visual(item: QuickLink) {
 .quick-editor-remove-icon { pointer-events: none; }
 .quick-editor-remove:disabled { opacity: 0.4; }
 .quick-editor-shifting { transition: transform 150ms ease; }
-.quick-editor-dragging { transition: none; cursor: grabbing; background-color: #eef3ff; box-shadow: 0 $space-detail $space-inline rgba(0, 0, 0, 0.12); }
-.quick-editor-dragging-dark { background-color: #28354b; }
+.quick-editor-dragging { transition: none; cursor: grabbing; background-color: $theme-accent-soft-light; box-shadow: 0 $space-detail $space-inline rgba(0, 0, 0, 0.12); }
+.quick-editor-dragging-dark { background-color: $theme-accent-soft-dark; }
 .quick-editor-grip-dots { position: absolute; left: $space-micro; top: $space-modal + $space-inline; display: flex; width: 8px; flex-direction: row; flex-wrap: wrap; gap: $space-micro; opacity: 0.3; }
 .quick-editor-grip-dot { width: 2px; height: 2px; border-radius: 50%; background-color: #8b8f99; }
 .quick-editor-title { @include type-style('caption'); color: #52525b; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: $space-detail; }

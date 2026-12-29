@@ -974,7 +974,7 @@ async function removeTag(value: any) {
             :data-card-id="card.id"
             :aria-busy="orderSaving === card.id"
             :style="[order.style(card.id), cardItemStyle(card, cardIndex, layerType)]"
-            :class="[order.classes(card.id), themeClass('card'), { 'card-sort-item': layerType === selectedCardType, 'card-stack-folded': viewMode === 'stack' && !cardExpanded(card) && cardIndex < cardsByType[layerType].length - 1, 'card-stack-expanded': viewMode === 'stack' && cardExpanded(card) }]"
+            :class="[order.classes(card.id), themeClass(order.classes(card.id)), themeClass('card'), { 'card-sort-item': layerType === selectedCardType, 'card-stack-folded': viewMode === 'stack' && !cardExpanded(card) && cardIndex < cardsByType[layerType].length - 1, 'card-stack-expanded': viewMode === 'stack' && cardExpanded(card) }]"
             ><view class="card-face-shell"><view class="card-face-frame"><view
               class="card-face ui-pad-card ui-gap-sm"
               :class="[themeClass('card-face'), { 'card-face-image': !!coverFile(card), 'card-face-draggable': viewMode === 'stack' && stackGaps > 0, 'card-face-dragging': stackHolding && layerType === selectedCardType }]"

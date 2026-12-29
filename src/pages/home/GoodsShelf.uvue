@@ -100,7 +100,7 @@ onUnmounted(() => release?.())
 /* #ifdef WEB */
 .goods-shelf :deep(.uni-scroll-view-scrollbar-hidden) { overscroll-behavior-x: contain; }
 .shelf-tile { user-select: none; }
-.shelf-tile:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.shelf-tile:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 .shelf-tile-dark:focus-visible { outline-color: $theme-accent-dark; }
 // 触屏走原生惯性滚动，避免吸附动画拦住紧接着的纵向手势。鼠标松开时再对齐。
 @media (pointer: fine) {

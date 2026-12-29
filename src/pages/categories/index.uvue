@@ -576,7 +576,7 @@ function privateCategory(row) {
       </view>
       <scroll-view :key="iconSearch" class="category-icon-scroll" scroll-y enhanced :show-scrollbar="false">
         <view class="category-icon-grid">
-          <button hover-class="none" role="button" v-for="icon in filteredIcons" :key="icon" class="category-icon-option" :class="[{ 'category-icon-selected': form.icon === icon }, themeClass('category-icon-option')]" :aria-label="'选择图标 ' + icon" :aria-pressed="form.icon === icon" @click="selectIcon(icon)">
+          <button hover-class="none" role="button" v-for="icon in filteredIcons" :key="icon" class="category-icon-option" :class="[{ 'category-icon-selected': form.icon === icon, 'category-icon-selected-dark': isThemeDark() && form.icon === icon }, themeClass('category-icon-option')]" :aria-label="'选择图标 ' + icon" :aria-pressed="form.icon === icon" @click="selectIcon(icon)">
             <CategoryIcon :icon="icon" :color="form.icon === icon ? form.color : themePalette().navigationIconColor" :size="24" />
           </button>
         </view>
@@ -751,7 +751,8 @@ function privateCategory(row) {
 .category-icon-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .category-icon-option { display: flex; align-items: center; justify-content: center; min-width: $space-controlMin; width: calc((100% - #{$space-inline} * 5) / 6); height: $space-controlMin; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 10px; background-color: #f2f4f7; }
 .category-icon-option-dark { background-color: #272a30; }
-.category-icon-selected { border-color: #427bea; }
+.category-icon-selected { border-color: $theme-accent-light; }
+.category-icon-selected-dark { border-color: $theme-accent-dark; }
 .category-empty { @include type-style('body'); padding: $space-card 0; }
 .category-inline-action, .category-description-toggle, .category-icon-option { @include borderless-button; }
 

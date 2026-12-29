@@ -633,7 +633,7 @@ function relationRemoved() {
 .target-empty { padding: $space-inline; }
 /* #ifdef WEB */
 .target-trigger:focus-visible, .target-option:focus-visible {
-  outline: $space-hairline solid $theme-accent-light;
+  outline: $space-hairline solid var(--aio-native-accent, currentColor);
   outline-offset: -$space-hairline;
 }
 .target-trigger-dark:focus-visible, .target-option-dark:focus-visible {

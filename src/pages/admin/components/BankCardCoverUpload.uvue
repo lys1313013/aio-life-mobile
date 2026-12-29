@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue';
 import { session } from '../../../services/session.ts';
+import { themePalette } from '../../../services/theme.ts';
 import { authFileUrl, uploadAttachment } from '../../../services/attachments.ts';
 import { coverPlacement } from '../services/bank-card-covers.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
@@ -156,7 +157,8 @@ onUnmounted(() => { active = false; clear(); });
         <MobileButton label="向右旋转90度" icon="ant-design:reload-outlined" variant="quiet" :disabled="busy || disabled" @click="rotate(90)" />
       </view>
       <FormField label="图片适配" kind="selector" :options="['完整', '填满']" v-model="mode" :disabled="busy" />
-      <slider v-if="mode === '填满'" :value="zoom" :min="100" :max="300" :step="5" :disabled="busy" aria-label="卡面缩放" @changing="zoom = $event.detail.value" @change="zoom = $event.detail.value" />
+      <slider v-if="mode === '填满'" :value="zoom" :min="100" :max="300" :step="5" :disabled="busy" aria-label="卡面缩放"
+        :active-color="themePalette().accentColor" @changing="zoom = $event.detail.value" @change="zoom = $event.detail.value" />
       <FormActions><MobileButton label="取消调整" variant="quiet" :disabled="busy" @click="clear" /><MobileButton label="确认上传" :loading="busy" @click="confirm" /></FormActions>
     </template>
     <view v-else class="ui-row"><MobileButton :label="fileId ? '更换卡面' : '上传卡面'" icon="ant-design:upload-outlined" variant="quiet" :disabled="disabled" :loading="busy && !loadingExisting" @click="choose" /><MobileButton v-if="fileId" label="旋转已有卡面" icon="ant-design:reload-outlined" variant="quiet" :disabled="disabled || busy" :loading="loadingExisting" @click="editExisting" /></view>

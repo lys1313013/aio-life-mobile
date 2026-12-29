@@ -79,6 +79,6 @@ const wechat = computed(() => props.fileName.toLowerCase().endsWith('.xlsx'));
 .stats-label { @include type-style('body-strong'); color: #52525b; }
 .stats-label-dark { color: #e2e4e9; }
 /* #ifdef WEB */
-.stats:focus-visible { outline: $space-micro solid $theme-accent-light; }
+.stats:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); }
 /* #endif */
 </style>

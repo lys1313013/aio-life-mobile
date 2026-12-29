@@ -15,8 +15,8 @@ const emit = defineEmits(['edit']);
 const large = computed(() => (props.card.quantity ?? 0) >= 1000);
 const palette = computed(() => {
   const theme = themePalette();
-  const color = props.type?.color || theme.accentColor;
-  const accent = /^#[\da-f]{6}$/i.test(color) ? color : theme.accentColor;
+  const color = props.type?.color || theme.infoColor;
+  const accent = /^#[\da-f]{6}$/i.test(color) ? color : theme.infoColor;
   const surface = rgb(theme.surfaceColor);
   const tint = isDark.value ? 0.14 : 0.09;
   const backgroundColor = '#' + rgb(accent).map((c, i) =>

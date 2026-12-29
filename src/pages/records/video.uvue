@@ -405,7 +405,7 @@ const listBlocks = useListBlocks();
 .progress-track { height: 5px; margin-top: $space-inline; background-color: #eef0f3; border-radius: 5px; overflow: hidden; }
 .progress-fill { height: 5px; background-color: #427bea; }
 /* #ifdef WEB */
-.video-card:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
+.video-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: $space-micro; }
 /* #endif */
 .summary-duration { @include type-style('metric-compact'); }
 .cover { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }

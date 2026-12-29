@@ -206,7 +206,7 @@ onUnmounted(() => {
         <view class="note-actions">
           <button hover-class="none" class="note-action" :style="{ backgroundColor: 'transparent' }" role="button" :aria-label="form.favorite ? '取消收藏' : '收藏笔记'" :aria-pressed="form.favorite" :aria-busy="flagLoading === 'favorite'" :disabled="!ready || busy || created" @click="changeFlag('favorite')">
             <AppIcon navigation name="lucide:pin" :filled="form.favorite" :color="form.favorite ? themePalette().pinnedIconColor : undefined" />
-            <view v-if="flagLoading === 'favorite'" class="note-flag-spinner" role="status" aria-label="正在保存收藏" />
+            <view v-if="flagLoading === 'favorite'" class="note-flag-spinner" :class="{ 'note-flag-spinner-dark': isDark }" role="status" aria-label="正在保存收藏" />
           </button>
           <MobileButton prevent-repeat label="保存" variant="ghost" :loading="saving" :disabled="!ready || busy || created" @click="save()"><text class="note-save-label" :class="{ 'note-save-dark': isDark }">保存</text></MobileButton>
           <MobileButton navigation label="更多操作" icon="lucide:ellipsis-vertical" variant="ghost" :disabled="!ready || busy || created" :aria-expanded="menuOpen" @click="more" />
@@ -273,6 +273,7 @@ onUnmounted(() => {
 .note-actions { flex-direction: row; align-items: center; gap: $space-detail; }
 .note-action { position: relative; display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; margin: 0; padding: 0; background-color: transparent; @include borderless-button; }
 .note-flag-spinner { position: absolute; width: $space-controlMin - $space-inline * 2; height: $space-controlMin - $space-inline * 2; border: $space-micro solid transparent; border-top-color: $theme-accent-light; border-right-color: $theme-accent-light; border-radius: 50%; animation: note-flag-spin 0.8s linear infinite; }
+.note-flag-spinner-dark { border-top-color: $theme-accent-dark; border-right-color: $theme-accent-dark; }
 @keyframes note-flag-spin { to { transform: rotate(360deg); } }
 .note-navigation-label { @include type-style('label'); color: #73767e; }
 .note-save-label { @include type-style('body-strong'); color: $theme-accent-light; }
@@ -298,6 +299,6 @@ onUnmounted(() => {
 .note-panel-dark { background-color: $theme-overlay-dark; }
 /* #ifdef WEB */
 @media (prefers-reduced-motion: reduce) { .note-flag-spinner { animation: none; } }
-.note-action:focus-visible { outline: 2px solid $theme-accent-light; }
+.note-action:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); }
 /* #endif */
 </style>

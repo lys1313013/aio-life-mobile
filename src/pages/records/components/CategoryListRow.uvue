@@ -125,6 +125,6 @@ function toggle(enabled: boolean) {
 .category-divider-dark { background-color: $theme-skeleton-dark; }
 /* #ifdef WEB */
 .category-edit { cursor: pointer; }
-.category-main:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.category-main:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 /* #endif */
 </style>

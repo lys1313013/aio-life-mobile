@@ -321,7 +321,7 @@ async function setPassword() {
             <view class="recovery-row">
               <button hover-class="none" role="button" class="text-button auth-link" :class="themeClass('auth-link')" :disabled="busy" @click="openAuth('reset')"><text :class="buttonLabelClasses(['text-button auth-link', themeClass('auth-link')])">忘记密码</text></button>
             </view>
-            <button hover-class="none" class="ui-type-body primary-button" role="button" :class="{ 'primary-disabled': busy }" :loading="busy" :disabled="busy" :aria-disabled="busy" @click="submit"><text :class="buttonLabelClasses(['ui-type-body', ['primary-button', busy ? 'primary-disabled' : '']])">{{ busy ? '正在登录' : (mode === 'bind' ? '登录并绑定微信' : '登录') }}</text></button>
+            <button hover-class="none" class="ui-type-body primary-button" role="button" :class="[{ 'primary-disabled': busy }, themeClass('primary-button')]" :loading="busy" :disabled="busy" :aria-disabled="busy" @click="submit"><text :class="buttonLabelClasses(['ui-type-body', ['primary-button', themeClass('primary-button'), busy ? 'primary-disabled' : '']])">{{ busy ? '正在登录' : (mode === 'bind' ? '登录并绑定微信' : '登录') }}</text></button>
             <view class="register-row">
               <text class="register-note muted" :class="themeClass('muted')">还没有账号？</text>
               <button hover-class="none" role="button" class="text-button auth-link" :class="themeClass('auth-link')" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['text-button auth-link', themeClass('auth-link')])">注册账号</text></button>
@@ -356,6 +356,7 @@ async function setPassword() {
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
@@ -393,41 +394,39 @@ height: 100vh;
 .password-field { position: relative; }
 .password-input { padding-right: ($space-controlMin + $space-detail); }
 .password-toggle { display: flex; flex-direction: row; position: absolute; right: $space-micro; top: $space-micro; width: $space-controlMin; height: $space-controlMin; padding: 0; margin: 0; border: 0; border-radius: 8px; @include button-background(transparent); align-items: center; justify-content: center; }
-.primary-button { display: flex; flex-direction: row; height: 48px; border-radius: 8px; @include button-background(#427bea); @include type-style('body'); line-height: type-leading('tallControl'); }
+.primary-button { display: flex; flex-direction: row; height: 48px; border-radius: 8px; @include button-background($theme-accent-light); @include type-style('body'); line-height: type-leading('tallControl'); }
 .recovery-row { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: $space-inline; justify-content: flex-end; margin-bottom: $space-inline; }
 .register-row { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: $space-detail; margin-top: $space-inline; }
 .register-note { @include type-style('body');  }
-.auth-link { color: #356bd4; }
-.auth-link-dark { color: #80aaff; }
 .form-message { padding-top: $space-inline; }
 .login-footer { padding: $space-modal $space-page; padding-bottom: calc($space-overlayBlock + env(safe-area-inset-bottom)); text-align: center; @include type-style('caption');  }
 .text-button { display: flex; flex-direction: row; align-items: center; justify-content: center; min-height: $space-controlMin; margin: 0; padding: 0; border: 0; border-radius: 8px; @include button-background(transparent); @include type-style('body');  }
 .wechat-note { @include type-style('caption');  text-align: center; }
 .account-note { @include type-style('label');  }
-.auth-link { color: #356bd4 !important; }
-.auth-link-dark { color: #80aaff !important; }
-.primary-button { color: #ffffff !important; }
+.auth-link { color: $theme-accent-light !important; }
+.auth-link-dark { color: $theme-accent-dark !important; }
+.primary-button { color: $theme-on-accent-light !important; }
+.primary-button-dark { @include button-background($theme-accent-dark); color: $theme-on-accent-dark !important; }
 /* #ifdef WEB || MP-WEIXIN */
 .text-button::after, .password-toggle::after { border: 0; }
-.field-input:focus-within { border-color: #427bea; }
-.text-button:focus-visible, .password-toggle:focus-visible, .primary-button:focus-visible { outline: 2px solid #427bea; outline-offset: 2px; }
+.field-input:focus-within { border-color: $theme-accent-light; }
+.field-input-dark:focus-within { border-color: $theme-accent-dark; }
+.text-button:focus-visible, .password-toggle:focus-visible, .primary-button:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
 .muted-label {  color: #75847a; }
-.primary-button-label { color: #ffffff; @include type-style('body'); }
 .muted-dark-label {  color: #a0afa5; }
 .muted-label {  color: #71717a; }
 .muted-dark-label {  color: #a1a1aa; }
 .primary-button-label { @include type-style('body'); }
-.auth-link-label {  color: #356bd4; }
-.auth-link-dark-label {  color: #80aaff; }
 .text-button-label { @include type-style('body'); }
-.auth-link-label {  color: #356bd4 !important; }
-.auth-link-dark-label {  color: #80aaff !important; }
-.primary-button-label { color: #ffffff !important; }
+.auth-link-label {  color: $theme-accent-light !important; }
+.auth-link-dark-label {  color: $theme-accent-dark !important; }
+.primary-button-label { color: $theme-on-accent-light !important; }
+.primary-button-dark-label { color: $theme-on-accent-dark !important; }
 /* #ifdef MP-WEIXIN */
 .login-page, .login-page-dark { background-color: #080e17; }
 .wechat-landing { position: relative; }
@@ -466,8 +465,10 @@ height: 100vh;
 .primary-button {
   display: flex; flex-direction: row; align-items: center; justify-content: center;
   box-sizing: border-box; width: 100%; height: 52px; border-radius: 26px; gap: $space-inline;
-  @include button-background(#0c0d0e); border: 1.5px solid #f5f6f7; color: #fff;
+  // 微信登录使用固定深色背景，与协议开关的 appearance 保持一致。
+  @include button-background($theme-accent-dark); border: 1.5px solid #f5f6f7; color: $theme-on-accent-dark !important;
 }
+.primary-button-label { color: $theme-on-accent-dark !important; }
 .wechat-primary-button {
   border: 0; border-radius: 14px;
   @include button-background(#fbe8c3);
@@ -480,7 +481,7 @@ height: 100vh;
 .landing-policies { margin-top: $space-section; }
 .policy-divider { width: $space-hairline; height: 12px; background-color: #51555a; }
 .field-input, .field-input-dark { border-color: #44474c; background-color: #161719; color: #fff; }
-.auth-link-label, .auth-link-dark-label { color: #b2d9ff !important; }
+.auth-link-label, .auth-link-dark-label { color: $theme-accent-dark !important; }
 .error-text, .error-text-dark { color: #ffb4aa; }
 /* #endif */
 </style>

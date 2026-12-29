@@ -52,6 +52,6 @@ const series = computed(() => stacked.value ? props.categories : [{ name: props.
 .mode-selected { @include type-style('caption-strong'); color: #27272a; background-color: $theme-surface-light; }
 .mode-selected-dark { color: #f1f2f4; background-color: #40454d; }
 /* #ifdef WEB */
-.mode-button:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; border-radius: $space-controlMin; }
+.mode-button:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; border-radius: $space-controlMin; }
 /* #endif */
 </style>

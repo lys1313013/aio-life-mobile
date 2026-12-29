@@ -309,12 +309,12 @@ function back() {
   border-radius: 36px;
 }
 .avatar-fallback {
-  background-color: #e3ebfc;
+  background-color: $theme-accent-soft-light;
   align-items: center;
   justify-content: center;
 }
 .avatar-initial {
-  color: #4f78c4;
+  color: $theme-accent-light;
   @include type-style('avatar');
 }
 .settings-label {
@@ -380,10 +380,10 @@ function back() {
   background-color: #282a30;
 }
 .avatar-fallback-dark {
-  background-color: #243451;
+  background-color: $theme-accent-soft-dark;
 }
 .avatar-initial-dark {
-  color: #9dbcfa;
+  color: $theme-accent-dark;
 }
 
 

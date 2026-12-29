@@ -5,7 +5,7 @@ import CategoryIcon from '../../../components/CategoryIcon.uvue'
 import FilterSheet from '../../../components/FilterSheet.uvue'
 import FormField from '../../../components/FormField.uvue'
 import type { Category } from '../../../services/dashboard.ts'
-import { isDark, themeClass } from '../../../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts'
 import { categoryPath } from '../../../services/time-format.ts'
 
 const props = defineProps<{
@@ -83,7 +83,7 @@ function apply() {
           <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
           <text class="filter-option-name" :class="[themeClass('filter-option-name'), { 'filter-parent-name': group.parent === item.id }]">{{ query ? item.path : item.label }}</text>
           <view v-if="draft.includes(item.id)" class="filter-check">
-            <AppIcon name="ant-design:check-outlined" :size="12" :color="isDark ? '#a9c3ff' : '#427bea'" />
+            <AppIcon name="ant-design:check-outlined" :size="12" :color="themePalette().accentColor" />
           </view>
         </button>
       </view>
@@ -92,6 +92,7 @@ function apply() {
 </template>
 
 <style scoped lang="scss">
+@use '../../../styles/theme-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/platform' as *;
 @use '../../../styles/spacing-tokens' as *;
@@ -126,8 +127,8 @@ function apply() {
   justify-content: flex-start;
 }
 .filter-option-dark { background-color: #282b31; }
-.filter-option-active { background-color: #e3ecff; }
-.filter-option-active-dark { background-color: #2c3953; }
+.filter-option-active { background-color: $theme-accent-soft-light; }
+.filter-option-active-dark { background-color: $theme-accent-soft-dark; }
 .filter-option-name {
   min-width: 0;
   flex-shrink: 1;

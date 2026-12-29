@@ -277,7 +277,7 @@ const tiles = computed(() => sortedRows.value.map(goalTile));
 .goal-footer { flex-direction: row; align-items: center; }
 .progress-track { flex: 1; min-width: 0; margin-right: $space-inline; height: 5px; border-radius: 5px; background-color: #eef0f3; overflow: hidden; }
 .progress-track-dark { background-color: #30343b; }
-.progress-fill { height: 5px; border-radius: 5px; background-color: $theme-accent-light; }
+.progress-fill { height: 5px; border-radius: 5px; background-color: $theme-info-light; }
 .progress-completed { background-color: #76c995; }
 @media (min-width: 600px) { .record-card { width: calc((100% - #{$space-section} * 2) / 3); } }
 @media (min-width: 960px) { .record-card { width: calc((100% - #{$space-section} * 3) / 4); } }
@@ -323,7 +323,7 @@ const tiles = computed(() => sortedRows.value.map(goalTile));
 .goal-type-8 { color: #a75a8a; background-color: #f9eef6; }
 .goal-type-dark { background-color: #2c3039; color: #bbc7df; }
 /* #ifdef WEB */
-.record-card:focus-visible { outline: 2px solid #427bea; outline-offset: 2px; }
+.record-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
 .secondary-text-dark { color: $text-secondary-dark; }

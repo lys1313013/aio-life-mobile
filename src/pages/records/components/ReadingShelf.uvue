@@ -193,6 +193,6 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
 .shelf-secondary-dark { color: $text-secondary-dark; }
 /* #ifdef WEB */
 .shelf-feature { scroll-snap-align: start; }
-.shelf-cover:focus-visible, .shelf-all:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
+.shelf-cover:focus-visible, .shelf-all:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: $space-micro; }
 /* #endif */
 </style>

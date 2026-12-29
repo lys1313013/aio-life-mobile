@@ -314,7 +314,7 @@ defineExpose({ refresh, checkAccess })
 .month-track-dark { background-color: rgba($theme-text-secondary-dark, .18); }
 .preview-bar {
   width: 100%; min-height: $space-tight; border-radius: $space-detail;
-  background-color: rgba($theme-accent-light, .7);
+  background-color: rgba($theme-info-light, .7);
   /* #ifdef WEB || MP-WEIXIN */
   // 透明反光叠在菜单色上，极短的柱子也保留原本的可见高度。
   background-image: linear-gradient(160deg, rgba($theme-surface-light, .40), rgba($theme-surface-light, .10) 52%, rgba($theme-text-secondary-light, .22));
@@ -322,7 +322,7 @@ defineExpose({ refresh, checkAccess })
     inset 0 (-$space-hairline) $space-micro rgba($theme-navigation-light, .15);
   /* #endif */
 }
-.preview-bar-dark { background-color: $theme-accent-dark; }
+.preview-bar-dark { background-color: $theme-info-dark; }
 .day-empty { width: 100%; height: $space-micro; border-radius: 1px; background-color: rgba($theme-text-secondary-light, .24); }
 .day-empty-dark { background-color: rgba($theme-text-secondary-dark, .35); }
 .day-label { @include type-style('chart-label'); color: #71717a; }

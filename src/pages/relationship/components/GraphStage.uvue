@@ -258,7 +258,7 @@ function click(event: any, id = '') {
 /* #ifdef WEB */
 .preview-stage { touch-action: none; user-select: none; cursor: grab; overflow: clip; }
 .preview-hit { cursor: pointer; clip-path: circle(50%); }
-.preview-hit:focus-visible { outline: 2px solid #6693ff; outline-offset: -3px; }
+.preview-hit:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -3px; }
 /* #endif */
 </style>
 

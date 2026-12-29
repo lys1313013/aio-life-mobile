@@ -184,7 +184,7 @@ function removalPrompt(name: string, last: string) {
 .unread-badge {
   @include type-style('badge-strong');
   color: #ffffff;
-  background-color: $theme-accent-light;
+  background-color: $theme-info-light;
   border-radius: 10px;
   min-width: type-line('caption');
   padding: $space-hairline $space-detail;
@@ -192,8 +192,8 @@ function removalPrompt(name: string, last: string) {
   text-align: center;
   flex-shrink: 0;
 }
-.unread-time { color: $theme-accent-light; }
-.unread-time-dark { color: $theme-accent-dark; }
+.unread-time { color: $theme-info-light; }
+.unread-time-dark { color: $theme-info-dark; }
 .unread-preview { color: #444e60; }
 .unread-preview-dark { color: #d5d8df; }
 .draft-label { @include type-style('body'); color: #bc2639; flex-shrink: 0; }
@@ -210,7 +210,7 @@ function removalPrompt(name: string, last: string) {
 @media (hover: hover) {
   .conversation:hover { background-color: rgba($theme-accent-light, .045); }
 }
-.conversation:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.conversation:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 /* #endif */
 @include skeleton.motion(".conversation-skeleton");
 </style>

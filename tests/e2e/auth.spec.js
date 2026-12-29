@@ -188,6 +188,9 @@ for (const width of [390, 768, 1440]) {
       await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
       await expect(page.locator('.login-page')).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(17, 18, 21)' : 'rgb(250, 250, 250)');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const loginButton = page.getByRole('button', { name: '登录', exact: true });
+      await expect(loginButton).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+      await expect(loginButton.locator('.primary-button-label')).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
       await page.screenshot({ path: `test-results/login-${width}-${colorScheme}.png`, fullPage: true });
       await signIn(page);
       await expect(page.getByRole('button', { name: '刷新GitHub', exact: true })).toBeEnabled();

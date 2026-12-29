@@ -79,8 +79,8 @@ defineEmits(['activate']);
   box-sizing: border-box; border: 0; border-radius: 0; text-align: left; gap: $space-card;
   @include button-background(transparent); @include borderless-button;
 }
-.record-checked { @include button-background(#eff5ff); }
-.record-checked-dark { @include button-background(#1d2c43); }
+.record-checked { @include button-background($theme-accent-soft-light); }
+.record-checked-dark { @include button-background($theme-accent-soft-dark); }
 .divider {
   position: absolute; top: 0; left: $space-card * 2 + $space-compactRowMin + $space-detail; right: $space-card;
   height: $space-hairline; background-color: #edf0f4;
@@ -106,6 +106,6 @@ defineEmits(['activate']);
 .warning { color: #b42318; @include type-style('caption'); }
 .warning-dark { color: #ff938a; }
 /* #ifdef WEB */
-.record:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.record:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 /* #endif */
 </style>

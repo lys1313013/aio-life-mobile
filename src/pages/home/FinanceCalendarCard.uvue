@@ -205,13 +205,14 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
             </view>
           </view>
           <view v-if="showLoading" class="calendar-loading" :class="{ 'calendar-loading-dark': isDark }"><LoadingIndicator ring :label="'正在加载' + config.title" /></view>
-          <view v-else-if="state.error" class="calendar-error" :class="{ 'calendar-loading-dark': isDark }"><text class="calendar-error-text" role="alert">{{ state.error }}</text><button hover-class="none" role="button" class="calendar-retry" @click.stop="retryCalendar"><text class="calendar-retry-label">重试</text></button></view>
+          <view v-else-if="state.error" class="calendar-error" :class="{ 'calendar-loading-dark': isDark }"><text class="calendar-error-text" role="alert">{{ state.error }}</text><button hover-class="none" role="button" class="calendar-retry" @click.stop="retryCalendar"><text class="calendar-retry-label" :class="{ 'calendar-retry-label-dark': isDark }">重试</text></button></view>
         </view>
       </view>
     </DashboardSection>
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
@@ -255,7 +256,7 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 /* #ifdef WEB */
 .calendar-pageable, .calendar-tabs { touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; }
 .calendar-pageable:active, .calendar-tabs:active { cursor: grabbing; }
-.calendar-tab:focus-visible { outline: $space-micro solid #7198df; outline-offset: -($space-detail + $space-micro); }
+.calendar-tab:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -($space-detail + $space-micro); }
 @media (prefers-reduced-motion: reduce) {
   .calendar-track, .calendar-date-track, .calendar-date-layer, .calendar-tab-selected { transition: none !important; }
 }
@@ -267,6 +268,7 @@ defineExpose({ refresh, checkAccess, loading: computed(() => state.loading), err
 .calendar-loading-dark { background-color: rgba(28, 30, 34, 0.65); }
 .calendar-error-text { @include type-style('caption'); color: #bc4949; }
 .calendar-retry { height: $space-controlMin; padding: 0 $space-card; margin: $space-detail 0 0; border: 0; background-color: transparent; }
-.calendar-retry-label { @include type-style('caption'); color: #5879ce; }
+.calendar-retry-label { @include type-style('caption'); color: $theme-accent-light; }
+.calendar-retry-label-dark { color: $theme-accent-dark; }
 .calendar-metric, .calendar-tab, .calendar-arrow, .calendar-retry { @include borderless-button; }
 </style>

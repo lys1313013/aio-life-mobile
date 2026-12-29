@@ -326,6 +326,6 @@ async function unbind() {
 .device-error { @include type-style('label'); color: #b74437; margin-bottom: $space-inline; }
 .device-error-dark { color: #ffb4a8; }
 /* #ifdef WEB */
-.device-choice:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.device-choice:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 /* #endif */
 </style>

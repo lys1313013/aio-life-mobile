@@ -181,8 +181,8 @@ useDomainPage(() => load(), clear => {
 .amount { flex: 1; min-width: 0; text-align: right; }
 .delta { flex: 1.2; }
 .track { height: 5px; border-radius: 4px; background-color: $theme-skeleton-light; overflow: hidden; }
-.segment { height: 100%; border-radius: 4px; background-color: $theme-accent-light; }
-.segment-dark { background-color: $theme-accent-dark; }
+.segment { height: 100%; border-radius: 4px; background-color: $theme-info-light; }
+.segment-dark { background-color: $theme-info-dark; }
 .detail { @include type-style('label'); color: #27272a; flex: 1; overflow-wrap: anywhere; }
 .ink-dark { color: #eeeeef; }
 .toggle { padding: 0; margin: 0; background-color: transparent; @include borderless-button; }

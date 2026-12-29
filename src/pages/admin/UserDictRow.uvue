@@ -97,7 +97,7 @@ function activate() {
 function revealWithKeyboard() { if (!props.disabled && editable.value) emit('reveal'); }
 </script>
 <template>
-  <view class="user-dict-row" :class="{ 'user-dict-row-dark': isDark, 'user-dict-row-lifted': dragging }">
+  <view class="user-dict-row" :class="{ 'user-dict-row-dark': isDark, 'user-dict-row-lifted': dragging, 'user-dict-row-lifted-dark': isDark && dragging }">
     <view v-if="(revealed || swiping) && editable && !dragging" class="user-dict-delete" :style="{ width: actionWidth + 'px' }">
       <ConfirmAction :label="'删除' + row.dictLabel" :message="'确定删除“' + row.dictLabel + '”？'" :action="remove" @success="emit('close')">
         <template #default="action">
@@ -130,13 +130,15 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
 .user-dict-row { position: relative; border-radius: 0; background-color: #ffffff; }
 .user-dict-row-dark { background-color: #1c1e22; }
-.user-dict-row-lifted { border-radius: 12px; box-shadow: 0 6px 22px rgba(0, 0, 0, .18); outline: $space-hairline solid #8bb5fa; }
+.user-dict-row-lifted { border-radius: 12px; box-shadow: 0 6px 22px rgba(0, 0, 0, .18); outline: $space-hairline solid $theme-accent-light; }
+.user-dict-row-lifted-dark { outline-color: $theme-accent-dark; }
 .user-dict-front { position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-card; box-sizing: border-box; min-height: calc(#{$space-controlMin} + #{$space-card} * 2); padding: $space-card; background-color: #ffffff; color: #27272a; cursor: pointer; touch-action: pan-y; user-select: none; border-bottom: $space-hairline solid #f0f2f5; }
 .user-dict-front-dark { color: #eeeeef; background-color: #1c1e22; border-bottom-color: #292c32; }
 .user-dict-front-dragging { border-radius: 12px; touch-action: none; }

@@ -266,7 +266,7 @@ function categoryName(item) {
  overflow: hidden; }
 .honor-content-dark { color: $text-secondary-dark; }
 /* #ifdef WEB */
-.honor-card:focus-visible { outline: 2px solid #417ce8; outline-offset: 2px; }
+.honor-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
 .secondary-text-dark { color: $text-secondary-dark; }

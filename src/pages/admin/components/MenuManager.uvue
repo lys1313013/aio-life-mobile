@@ -304,6 +304,7 @@ async function removeSelected(row) {
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../../styles/theme-tokens' as *;
 @use '../../../styles/platform' as *;
 @use '../../../styles/typography' as *;
 @use "../../../styles/spacing.scss";
@@ -353,10 +354,10 @@ async function removeSelected(row) {
   line-height: type-leading('normal');
 }
 .menu-button-active {
-  @include button-background(#dfeaff);
+  @include button-background($theme-accent-soft-light);
 }
 .menu-button-active-dark {
-  @include button-background(#315b9c);
+  @include button-background($theme-accent-soft-dark);
 }
 .menu-leaf {
   width: $space-controlMin;

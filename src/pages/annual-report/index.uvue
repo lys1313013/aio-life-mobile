@@ -9,7 +9,7 @@ import PageHeader from '../../components/PageHeader.uvue'
 import PageState from '../../components/PageState.uvue'
 import { navigationContentLayout, readNavigationCapsule, weixinWindowBottom } from '../../services/navigation-layout.ts'
 import { secondaryLock } from '../../services/secondary-lock.ts'
-import { isDark, themeClass } from '../../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../../services/theme.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import spacing from '../../styles/spacing.json'
 import typography from '../../styles/typography.json'
@@ -209,8 +209,8 @@ watch(deck, (value, _, cleanup) => {
                 :keyword="keyword" :can-change="words.length > 1" @viewport="viewport"
                 @change-word="selectedWord = (selectedWord + 1) % words.length" @unlock="unlockMore">
                 <template v-if="current === index">
-                  <button v-if="isLast" hover-class="none" role="button" class="control ticket" aria-label="生成海报" @click="showPoster">
-                    <AppIcon name="lucide:ticket" color="#ffffff" /><text class="action-text">生成海报</text>
+                  <button v-if="isLast" hover-class="none" role="button" class="control ticket" :class="themeClass('ticket')" aria-label="生成海报" @click="showPoster">
+                    <AppIcon name="lucide:ticket" :color="themePalette().onAccentColor" /><text class="action-text" :class="themeClass('action-text')">生成海报</text>
                   </button>
                   <view v-else-if="pages.length > 1" class="hint" :aria-label="current === 0 ? '上滑开启旅程' : '上下滑动翻页'">
                     <view class="lift"><view class="chevron" :class="themeClass('chevron')" /></view>
@@ -281,8 +281,10 @@ watch(deck, (value, _, cleanup) => {
   0%, 100% { transform: translateY(3px); opacity: .5; }
   52% { transform: translateY(-3px); opacity: 1; }
 }
-.ticket { @include button-background(#37558b); min-width: 152px; gap: $space-inline; }
-.action-text { @include type-style('card-title'); color: #ffffff; }
+.ticket { @include button-background($theme-accent-light); min-width: 152px; gap: $space-inline; }
+.ticket-dark { @include button-background($theme-accent-dark); }
+.action-text { @include type-style('card-title'); color: $theme-on-accent-light; }
+.action-text-dark { color: $theme-on-accent-dark; }
 .explanation { gap: $space-section; }
 .description { @include type-style('prose'); color: $theme-text-secondary-light; }
 .description-dark { color: $theme-text-secondary-dark; }

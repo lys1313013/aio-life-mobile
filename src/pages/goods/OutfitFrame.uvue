@@ -8,7 +8,8 @@ import {useWindowResize} from '../../services/window-resize.ts'
 import spacing from '../../styles/spacing.json'
 import OutfitPhoto from './OutfitPhoto.uvue'
 import { crop } from './services/wardrobe/outfit/layout.ts'
-import { ink, soft } from './services/wardrobe/outfit/palette.ts'
+import { soft } from './services/wardrobe/outfit/palette.ts'
+import { themePalette } from '../../services/theme.ts'
 const props=defineProps<{editor:Editor}>()
 const emit=defineEmits<{close:[]}>()
 const p=props.editor.pickedLayout!
@@ -40,7 +41,7 @@ function confirm() {props.editor.setFrame(frame.value);emit('close')}
     </view>
     <view class="slider-line">
       <slider class="zoom" aria-label="取景缩放" :min="100" :max="400" :value="frame.zoom*100"
-        :block-size="20" :active-color="ink" @changing="zoom" @change="zoom" />
+        :block-size="20" :active-color="themePalette().accentColor" @changing="zoom" @change="zoom" />
       <MobileButton label="重置" variant="ghost" @click="frame=crop(1)" />
     </view>
     <template #footer>

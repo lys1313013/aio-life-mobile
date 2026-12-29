@@ -367,7 +367,7 @@ async function save() {
             role="button"
             class="life-retry ui-mt-sm ui-px-card"
             @click="loadPart('catalog')"
-          ><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card'])">重试功能目录</text></button></view
+          ><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card', themeClass('life-retry')])">重试功能目录</text></button></view
         >
         <view
           v-if="catalogLoaded && !sections.length"
@@ -479,19 +479,19 @@ async function save() {
 </button
           ><button hover-class="none"
             role="button"
-            class="life-save ui-px-card"
+            class="life-save ui-px-card" :class="themeClass('life-save')"
             :disabled="saving || !canEdit"
             :aria-disabled="saving || !canEdit"
             :loading="saving"
             @click="save"
-          ><text :class="buttonLabelClasses(['life-save ui-px-card'])">保存</text></button></view
+          ><text :class="buttonLabelClasses(['life-save ui-px-card', themeClass('life-save')])">保存</text></button></view
         >
         <view v-if="catalogLoading || quickLoading" class="life-state ui-px-sm ui-py-card">
           <ContentSkeleton variant="grid" label="正在加载功能目录" />
         </view>
         <view v-else-if="catalogError || quickError" class="life-state ui-px-sm ui-py-card">
           <text class="life-error" role="alert">{{ catalogError || quickError }}</text>
-          <button hover-class="none" role="button" class="life-retry ui-mt-sm ui-px-card" @click="loadPart(catalogError ? 'catalog' : 'quick')"><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card'])">重试加载</text></button>
+          <button hover-class="none" role="button" class="life-retry ui-mt-sm ui-px-card" @click="loadPart(catalogError ? 'catalog' : 'quick')"><text :class="buttonLabelClasses(['life-retry ui-mt-sm ui-px-card', themeClass('life-retry')])">重试加载</text></button>
         </view>
         <view v-if="canEdit">
           <text v-if="saveError" class="life-error" role="alert">{{
@@ -777,7 +777,7 @@ async function save() {
 
   background-color: transparent;
   border: 0;
-  color: #5b8ff9;
+  color: $theme-accent-light;
   @include type-style('body');
 }
 .life-surface {
@@ -794,7 +794,7 @@ async function save() {
 
   border: 0;
   border-radius: 12px;
-  @include button-background(#5b8ff9);
+  @include button-background($theme-accent-light);
   color: #ffffff;
   @include type-style('body');
 }
@@ -839,7 +839,7 @@ async function save() {
 
 /* #ifdef WEB */
 .life-action:focus-visible {
-  outline: 2px solid $theme-accent-light;
+  outline: 2px solid var(--aio-native-accent, currentColor);
   outline-offset: -2px;
 }
 /* #endif */
@@ -847,6 +847,9 @@ async function save() {
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
-.life-retry-label { color: #5b8ff9; @include type-style('body'); }
-.life-save-label { color: #ffffff; @include type-style('body'); }
+.life-retry-label { color: $theme-accent-light; @include type-style('body'); }
+.life-save-dark { @include button-background($theme-accent-dark); color: $theme-on-accent-dark; }
+.life-retry-dark-label { color: $theme-accent-dark; }
+.life-save-label { color: $theme-on-accent-light; @include type-style('body'); }
+.life-save-dark-label { color: $theme-on-accent-dark; }
 </style>

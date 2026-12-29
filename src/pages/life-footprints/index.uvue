@@ -506,8 +506,8 @@ function edit(record?: Footprint) {
 .place-city { @include type-style('caption'); @include clamp-text(1); flex-shrink: 0; margin-top: $space-tight; max-width: 34%; color: $text-secondary-light; }
 .place-preview { @include type-style('label'); @include wrap-long-text; @include clamp-text(2); color: $text-secondary-light; }
 .cluster-title { flex: 1; @include clamp-text(1); @include type-style('body-strong'); color: #252930; }
-.selected-row { background-color: #e3edff; }
-.selected-row-dark { background-color: #1d304b; }
+.selected-row { background-color: $theme-accent-soft-light; }
+.selected-row-dark { background-color: $theme-accent-soft-dark; }
 .detail-content { gap: $space-inline; padding-bottom: $space-card; }
 .detail-address { @include type-style('label'); @include wrap-long-text; color: $text-secondary-light; }
 .detail-remark { @include type-style('prose'); @include wrap-long-text; color: #252930; white-space: pre-wrap; }

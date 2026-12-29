@@ -11,7 +11,7 @@ import { request } from '../../services/api.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import ConfirmAction from '../../components/ConfirmAction.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
-import { isDark } from '../../services/theme.ts'
+import { isDark, themeClass } from '../../services/theme.ts'
 import { homeCards, homeCardPreferences as state } from '../../services/home-cards.ts'
 import { moveHomeCard } from '../../services/home-card-preferences.ts'
 import spacing from '../../styles/spacing.json'
@@ -119,6 +119,11 @@ async function keyboard(group: string, index: number, direction: number) {
   try { await homeCards.reorder(group, moveHomeCard(rows(group), index, index + direction).map(item => item.cardKey)) }
   catch (error) { report(error) }
 }
+function insertClass(group, index) {
+  if (!dragging.value || dragGroup.value !== group || target.value !== index || target.value === from.value) return '';
+  const name = target.value < from.value ? 'insert-before' : 'insert-after';
+  return [name, themeClass(name)];
+}
 function rowStyle(item) {
   // 显式覆盖每一行的临时样式，不能依赖空对象在微信视图层删除旧属性。
   return { transform: dragging.value === item.cardKey ? 'translateY(' + offset.value + 'px)' : 'none', zIndex: dragging.value === item.cardKey ? 2 : 0 }
@@ -143,7 +148,7 @@ function rowStyle(item) {
         <PageState :loading="state.loading && !state.ready" :error="state.error" :has-content="state.ready" skeleton="form" @retry="homeCards.load">
           <view v-for="group in groups" :key="group.key" class="preference-group">
             <view class="group-heading"><text class="group-label" :class="{ 'muted-dark': isDark }">{{ group.title }}</text><LoadingIndicator v-if="state.busy === group.key" compact /></view>
-            <view v-for="(item, index) in rows(group.key)" :key="item.cardKey" class="preference-row" :data-card-key="item.cardKey" :class="{ 'row-dark': isDark, 'row-dragging': dragging === item.cardKey, 'insert-before': dragging && dragGroup === group.key && target === index && target < from, 'insert-after': dragging && dragGroup === group.key && target === index && target > from }" :style="rowStyle(item)">
+            <view v-for="(item, index) in rows(group.key)" :key="item.cardKey" class="preference-row" :data-card-key="item.cardKey" :class="[{ 'row-dark': isDark, 'row-dragging': dragging === item.cardKey }, insertClass(group.key, index)]" :style="rowStyle(item)">
               <view role="button" tabindex="0" class="drag-handle" :aria-label="'拖动调整' + item.title + '顺序'" @touchstart="start(group.key, item, index, $event)" @touchmove.stop.prevent="move" @touchend="finish" @touchcancel="cancel" @keydown.up.prevent="keyboard(group.key, index, -1)" @keydown.down.prevent="keyboard(group.key, index, 1)">
                 <view class="grip"><view v-for="dot in 6" :key="dot" class="grip-dot" :class="{ 'grip-dot-dark': isDark }" /></view>
               </view>
@@ -158,6 +163,7 @@ function rowStyle(item) {
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -177,8 +183,10 @@ function rowStyle(item) {
 .grip-dot { width: 3px; height: 3px; border-radius: 2px; background-color: #a1a1aa; }
 .grip-dot-dark { background-color: #71717a; }
 .row-dragging { box-shadow: 0 4px 14px rgba(0,0,0,.12); border-radius: 6px; }
-.insert-before { box-shadow: inset 0 2px 0 #5879ce; }
-.insert-after { box-shadow: inset 0 -2px 0 #5879ce; }
+.insert-before { box-shadow: inset 0 2px 0 $theme-accent-light; }
+.insert-after { box-shadow: inset 0 -2px 0 $theme-accent-light; }
+.insert-before-dark { box-shadow: inset 0 2px 0 $theme-accent-dark; }
+.insert-after-dark { box-shadow: inset 0 -2px 0 $theme-accent-dark; }
 .text-dark { color: #ececf0; }
 .muted-dark { color: #a1a1aa; }
 /* #ifdef WEB */

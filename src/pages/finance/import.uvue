@@ -578,8 +578,8 @@ async function submit() {
 }
 .toolbar { min-height: $space-controlMin; margin: $space-detail 0; }
 .heading { @include type-style('title'); font-weight: type-weight('strong'); color: #232b39; overflow-wrap: anywhere; }
-.filtered { min-height: $space-controlMin; padding-left: $space-card; border-radius: 12px; background-color: #e6eeff; }
-.filtered-dark { background-color: #203451; }
+.filtered { min-height: $space-controlMin; padding-left: $space-card; border-radius: 12px; background-color: $theme-accent-soft-light; }
+.filtered-dark { background-color: $theme-accent-soft-dark; }
 .filter-caption { @include type-style('label-strong'); color: $theme-accent-light; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .filter-caption-dark { color: $theme-accent-dark; }
 .description { @include type-style('label'); color: #354052; overflow-wrap: anywhere; }

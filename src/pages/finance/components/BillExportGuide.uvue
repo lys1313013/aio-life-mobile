@@ -128,6 +128,6 @@ function toggle(index: number) {
   .divider { display: none; }
 }
 /* #ifdef WEB */
-.question:focus-visible { outline: $space-micro solid $theme-accent-light; outline-offset: -$space-micro; }
+.question:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 /* #endif */
 </style>

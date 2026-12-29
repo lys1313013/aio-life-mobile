@@ -303,7 +303,7 @@ function applyFilters() {
 .timeline-entry-dark { border-color: #343840; }
 .timeline-dot-dark { border-color: #1c1e22; }
 /* #ifdef WEB */
-.event-card:focus-visible { outline: 2px solid #417ce8; outline-offset: 2px; }
+.event-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
 .secondary-text-dark { color: $text-secondary-dark; }

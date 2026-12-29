@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import CategoryField from '../../components/CategoryField.uvue'
 import FormField from '../../components/FormField.uvue'
 import type { GoalCycleReq } from '../../services/api-payload.ts'
-import { themeClass } from '../../services/theme.ts'
+import { isDark, themeClass } from '../../services/theme.ts'
 import { cycleUnits, scopes } from './services/goal-cycle.ts'
 
 const props = defineProps<{ type: number; rule: GoalCycleReq }>()
@@ -31,8 +31,8 @@ function toggle(day: number) {
   <view v-if="choices.length" class="days ui-section" role="group" aria-label="选择有效日期">
     <button v-for="(label, index) in choices" :key="label" class="day" role="button" hover-class="none"
       :aria-label="label" :aria-pressed="rule.dates.includes(index + 1)" @click="toggle(index + 1)">
-      <view class="day-surface" :class="[{ 'day-active': rule.dates.includes(index + 1) }, themeClass('day-surface')]">
-        <text class="day-label" :class="[themeClass('day-label'), { 'day-checked': rule.dates.includes(index + 1) }]">{{ label }}</text>
+      <view class="day-surface" :class="[{ 'day-active': rule.dates.includes(index + 1), 'day-active-dark': isDark && rule.dates.includes(index + 1) }, themeClass('day-surface')]">
+        <text class="day-label" :class="[themeClass('day-label'), { 'day-checked': rule.dates.includes(index + 1), 'day-checked-dark': isDark && rule.dates.includes(index + 1) }]">{{ label }}</text>
       </view>
     </button>
   </view>
@@ -49,7 +49,9 @@ function toggle(day: number) {
 .day-surface { margin: $space-micro; min-height: calc($space-controlMin - $space-detail); flex: 1; align-items: center; justify-content: center; border-radius: 10px; background-color: $theme-page-light; }
 .day-surface-dark { background-color: $theme-surface-dark; }
 .day-active { background-color: $theme-accent-light; }
+.day-active-dark { background-color: $theme-accent-dark; }
 .day-label { @include type-style('label-strong'); color: $theme-navigation-light; }
 .day-label-dark { color: $theme-navigation-dark; }
-.day-checked { color: $theme-surface-light; }
+.day-checked { color: $theme-on-accent-light; }
+.day-checked-dark { color: $theme-on-accent-dark; }
 </style>

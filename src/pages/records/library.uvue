@@ -728,6 +728,7 @@ const listBlocks = useListBlocks();
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use 'sass:math';
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
@@ -780,8 +781,8 @@ const listBlocks = useListBlocks();
   @include borderless-button;
 }
 .library-filter-option-dark { background-color: #282b31; }
-.library-filter-option-selected { background-color: #e3ecff; }
-.library-filter-option-selected-dark { background-color: #2c3953; }
+.library-filter-option-selected { background-color: $theme-accent-soft-light; }
+.library-filter-option-selected-dark { background-color: $theme-accent-soft-dark; }
 .library-filter-option-text {
   color: #27272a;
   text-align: center;
@@ -839,8 +840,8 @@ const listBlocks = useListBlocks();
   min-width: 0;
 }
 /* #ifdef WEB */
-.library-filter-option:focus-visible { outline: 2px solid #93b4fc; outline-offset: -2px; }
-.library-poster:focus-visible { outline: 2px solid #427bea; outline-offset: $space-micro; }
+.library-filter-option:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
+.library-poster:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: $space-micro; }
 /* #endif */
 /* #ifndef APP */
 @media (min-width: 640px) {

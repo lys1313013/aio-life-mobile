@@ -6,7 +6,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import type { ModalAnchor } from '../../services/modal-motion.ts';
-import { themeClass, themePalette } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import spacing from '../../styles/spacing.json';
 import { useWindowResize } from '../../services/window-resize.ts';
 import MessageAvatar from './MessageAvatar.uvue';
@@ -156,14 +156,14 @@ function finishTouch(event) {
                     :aria-expanded="actionId === entry.row.id"
                     :class="[{ 'bubble-own': entry.mine, 'notice-body': peer.system, 'weekly-body': peer.system && entry.row.weeklyStart,
                       'bubble-selected': actionId === entry.row.id, 'own-selected': entry.mine && actionId === entry.row.id },
-                      themeClass(['bubble', { 'bubble-own': entry.mine, 'bubble-selected': actionId === entry.row.id }])]"
+                      themeClass(['bubble', { 'bubble-own': entry.mine, 'own-selected': entry.mine && actionId === entry.row.id, 'bubble-selected': actionId === entry.row.id }])]"
                     :aria-label="entry.label"
                     @click="emit('actions', entry.row)" @longpress="pressed = entry.row"
                     @touchstart="touching = true; pressed = null" @touchend="finishTouch" @touchcancel="cancelTouch"
                     @contextmenu.prevent="!touching && emit('actions', entry.row)"
                     @keydown.enter.prevent="emit('actions', entry.row)" @keydown.space.prevent="emit('actions', entry.row)">
-                    <text v-if="entry.title" class="bubble-title" :class="[themeClass('bubble-title'), { 'own-text': entry.mine }]">{{ entry.title }}</text>
-                    <text class="bubble-text" :class="[themeClass('bubble-text'), { 'own-text': entry.mine, 'notice-text': peer.system && entry.title }]">{{ entry.body }}</text>
+                    <text v-if="entry.title" class="bubble-title" :class="[themeClass('bubble-title'), { 'own-text': entry.mine, 'own-text-dark': entry.mine && isDark }]">{{ entry.title }}</text>
+                    <text class="bubble-text" :class="[themeClass('bubble-text'), { 'own-text': entry.mine, 'own-text-dark': entry.mine && isDark, 'notice-text': peer.system && entry.title }]">{{ entry.body }}</text>
                   </button>
                   <button v-if="peer.system && entry.row.weeklyStart" hover-class="none" role="button" aria-label="查看本期分析"
                     class="weekly-link" :class="themeClass('weekly-link')" @click="emit('weekly', entry.row.id)">
@@ -176,7 +176,7 @@ function finishTouch(event) {
             <view v-if="pending" class="bubble-row bubble-row-own">
               <LoadingIndicator inline-ring label="正在发送" />
               <view class="bubble bubble-own outgoing" :class="themeClass('bubble-own')">
-                <text class="bubble-text own-text">{{ pending }}</text>
+                <text class="bubble-text own-text" :class="themeClass('own-text')">{{ pending }}</text>
               </view>
             </view>
           </view>
@@ -251,8 +251,9 @@ function finishTouch(event) {
 .bubble-selected { background-color: rgba($theme-accent-light, .12); }
 .bubble-selected-dark { background-color: rgba($theme-accent-dark, .18); }
 .bubble-own { background-color: $theme-accent-light; border-radius: 17px 17px 5px 17px; }
-.bubble-own-dark { background-color: #285db9; }
-.own-selected { background-color: color.mix($theme-navigation-light, $theme-accent-light, 32%); }
+.bubble-own-dark { background-color: $theme-accent-dark; }
+.own-selected { background-color: color.mix($theme-surface-light, $theme-accent-light, 20%); }
+.own-selected-dark { background-color: color.mix($theme-surface-dark, $theme-accent-dark, 20%); }
 .outgoing { max-width: 76%; }
 .bubble-title, .bubble-text {
   max-width: 100%;
@@ -265,7 +266,8 @@ function finishTouch(event) {
 .bubble-text { @include type-style('card-title'); font-weight: type-weight('regular'); }
 .notice-text { @include type-style('prose'); }
 .bubble-title-dark, .bubble-text-dark { color: $theme-navigation-dark; }
-.own-text { color: #ffffff; }
+.own-text { color: $theme-on-accent-light; }
+.own-text-dark { color: $theme-on-accent-dark; }
 
 .notice-items { max-width: 580px; align-self: center; }
 .notice-row { padding-bottom: $space-inline; }
@@ -310,7 +312,7 @@ function finishTouch(event) {
 @include skeleton.motion('.chat-skeleton');
 /* #ifdef WEB */
 .chat-scroll { overflow-anchor: none; }
-.bubble:focus-visible, .weekly-link:focus-visible { outline: $space-micro solid $theme-accent-dark; }
+.bubble:focus-visible, .weekly-link:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); }
 /* #endif */
 @media (min-width: 760px) {
   .chat-messages { padding: $space-modal $space-overlayBlock; }

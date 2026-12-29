@@ -137,6 +137,6 @@ function showMore() {
 .row-title-dark, .picker-title-dark { color: $theme-navigation-dark; }
 .row-meta-dark, .picker-count-dark, .picker-empty-dark { color: $theme-text-secondary-dark; }
 /* #ifdef WEB */
-.notebook-row:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+.notebook-row:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 /* #endif */
 </style>

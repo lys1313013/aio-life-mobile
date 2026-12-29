@@ -602,7 +602,7 @@ function displayMemoDate(value: string) {
 /* #ifdef WEB || MP-WEIXIN */
 .note-edit { user-select: none; -webkit-touch-callout: none; }
 .note-edit:focus-visible, .note-control:focus-visible {
-  outline: 2px solid #417ce8;
+  outline: 2px solid var(--aio-native-accent, currentColor);
   outline-offset: 2px;
 }
 /* #endif */

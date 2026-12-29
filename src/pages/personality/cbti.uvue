@@ -8,7 +8,6 @@ import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { pageDataSignature } from '../../services/page-refresh-state.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { appButtonTextColor, appTextColor } from '../../services/app-layout.ts'
-import { buttonLabelClasses } from '../../services/button-label.ts'
 import { computed, ref, watch } from 'vue';
 import { onBackPress, onShow, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
@@ -356,7 +355,7 @@ async function upload(row) {
               :label="'第' + (i + 1) + '题'"
               :variant="answers[question.id] === undefined ? 'quiet' : 'primary'"
               @click="index = i"
-              ><text :style="appButtonTextColor(answers[question.id] !== undefined)" :class="buttonLabelClasses([''])">{{ i + 1 }}</text></MobileButton
+              ><text :style="appButtonTextColor(answers[question.id] !== undefined)" class="ui-type-body">{{ i + 1 }}</text></MobileButton
             ></view
           ></view
         >
@@ -584,8 +583,6 @@ async function upload(row) {
 
 
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.app-button-label { @include type-style('body'); color: #27272a; }
-.app-button-label-dark { color: #eeeeef; }
 
 .cbti-history-title { @include type-style('title'); }
 </style>

@@ -20,6 +20,6 @@
   gap: $space-detail;
   @include borderless-button;
   /* #ifdef WEB */
-  &:focus-visible { outline: $space-micro solid $theme-accent-light; }
+  &:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); }
   /* #endif */
 }

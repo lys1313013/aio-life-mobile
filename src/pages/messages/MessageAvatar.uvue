@@ -50,7 +50,7 @@ const tone = computed(() => {
 }
 .avatar-small { width: $space-compactRowMin; height: $space-compactRowMin; }
 .avatar-image { width: 100%; height: 100%; }
-.avatar-system { background-color: $theme-accent-light; }
+.avatar-system { background-color: $theme-info-light; }
 .avatar-letter { @include type-style('heading'); }
 .avatar-letter-small { @include type-style('body-strong'); }
 </style>

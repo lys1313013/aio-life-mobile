@@ -326,7 +326,7 @@ async function loadUnread() {
             role="alert"
             :class="themeClass('error-text', layer.appearance)"
             >{{ errorText }}</text
-          ><button hover-class="none" role="button" class="text-action" @click="load"><text :class="buttonLabelClasses(['text-action'])">重试账户信息</text></button></view
+          ><button hover-class="none" role="button" class="text-action" @click="load"><text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">重试账户信息</text></button></view
         >
         <view v-if="user" class="profile-card ui-pad-card" @click="openPage('settings')">
           <view class="profile-portrait">
@@ -383,7 +383,7 @@ async function loadUnread() {
         </view>
         <view v-if="unreadError" class="unread-error ui-mt-section">
           <text class="error-text" role="alert" :class="themeClass('error-text', layer.appearance)">{{ unreadError }}</text>
-          <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action'])">重试</text></button>
+          <button hover-class="none" role="button" class="text-action" aria-label="重试未读消息" :disabled="unreadLoading" @click="loadUnread"><text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">重试</text></button>
         </view>
         <view class="profile-menu ui-pad-card ui-mt-section" :class="themeClass('profile-menu', layer.appearance)">
           <button v-if="showAnnualReport" hover-class="none" role="button" class="menu-row" aria-label="年度报告" @click="openPage('/pages/annual-report/index')">
@@ -419,6 +419,7 @@ async function loadUnread() {
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
@@ -597,14 +598,14 @@ async function loadUnread() {
   height: 72px;
   width: 72px;
   border-radius: 36px;
-  background-color: #e3ebfc;
+  background-color: $theme-accent-soft-light;
   align-items: center;
   justify-content: center;
 }
 .profile-avatar-image { width: 100%; height: 100%; }
 .avatar-letter {
   @include type-style('avatar');
-  color: #4f78c4;
+  color: $theme-accent-light;
 
 }
 .profile-name {
@@ -632,10 +633,10 @@ async function loadUnread() {
   color: #eeeeef;
 }
 .profile-avatar-dark {
-  background-color: #243451;
+  background-color: $theme-accent-soft-dark;
 }
 .avatar-letter-dark {
-  color: #9dbcfa;
+  color: $theme-accent-dark;
 }
 .profile-intro-dark {
   color: #9c9ca6;
@@ -643,7 +644,8 @@ async function loadUnread() {
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
-.text-action-label { @include type-style('body'); color: #5b8ff9; }
+.text-action-label { @include type-style('body'); color: $theme-accent-light; }
+.text-action-dark-label { color: $theme-accent-dark; }
 .text-action { @include button-background(transparent); }
 .profile-shortcuts {
   display: flex;

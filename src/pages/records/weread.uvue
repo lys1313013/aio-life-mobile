@@ -1041,8 +1041,8 @@ function openLink(url) {
 .book-status-dark { color: #8bd6af; }
 .book-progress-track { flex: 1; height: $space-tight; border-radius: 3px; background-color: #e4eaf3; overflow: hidden; }
 .book-progress-track-dark { background-color: #353f53; }
-.book-progress-fill { height: 100%; border-radius: 3px; background-color: $theme-accent-light; }
-.book-progress-fill-dark { background-color: $theme-accent-dark; }
+.book-progress-fill { height: 100%; border-radius: 3px; background-color: $theme-info-light; }
+.book-progress-fill-dark { background-color: $theme-info-dark; }
 
 /* #ifndef APP */
 @media (min-width: 600px) { .weread-shelf { @include grid-columns(3); } }
@@ -1059,7 +1059,7 @@ function openLink(url) {
 /* #ifdef WEB */
 .dashboard-date-arrow:focus-visible, .rank-row:focus-visible, .weread-book-card:focus-visible,
 .shelf-sort:focus-visible, .notebook-heading:focus-visible {
-  outline: 2px solid $theme-accent-light;
+  outline: 2px solid var(--aio-native-accent, currentColor);
   outline-offset: -2px;
 }
 /* #endif */

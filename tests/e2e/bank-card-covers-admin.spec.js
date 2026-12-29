@@ -55,6 +55,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const editor = page.getByRole('dialog', { name: '编辑公共卡面', exact: true });
     await expect(editor.getByRole('button', { name: '银行', exact: true })).toHaveAttribute('aria-disabled', 'true');
     await expect(editor.locator('uni-picker[aria-label="银行卡类型"]')).toHaveAttribute('disabled', 'true');
+    await editor.getByRole('button', { name: '查看银行与类型不可修改的原因', exact: true }).click();
+    const explanation = page.locator('.uni-modal-dialog').filter({ hasText: '已使用的卡面' });
+    const confirm = explanation.locator('.uni-modal-dialog__action-text--confirm');
+    await expect(confirm).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+    await confirm.click();
+    await expect(explanation).toBeHidden();
     await page.screenshot({ path: `artifacts/bank-card-covers-admin/${width}-${theme}-editor.png`, fullPage: true });
     await editor.getByRole('textbox', { name: '卡面名称', exact: true }).fill('模拟修改后卡面');
     state.failSave = true;

@@ -342,7 +342,7 @@ function back() {
             <button v-if="group.title" hover-class="none" role="button" class="menu-group-toggle"
               :aria-label="(group.expanded ? '收起' : '展开') + group.title" :aria-expanded="group.expanded"
               :aria-disabled="menuFiltering" @click="toggleMenuGroup(group.id)">
-              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette().accentColor" :size="18" aria-hidden="true" />
+              <LifeMenuIcon :icon="group.visual?.icon" :color="group.visual?.iconColor || themePalette().infoColor" :size="18" aria-hidden="true" />
               <text class="menu-group-title" :class="themeClass('menu-group-title')">{{ group.title }}</text>
               <AppIcon v-if="!menuFiltering" :name="group.expanded ? 'ant-design:down-outlined' : 'ant-design:right-outlined'" :size="16" />
             </button>

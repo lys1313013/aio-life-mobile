@@ -45,7 +45,7 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
     </view>
     <text v-if="task.dueDate" class="detail-text" :class="[themeClass('detail-text'), { overdue }]">{{ overdue ? '已逾期' : '截止' }} {{ task.dueDate }}</text>
     <view v-if="task.steps.length" class="track" :class="themeClass('track')">
-      <view class="fill" :style="{ width: (100 * completed / task.steps.length) + '%', backgroundColor: project?.color || themePalette().accentColor }" />
+      <view class="fill" :style="{ width: (100 * completed / task.steps.length) + '%', backgroundColor: project?.color || themePalette().infoColor }" />
     </view>
     <template v-if="expanded">
       <view v-for="step in task.steps" :key="step.id" class="step" role="button" :aria-label="step.title" :aria-pressed="step.isCompleted === 1" @click="emit('state', { stepId: step.id, isCompleted: 1 - step.isCompleted })">

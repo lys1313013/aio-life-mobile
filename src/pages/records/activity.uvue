@@ -232,7 +232,7 @@ function open(item = null) {
 .secondary { color: $text-secondary-light; flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; @include type-style('caption');  }
 @media (min-width: 1000px) { .activity-card { width: calc((100% - #{$space-section * 3}) / 4); } }
 /* #ifdef WEB */
-.activity-card:focus-visible { outline: 2px solid #5986db; outline-offset: 2px; }
+.activity-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
 .record-secondary-dark { color: $text-secondary-dark; }

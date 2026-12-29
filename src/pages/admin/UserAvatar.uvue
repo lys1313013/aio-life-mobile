@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { publicImageUrl } from '../../services/image-path.ts';
-import { isDark, themeClass } from '../../services/theme.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
 
 const props = defineProps<{ url?: string | null; online?: boolean | null; loading: boolean }>();
 const source = computed(() => publicImageUrl(props.url));
@@ -14,7 +14,7 @@ const failed = ref('');
     <view class="avatar-face" :class="themeClass('avatar-face')" aria-hidden="true">
       <image v-if="source && source !== failed" :key="source" class="avatar-image"
         :src="source" mode="aspectFill" @error="failed = source" />
-      <AppIcon v-else-if="!loading" name="lucide:user" :size="26" :color="isDark ? '#a6c4fb' : '#5478b7'" />
+      <AppIcon v-else-if="!loading" name="lucide:user" :size="26" :color="themePalette().accentColor" />
     </view>
     <view v-if="!loading" class="user-presence" role="img" :aria-label="online ? '在线' : '离线'"
       :class="[themeClass('user-presence'), { 'user-presence-online': online === true }]" />

@@ -244,6 +244,8 @@ test('并发回复只清理各自已提交的草稿，保留输入中的下一�
     await button(page, '发送').click();
     await expect.poll(() => sent.length).toBe(1);
     await expect(button(page, '发送')).toBeDisabled();
+    await expect(page.locator('.bubble-own.outgoing')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.outgoing .own-text')).toHaveCSS('color', 'rgb(0, 0, 0)');
     await input.fill('第二条先不发');
     await button(page, '返回').click();
     await button(page, '与林晓的会话').click();

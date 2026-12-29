@@ -16,7 +16,7 @@ import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import PlatformIcon from './PlatformIcon.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
-import { isDark, themeClass } from '../../services/theme.ts'
+import { themeClass, themePalette } from '../../services/theme.ts'
 import { computed, nextTick, ref } from 'vue'
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import PageHeader from '../../components/PageHeader.uvue'
@@ -282,7 +282,7 @@ const { compactFloatingAction } = useAppLayout()
           :class="themeClass('state-card')"
           ><text class="empty-title" :class="themeClass('empty-title')"
             >还没有绑定账号</text
-          ><button hover-class="none" role="button" class="text-action" @click="edit()"><text :class="buttonLabelClasses(['text-action'])">绑定第一个账号</text></button></view
+          ><button hover-class="none" role="button" class="text-action" @click="edit()"><text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">绑定第一个账号</text></button></view
         >
         <view
           v-for="record in records"
@@ -327,7 +327,7 @@ const { compactFloatingAction } = useAppLayout()
               <CategoryIcon
                 icon="lucide:link"
                 :size="18"
-                :color="isDark ? '#6c9cff' : '#427bea'"
+                :color="themePalette().accentColor"
               />
             </button>
           </view>
@@ -430,6 +430,7 @@ const { compactFloatingAction } = useAppLayout()
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
@@ -563,5 +564,6 @@ const { compactFloatingAction } = useAppLayout()
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
-.text-action-label { @include type-style('body'); color: #5b8ff9; }
+.text-action-label { @include type-style('body'); color: $theme-accent-light; }
+.text-action-dark-label { color: $theme-accent-dark; }
 </style>
