@@ -42,12 +42,12 @@ test('会员平台关联保留长 ID、明确解绑和停用，剔除只读派�
   const id = '9007199254740993'
   for (const providerId of [id, null]) {
     assert.deepEqual(minimalRequestPayload('/membership', 'PUT', {
-      id, providerId, providerName: '腾讯视频', providerIconKey: 'tencent_video', providerIdProvided: true,
+      id, providerId, providerName: '腾讯视频', providerIconKey: 'tencent_video', providerIconColor: '#049BFF', providerIdProvided: true,
     }), { id, providerId })
   }
   assert.deepEqual(minimalRequestPayload('/membership', 'PUT', { id, providerId: undefined }), { id })
   assert.deepEqual(minimalRequestPayload('/system/membership-providers/' + id, 'PUT', {
-    name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: null,
+    name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: null, iconColor: null,
     sortOrder: 0, isEnabled: 0, id, createUser: '1',
   }), { name: '腾讯视频', category: 'video', iconKey: null, sortOrder: 0, isEnabled: 0 })
 })

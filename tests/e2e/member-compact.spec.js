@@ -261,3 +261,52 @@ for (const width of [320, 390, 768, 1440]) {
     });
   }
 }
+
+test('切换终生订阅后保存并回显，切回年付恢复日期和月均', async ({ page, apiMock }) => {
+  const member = {
+    id, name: '模拟会员', category: 'AI', status: 'active', billingCycle: 'month',
+    startDate: '2026-10-01', expiryDate: '2026-11-01', remainingDays: '31',
+    price: 120, monthlyAmount: 120, autoRenew: 1, isPinned: 0,
+  };
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const writes = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-cycle-fixture'));
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/membership/list': () => ok([member]),
+    'GET /api/membership/stats': () => ok({ activeCount: 1, expiringCount: 0, expiredCount: 0,
+      expiringThisMonthCount: 0, monthlyAmount: member.monthlyAmount }),
+    'GET /api/membership/providers': ok([]),
+    'PUT /api/membership': request => {
+      const patch = request.postDataJSON();
+      writes.push(patch);
+      return ok(Object.assign(member, patch, { remainingDays: null }));
+    },
+  });
+  await page.goto('/#/pages/member/index');
+  const card = page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true });
+  await card.click();
+  const editor = page.getByRole('region', { name: '编辑订阅', exact: true });
+  await selectOption(page, editor, '计费周期', '终生');
+  await expect(editor.getByText('到期日期', { exact: true })).toHaveCount(0);
+  await expect(editor.getByText('当前月均', { exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('switch', { name: '是否自动续费' })).toHaveCount(0);
+  await expect(editor.getByRole('switch', { name: '固定到首页' })).toBeVisible();
+  await waitForMotion(page);
+  await page.screenshot({ path: 'artifacts/member-compact/lifetime-edit.png' });
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(card).toContainText('终生有效');
+  await expect(card).toContainText('一次性支付 ¥120.00');
+  await expect(card).not.toContainText(/到期|月均|剩|自动续费/);
+  expect(writes).toEqual([{ id, billingCycle: 'lifetime', expiryDate: null, monthlyAmount: 0, autoRenew: 0 }]);
+  await waitForMotion(page);
+  await page.screenshot({ path: 'artifacts/member-compact/lifetime-list.png' });
+  await card.click();
+  await expect(editor.locator('uni-picker[aria-label="计费周期"]')).toContainText('终生', { useInnerText: true });
+  await selectOption(page, editor, '计费周期', '年');
+  await expect(editor.getByRole('button', { name: '到期日期' })).toHaveText('2027-10-01');
+  await expect(editor.locator('input[aria-label="当前月均"]')).toHaveValue('10.00');
+  await expect(editor.getByRole('switch', { name: '是否自动续费' })).toHaveAttribute('aria-checked', 'false');
+});

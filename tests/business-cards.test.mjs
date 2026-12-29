@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const goalSource = await readFile(new URL('../src/services/goal-progress.ts', import.meta.url), 'utf8')
 const source = (await readFile(new URL('../src/pages/home/services/business-cards.ts', import.meta.url), 'utf8')).replace(/^import .*$/gm, '') + '\n' + goalSource
-const { businessCards, cardState, loadBusinessCard, failBusinessAccess, cardRows, sortMemberships } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { businessCards, cardState, loadBusinessCard, failBusinessAccess, cardRows, sortMemberships, cardCaption } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const read = businessCards.find(card => card.key === 'read')
 const goal = businessCards.find(card => card.key === 'goal')
 const row = id => ({ id: String(id), status: 'in_progress' })
@@ -83,6 +83,13 @@ test('离页/会话失效版本变化后旧请求不再写回', async () => {
   Object.assign(state, cardState(), { version: state.version + 1 })
   pending.resolve(page([row(1)])); await running
   assert.deepEqual(state.rows, []); assert.equal(state.loaded, false)
+})
+
+test('首页保留固定的终生订阅，排在有到期日的订阅之后', () => {
+  const lifetime = { id: '9', billingCycle: 'lifetime', isPinned: 1, expiryDate: null }
+  const timed = { id: '7', isPinned: 1, expiryDate: '2030-10-01' }
+  assert.deepEqual(sortMemberships([lifetime, timed]), [timed, lifetime])
+  assert.equal(cardCaption({ key: 'member' }, lifetime), '终生有效')
 })
 
 test('首页保留已固定的过期订阅，过滤未固定和缺失到期日，按到期日与完整 ID 排序', () => {

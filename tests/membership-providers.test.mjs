@@ -11,12 +11,13 @@ const { memberPayload } = await import(contractUrl);
 const adminSource = (await readFile(new URL('../src/pages/admin/services/membership-providers.ts', import.meta.url), 'utf8')).replace("import { request } from '../../../services/api.ts';", 'const request = (...args) => globalThis.__membershipRequest(...args);').replace("from '../../../services/membership-provider.ts'", `from '${sharedUrl}'`).replace("from '../../../services/records/contracts.ts'", `from '${contractUrl}'`).replace('request<any[]>', 'request');
 const admin = await import(moduleUrl(adminSource));
 const id = '9223372036854775807';
-const provider = { id, name: '模拟平台', code: 'demo_video', category: 'video', iconKey: 'tencent-video', sortOrder: 1, isEnabled: 1 };
+const provider = { id, name: '模拟平台', code: 'demo_video', category: 'video', iconKey: 'tencent-video', iconColor: '#049BFF', sortOrder: 1, isEnabled: 1 };
 test('平台选择保留字符串长ID与停用原平台，不将停用项开放给新记录', () => {
   assert.deepEqual(readMemberProviders([provider]), [provider]);
   assert.throws(() => readMemberProviders([{ ...provider, id: 123 }]), /数据异常/);
   assert.deepEqual(editableProviders([], null), []);
-  const options = editableProviders([], { providerId: id, providerName: provider.name, category: 'video', providerIconKey: provider.iconKey });
+  const options = editableProviders([], { providerId: id, providerName: provider.name, category: 'video', providerIconKey: provider.iconKey, providerIconColor: provider.iconColor });
+  assert.equal(options[0].iconColor, provider.iconColor);
   assert.equal(options[0].id, id); assert.equal(options[0].isEnabled, 0); assert.equal(options[0].iconKey, provider.iconKey);
   assert.equal(editableProviders([provider], { providerId: id }).length, 1);
 });

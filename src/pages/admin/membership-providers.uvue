@@ -18,7 +18,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import MembershipLogo from '../../components/MembershipLogo.uvue';
-import { themeClass } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { memberCategoryOptions } from '../../services/membership-provider.ts';
@@ -124,8 +124,8 @@ onUnload(deactivate);
         <view class="provider-current-icon"><MembershipLogo :icon-key="form.iconKey" :category="form.category" :name="form.name" :size="28" /><text class="icon-label" :style="appTextColor()">当前图标</text></view>
         <scroll-view scroll-y enhanced :show-scrollbar="false" class="icon-scroll" :class="{ 'icon-scroll-compact': icons.length < 4 }">
           <view class="icon-options">
-            <button hover-class="none" role="button" tabindex="0" class="icon-option" :class="{ 'icon-selected': !form.iconKey }" aria-label="使用分类图标" :aria-pressed="!form.iconKey" :disabled="saving" @click="form.iconKey = null" @keydown.enter.prevent="form.iconKey = null" @keydown.space.prevent="form.iconKey = null"><MembershipLogo :category="form.category" :size="28" /><text class="icon-label" :style="appTextColor()">分类图标</text></button>
-            <button hover-class="none" role="button" tabindex="0" v-for="icon in icons" :key="icon.key" class="icon-option" :class="{ 'icon-selected': form.iconKey === icon.key }" :aria-label="'选择' + icon.name + '图标'" :aria-pressed="form.iconKey === icon.key" :disabled="saving" @click="form.iconKey = icon.key" @keydown.enter.prevent="form.iconKey = icon.key" @keydown.space.prevent="form.iconKey = icon.key"><MembershipLogo :icon-key="icon.key" :category="form.category" :name="icon.name" :size="28" /><text class="icon-label" :style="appTextColor()">{{ icon.name }}</text></button>
+            <button hover-class="none" role="button" tabindex="0" class="icon-option" :class="{ 'icon-selected': !form.iconKey, 'icon-selected-dark': isDark && !form.iconKey }" aria-label="使用分类图标" :aria-pressed="!form.iconKey" :disabled="saving" @click="form.iconKey = null" @keydown.enter.prevent="form.iconKey = null" @keydown.space.prevent="form.iconKey = null"><MembershipLogo :category="form.category" :size="28" /><text class="icon-label" :style="appTextColor()">分类图标</text></button>
+            <button hover-class="none" role="button" tabindex="0" v-for="icon in icons" :key="icon.key" class="icon-option" :class="{ 'icon-selected': form.iconKey === icon.key, 'icon-selected-dark': isDark && form.iconKey === icon.key }" :aria-label="'选择' + icon.name + '图标'" :aria-pressed="form.iconKey === icon.key" :disabled="saving" @click="form.iconKey = icon.key" @keydown.enter.prevent="form.iconKey = icon.key" @keydown.space.prevent="form.iconKey = icon.key"><MembershipLogo :icon-key="icon.key" :category="form.category" :name="icon.name" :size="28" /><text class="icon-label" :style="appTextColor()">{{ icon.name }}</text></button>
           </view>
         </scroll-view>
       </FormField>
@@ -145,6 +145,7 @@ onUnload(deactivate);
   </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -166,7 +167,8 @@ onUnload(deactivate);
 .provider-current-icon { flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
 .icon-options { flex-direction: row; flex-wrap: wrap; gap: $space-inline; }
 .icon-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $space-detail; width: calc((100% - #{$space-inline} * 3) / 4); min-height: 64px; margin: 0; padding: $space-detail; border: 1px solid transparent; border-radius: 8px; @include button-background(transparent); @include inherit-button-color; }
-.icon-selected { border-color: #4285ed; @include button-background(rgba(66, 133, 237, 0.12)); }
+.icon-selected { border-color: $theme-accent-light; @include button-background($theme-accent-soft-light); }
+.icon-selected-dark { border-color: $theme-accent-dark; @include button-background($theme-accent-soft-dark); }
 .icon-label { @include type-style('caption'); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #ifdef WEB || MP-WEIXIN */
 .provider-item::after { border: 0; }

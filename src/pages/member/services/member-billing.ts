@@ -12,6 +12,7 @@ export const billingCycles = [
   { value: 'two_years', label: '两年', months: 24 },
   { value: 'three_years', label: '三年', months: 36 },
   { value: 'five_years', label: '五年', months: 60 },
+  { value: 'lifetime', label: '终生' },
 ];
 export const cycleLabels = billingCycles.map(item => item.label);
 
@@ -38,6 +39,7 @@ export function memberCategoryStats(rows: MembershipVO[]) {
 
 // 到期日按自然周、自然月推算，月末取目标月最后一个有效日。
 export function expiryDateFor(startDate, cycle) {
+  if (cycle === 'lifetime') return null;
   const period = billingCycleFor(cycle);
   if (!period) return '';
   const base = startDate || dateLabel(new Date());
@@ -46,6 +48,7 @@ export function expiryDateFor(startDate, cycle) {
 
 // 与服务端一致，周和两周按每月 30 天折算，最终月均四舍五入到分。
 export function monthlyAmountFor(price, cycle) {
+  if (cycle === 'lifetime') return '0.00';
   const text = String(price ?? '').trim();
   if (!text || !Number.isFinite(Number(text)) || Number(text) < 0) return '';
 

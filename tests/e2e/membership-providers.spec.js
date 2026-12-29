@@ -43,12 +43,17 @@ async function customProvider(page, choice, options, screenshot) {
 }
 async function prepare(page, choices = providers) {
   const state = await setup(page);
-  state.members[0] = { ...state.members[0], providerId: providers[0].id, providerName: providers[0].name, providerIconKey: providers[0].iconKey };
+  const catalog = process.env.MEMBERSHIP_LOGO_DIR
+    ? JSON.parse(fs.readFileSync(path.join(process.env.MEMBERSHIP_LOGO_DIR, 'membership-icons.json'), 'utf8'))
+    : providers.map(row => ({ key: row.iconKey, name: row.name, color: '#049BFF' }));
+  const withColor = row => ({ ...row, iconColor: row.iconKey ? catalog.find(icon => icon.key === row.iconKey)?.color ?? '#049BFF' : null });
+  const selected = withColor(providers[0]);
+  state.members[0] = { ...state.members[0], providerId: selected.id, providerName: selected.name,
+    providerIconKey: selected.iconKey, providerIconColor: selected.iconColor };
   await page.route('**/api/quick-nav/candidates?client=mobile', route => route.fulfill({ json: { code: 0, data: entries } }));
   await page.route('**/api/menu/preferences?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: entries.map(e => ({ id: e.menuId, title: e.title, children: [] })), hiddenMenuIds: [] } } }));
-  await page.route('**/api/membership/providers', route => route.fulfill({ json: state.providersFail ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: choices } }));
-  const catalog = process.env.MEMBERSHIP_LOGO_DIR ? JSON.parse(fs.readFileSync(path.join(process.env.MEMBERSHIP_LOGO_DIR, 'membership-icons.json'), 'utf8')) : providers.filter(row => row.iconKey).map(row => ({ key: row.iconKey, name: row.name }));
-  await page.route('**/api/membership/provider-icons', route => route.fulfill({ json: { code: 0, data: catalog.map(row => ({ key: row.key, name: row.name, url: '/api/membership/provider-icons/' + row.key })) } }));
+  await page.route('**/api/membership/providers', route => route.fulfill({ json: state.providersFail ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: choices.map(withColor) } }));
+  await page.route('**/api/membership/provider-icons', route => route.fulfill({ json: { code: 0, data: catalog.map(row => ({ key: row.key, name: row.name, color: row.color, url: '/api/membership/provider-icons/' + row.key })) } }));
   await page.route('**/api/membership/provider-icons/*', route => {
     const url = new URL(route.request().url()); const key = url.pathname.split('/').at(-1).replaceAll('-', '_');
     const icon = catalog.find(row => row.key === key);
@@ -56,12 +61,12 @@ async function prepare(page, choices = providers) {
     const logo = process.env.MEMBERSHIP_LOGO_DIR && path.join(process.env.MEMBERSHIP_LOGO_DIR, file);
     return logo && fs.existsSync(logo) ? route.fulfill({ path: logo, contentType: 'image/png' }) : route.fulfill({ status: 404, body: '' });
   });
-  state.providers = providers.map(row => ({ ...row }));
+  state.providers = providers.map(withColor);
   await page.route('**/api/system/membership-providers**', route => {
     const req = route.request();
     if (req.method() === 'GET') return route.fulfill({ json: { code: 0, data: state.providers } });
     const body = req.method() === 'DELETE' ? null : req.postDataJSON(); state.writes.push({ path: new URL(req.url()).pathname, method: req.method(), body });
-    const saved = req.method() === 'DELETE' ? null : { ...body, code: req.method() === 'POST' ? 'custom_fixture' : state.providers.find(row => req.url().endsWith('/' + row.id)).code, id: req.method() === 'POST' ? '9007199254740999' : new URL(req.url()).pathname.split('/').at(-1) };
+    const saved = req.method() === 'DELETE' ? null : withColor({ ...body, code: req.method() === 'POST' ? 'custom_fixture' : state.providers.find(row => req.url().endsWith('/' + row.id)).code, id: req.method() === 'POST' ? '9007199254740999' : new URL(req.url()).pathname.split('/').at(-1) });
     if (!state.fail) state.providers = [...state.providers.filter(row => !new URL(req.url()).pathname.endsWith('/' + row.id)), ...(saved ? [saved] : [])];
     return route.fulfill({ json: state.fail ? { code: 1, message: '模拟平台保存失败' } : { code: 0, data: saved } });
   });
@@ -86,6 +91,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(state.writes.at(-1).body).toMatchObject({ id, providerId: providers[1].id, category: 'music' });
+    expect(state.writes.at(-1).body).not.toHaveProperty('providerIconColor');
   });
 }
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
@@ -111,6 +117,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(state.writes.at(-1)).toMatchObject({ method: 'PUT', body: { category: 'shopping', isEnabled: 0, iconKey: 'netease_music' } });
     expect(state.writes.at(-1).body).not.toHaveProperty('code');
+    expect(state.writes.at(-1).body).not.toHaveProperty('iconColor');
     expect(state.providers.find(row => row.id === providers[0].id).code).toBe('tencent_video');
     await expect(page.getByRole('button', { name: '编辑平台：腾讯视频', exact: true })).toContainText('停用');
     await waitForMotion(page);

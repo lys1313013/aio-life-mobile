@@ -22,7 +22,8 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import type { MembershipStatsVO, MembershipVO } from '../../services/api-payload.ts';
 import { billingCycleFor, memberCategoryStats } from './services/member-billing.ts';
 import { memberCardStyle } from './services/member-card.ts';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
 import {
   fetchMembers,
   fetchMemberStats,
@@ -47,7 +48,8 @@ const limits = ref<Record<string, number>>({});
 const grouped = computed(() => {
   const all = rows.value.filter(item => includeExpired.value || item.status !== 'expired').sort((a, b) =>
     Number(b.isPinned === 1) - Number(a.isPinned === 1) ||
-    Number(a.status === 'expired') - Number(b.status === 'expired') || Number(a.remainingDays || 0) - Number(b.remainingDays || 0));
+    Number(a.status === 'expired') - Number(b.status === 'expired') ||
+    Number(a.remainingDays == null) - Number(b.remainingDays == null) || Number(a.remainingDays) - Number(b.remainingDays));
   const groups = new Map<string, MembershipVO[]>([['', all]]);
   for (const item of all) {
     const key = categoryOf(item);
@@ -177,11 +179,11 @@ function open(item = null) {
 const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(memberPages, categoryIndex, page => page.value);
 </script>
 <template>
-  <MobilePage class="subscription-canvas" :class="{ 'subscription-canvas-dark': isDark }" paged>
+  <MobilePage paged>
     <template #header>
       <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
     </template>
-    <view class="member-page ui-page-body" :class="{ 'member-page-dark': isDark }">
+    <view class="member-page ui-page-body">
       <PagerTabs label="会员分类" id-prefix="member-category" item-class="member-category-tab" :items="categoryTabs"
         :current="categoryIndex" :motion="categoryMotion" :loading="loading && !loaded" @change="selectCategory" />
       <CategoryPager ref="pager" windowed track-progress local-paging reserve-for-floating-action
@@ -211,23 +213,32 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
             </PageState>
             <view class="member-filter-options ui-row">
               <view class="status-summary ui-row">
-                <text class="status-tag" :class="isDark ? 'member-status-active-dark' : 'status-active'">生效中 {{ memberPage.stats?.activeCount ?? '—' }}</text>
-                <text class="status-tag" :class="isDark ? 'member-status-expiring-dark' : 'status-expiring'">即将到期 {{ memberPage.stats?.expiringCount ?? '—' }}</text>
+                <text class="status-tag status-active" :class="themeClass('status-active')">生效中 {{ memberPage.stats?.activeCount ?? '—' }}</text>
+                <text class="status-tag status-expiring" :class="themeClass('status-expiring')">即将到期 {{ memberPage.stats?.expiringCount ?? '—' }}</text>
               </view>
               <MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" />
             </view>
             <PageState class="member-list" skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
               <template #loading>
-                <view v-if="!loaded" class="member-grid" aria-hidden="true">
-                  <view v-for="n in 4" :key="n" class="member-card" :class="{ 'member-card-dark': isDark }">
+                <view v-if="!loaded" class="member-grid" role="status" aria-label="正在加载订阅">
+                  <view v-for="n in 4" :key="n" class="member-card" :class="themeClass('member-card')" aria-hidden="true">
                     <view class="card-heading">
-                      <view class="member-logo-frame"><view class="skeleton-logo" :class="{ 'skeleton-dark': isDark }" /></view>
-                      <view class="member-identity"><view class="skeleton-line skeleton-title" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
-                      <view class="skeleton-line skeleton-status" :class="{ 'skeleton-dark': isDark }" />
+                      <view class="skeleton-logo" :class="themeClass('skeleton')" />
+                      <view class="member-identity">
+                        <view class="skeleton-line skeleton-title" :class="themeClass('skeleton')" />
+                        <view class="skeleton-line skeleton-label" :class="themeClass('skeleton')" />
+                      </view>
+                      <view class="skeleton-line skeleton-status" :class="themeClass('skeleton')" />
                     </view>
                     <view class="member-details">
-                    <view class="expiry-row"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-label" :class="{ 'skeleton-dark': isDark }" /></view>
-                    <view class="member-price"><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /><view class="skeleton-line skeleton-date" :class="{ 'skeleton-dark': isDark }" /></view>
+                      <view class="expiry-row">
+                        <view class="skeleton-line skeleton-date" :class="themeClass('skeleton')" />
+                        <view class="skeleton-line skeleton-label skeleton-value" :class="themeClass('skeleton')" />
+                      </view>
+                      <view class="member-price">
+                        <view class="skeleton-line skeleton-label" :class="themeClass('skeleton')" />
+                        <view class="skeleton-line skeleton-date skeleton-value" :class="themeClass('skeleton')" />
+                      </view>
                     </view>
                   </view>
                 </view>
@@ -235,35 +246,40 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
               <view class="ui-gap-md">
                 <ListBlock v-for="block in memberPage.blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="memberPage.blocks.length > 4">
                   <view class="member-grid">
-                    <button hover-class="none" role="button" tabindex="0" v-for="item in block.rows" :key="item.id" class="member-card ui-type-body" :class="{ 'member-card-dark': isDark }" :style="memberCardStyle(item.color, isDark)" :aria-label="'编辑订阅：' + item.name" @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
+                    <button v-for="item in block.rows" :key="item.id" hover-class="none" role="button" tabindex="0"
+                      class="member-card ui-type-body" :class="themeClass('member-card')" :style="memberCardStyle(item.providerIconColor, item.color, isDark)"
+                      :aria-label="'编辑订阅：' + item.name"
+                      @click="open(item)" @keydown.enter.prevent="open(item)" @keydown.space.prevent="open(item)">
                       <view class="card-heading">
-                        <view class="member-logo-frame"><MembershipLogo :icon-key="item.providerIconKey" :category="item.category" :name="item.providerName || item.provider || item.name" :size="36" /></view>
+                        <MembershipLogo :icon-key="item.providerIconKey" :category="item.category"
+                          :name="item.providerName || item.provider || item.name" :size="spacing.controlMin" />
                         <view class="member-identity">
-                          <text class="member-title" :class="{ 'text-dark': isDark }">{{ item.name }}</text>
+                          <text class="member-title" :class="themeClass('primary-text')" :max-lines="1">{{ item.name }}</text>
                           <view class="member-tags">
-                            <text class="category-label" :class="{ 'secondary-text-dark': isDark }">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
-                            <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()" class="member-provider" :class="{ 'secondary-text-dark': isDark }">· {{ item.providerName || item.provider }}</text>
+                            <text class="member-secondary category-label" :class="themeClass('member-secondary')">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
+                            <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()"
+                              class="member-secondary member-provider" :class="themeClass('member-secondary')" :max-lines="1">· {{ item.providerName || item.provider }}</text>
                           </view>
                         </view>
-                        <view class="member-state" :class="{ 'member-state-pinned': item.isPinned === 1 }">
+                        <view class="member-state">
                           <view class="member-status-row">
-                            <text class="member-status" :class="['member-status-' + item.status, isDark ? 'member-status-' + item.status + '-dark' : '']">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
+                            <text class="member-status" :class="['status-' + item.status, themeClass('status-' + item.status)]">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
                             <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
                               <AppIcon name="ant-design:pushpin-filled" :size="16" />
                             </view>
                           </view>
-                          <text v-if="item.autoRenew === 1" class="member-renew" :class="{ 'secondary-text-dark': isDark }">自动续费</text>
+                          <text v-if="item.autoRenew === 1" class="member-secondary" :class="themeClass('member-secondary')">自动续费</text>
                         </view>
                       </view>
                       <view class="member-details">
-                      <view class="expiry-row">
-                        <view class="expiry-date"><text class="expiry-date-text" :class="{ 'secondary-text-dark': isDark }">{{ item.expiryDate }} 到期</text></view>
-                        <text v-if="item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, isDark ? 'remaining-' + item.status + '-dark' : '']">剩 {{ item.remainingDays }} 天</text>
-                      </view>
-                      <view class="member-price">
-                        <text class="member-secondary" :class="{ 'secondary-text-dark': isDark }">{{ billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
-                        <text class="monthly-price" :class="{ 'text-dark': isDark }">月均 ¥{{ Number(item.monthlyAmount || 0).toFixed(2) }}</text>
-                      </view>
+                        <view class="expiry-row">
+                          <text class="member-secondary" :class="themeClass('member-secondary')">{{ item.billingCycle === 'lifetime' ? '终生有效' : item.expiryDate + ' 到期' }}</text>
+                          <text v-if="item.remainingDays != null && item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, themeClass('remaining-' + item.status)]">剩 {{ item.remainingDays }} 天</text>
+                        </view>
+                        <view class="member-price">
+                          <text class="member-secondary cycle-price" :class="themeClass('member-secondary')">{{ item.billingCycle === 'lifetime' ? '一次性支付' : billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
+                          <text v-if="item.billingCycle !== 'lifetime'" class="monthly-price" :class="themeClass('primary-text')">月均 ¥{{ Number(item.monthlyAmount || 0).toFixed(2) }}</text>
+                        </view>
                       </view>
                     </button>
                   </view>
@@ -285,39 +301,27 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
   </MobilePage>
 </template>
 <style scoped lang="scss">
+@use 'sass:color';
 @use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/status-tag';
+@use '../../styles/skeleton';
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 
 @include type-utilities('body');
 
-/* 柔和的环境色透过整张卡面；随页面固定，列表滚动时保持连续。 */
-.subscription-canvas { background-image: linear-gradient(to bottom right, #edf4fa, #d7eae9, #e5dcf2); }
-.subscription-canvas-dark { background-image: linear-gradient(to bottom right, #131b28, #20343b, #2c263b); }
-/* #ifdef WEB || MP-WEIXIN */
-.subscription-canvas {
-  background-image:
-    radial-gradient(ellipse 48% 25% at 12% 43%, rgba(60, 192, 183, 0.62), transparent 100%),
-    radial-gradient(ellipse 49% 36% at 96% 69%, rgba(144, 111, 211, 0.59), transparent 100%),
-    linear-gradient(138deg, #f2f5fa 8%, #cddff2 45%, #f7e9e1 78%, #e8e5f3);
-}
-.subscription-canvas-dark {
-  background-image:
-    radial-gradient(ellipse 48% 25% at 12% 43%, rgba(41, 143, 144, 0.69), transparent 100%),
-    radial-gradient(ellipse 49% 36% at 96% 69%, rgba(122, 85, 174, 0.65), transparent 100%),
-    linear-gradient(138deg, #141924 8%, #22334a 45%, #392f39 78%, #211f30);
-}
-/* #endif */
-.member-page { color: #27272a; overflow: visible; }
-.member-page-dark { color: #eeeeef; }
+.member-page { overflow: visible; }
 .member-filter-options { flex-wrap: wrap; justify-content: space-between; min-height: $space-controlMin; align-items: center; }
 .status-summary { flex-wrap: wrap; }
-.status-tag { @include status-tag.base; }
-.status-active { @include status-tag.positive; }
-.status-expiring { @include status-tag.warning; }
+.status-tag, .member-status { @include status-tag.base; }
+.member-status { padding: $space-tight $space-inline; white-space: nowrap; }
+.status-active { @include status-tag.positive($theme-navigation-light); }
+.status-active-dark { @include status-tag.ink(status-tag.$positive, $theme-navigation-dark); }
+.status-expiring { @include status-tag.warning($theme-navigation-light); }
+.status-expired { color: $theme-text-secondary-light; background-color: $theme-page-light; }
+.status-expired-dark { color: $theme-text-secondary-dark; background-color: $theme-page-dark; }
 
 .member-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .member-card {
@@ -330,67 +334,51 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
   padding: $space-card;
   gap: $space-section;
   text-align: left;
-  @include button-background(rgba($theme-surface-light, 0.28));
-  border: $space-hairline solid rgba(68, 91, 115, 0.10);
+  @include button-background($theme-surface-light);
+  border: 0;
   border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(27, 38, 55, 0.06);
+  box-shadow: 0 $space-micro $space-inline rgba($theme-navigation-light, .04);
+  @include borderless-button;
 }
-.member-card-dark {
-  @include button-background(rgba($theme-surface-dark, 0.32));
-  border-color: rgba(161, 184, 207, 0.14);
-}
-.card-heading { flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
-.member-logo-frame { flex-shrink: 0; width: 36px; height: 36px; }
-.member-details { flex-direction: row; justify-content: space-between; gap: $space-inline; }
-.member-identity { flex: 1; min-width: 0; gap: $space-detail; }
-.member-title { color: #202c3e; @include type-style('title'); font-weight: type-weight('strong'); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-tags { flex-direction: row; align-items: center; gap: $space-detail; min-width: 0; }
-.category-label { flex-shrink: 0; color: #4d5b70; @include type-style('caption'); }
-.member-provider { flex: 1; min-width: 0; color: #4d5b70; @include type-style('caption'); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-state { align-items: flex-end; flex-shrink: 0; gap: $space-detail; }
-.member-state-pinned { align-self: flex-start; padding-top: $space-detail; }
-.member-status-row { flex-direction: row; align-items: center; gap: $space-detail; }
-.member-status { @include type-style('badge-strong'); padding: 0 $space-inline; border-radius: 20px; white-space: nowrap; }
-.member-renew { color: #4d5b70; @include type-style('badge'); }
-.member-status-active { color: #18764e; background-color: rgba(42, 157, 111, 0.10); }
-.member-status-expiring { color: #9a620b; background-color: rgba(224, 161, 46, 0.14); }
-.member-status-expired { color: #626b79; background-color: rgba(109, 123, 143, 0.10); }
-.member-status-active-dark { color: #83d5b0; background-color: rgba(75, 187, 135, 0.13); }
-.member-status-expiring-dark { color: #efc47e; background-color: rgba(224, 161, 46, 0.13); }
-.member-status-expired-dark { color: #bec4ce; background-color: rgba(151, 162, 181, 0.12); }
-.expiry-row { min-width: 0; gap: $space-detail; }
-.expiry-date { min-width: 0; }
-.expiry-date-text { @include type-style('caption'); color: #4d5b70; font-variant-numeric: tabular-nums; }
-.remaining-days { flex-shrink: 0; @include type-style('caption-strong'); font-variant-numeric: tabular-nums; }
-.remaining-active { color: #18764e; }
-.remaining-expiring { color: #9a620b; }
-.remaining-active-dark { color: #83d5b0; }
-.remaining-expiring-dark { color: #efc47e; }
-.member-price { align-items: flex-end; gap: $space-detail; }
-.member-secondary { color: #4d5b70; @include type-style('caption'); font-variant-numeric: tabular-nums; }
-.monthly-price { color: #34445c; margin-left: auto; @include type-style('caption-strong'); font-variant-numeric: tabular-nums; }
-
-.skeleton-line { background-color: #e7ebf0; border-radius: 4px; height: type-line('caption'); }
-.skeleton-logo { width: 36px; height: 36px; flex-shrink: 0; background-color: #e7ebf0; border-radius: 10px; }
-.skeleton-title { width: 75%; height: type-line('title'); }
-.skeleton-label { width: 52px; }
-.skeleton-date { width: 96px; }
-.skeleton-status { width: 60px; align-self: flex-start; height: calc(#{type-line('badge')} + #{$space-detail} * 2); }
-.skeleton-dark { background-color: #303642; }
-/* #ifdef WEB || MP-WEIXIN */
-.member-card::after { border: 0; }
-.member-card {
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-}
-/* #endif */
-/* #ifdef WEB */
-.member-card:focus-visible { outline: 2px solid #4285ed; outline-offset: 2px; }
-/* #endif */
+.member-card-dark { @include button-background($theme-surface-dark); }
 @media (min-width: 700px) {
   .member-card { width: calc((100% - #{$space-section}) / 2); }
 }
-.text-dark { color: #edf1f7; }
-.secondary-text-dark { color: #d0d7e1; }
+/* #ifdef WEB */
+.member-card:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
+.member-card-dark:focus-visible { outline-color: $theme-accent-dark; }
+/* #endif */
 
+.card-heading { flex-direction: row; align-items: center; gap: $space-inline; }
+.member-identity { flex: 1; min-width: 0; gap: $space-detail; }
+.member-title { @include type-style('title'); font-weight: type-weight('strong'); color: $theme-navigation-light; }
+.member-title, .member-provider { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-tags { flex-direction: row; align-items: center; gap: $space-detail; min-width: 0; }
+.category-label { flex-shrink: 0; }
+.member-provider { flex: 1; min-width: 0; }
+.member-state { align-self: flex-start; align-items: flex-end; flex-shrink: 0; gap: $space-detail; }
+.member-status-row { flex-direction: row; align-items: center; gap: $space-detail; }
+.member-details { flex-direction: row; justify-content: space-between; gap: $space-inline; }
+.expiry-row, .member-price { min-width: 0; gap: $space-detail; }
+.member-price { align-items: flex-end; flex-shrink: 1; }
+// 辅助信息会落在不同亮度的光晕上，深浅主题都向正文色靠拢。
+.member-secondary { @include type-style('caption'); color: color.mix($theme-navigation-light, $theme-text-secondary-light, 22%); font-variant-numeric: tabular-nums; }
+.member-secondary-dark { color: color.mix($theme-navigation-dark, $theme-text-secondary-dark, 30%); }
+.remaining-days, .monthly-price { @include type-style('body-strong'); color: $theme-navigation-light; font-variant-numeric: tabular-nums; }
+.cycle-price, .monthly-price { max-width: 100%; text-align: right; @include wrap-long-text; }
+.primary-text-dark, .remaining-active-dark { color: $theme-navigation-dark; }
+.remaining-expiring { @include status-tag.ink(status-tag.$warning, $theme-navigation-light); }
+.status-expiring-dark, .remaining-expiring-dark { @include status-tag.ink(status-tag.$warning, $theme-navigation-dark); }
+
+.skeleton-line, .skeleton-logo { @include skeleton.shape; @include skeleton.pulse; }
+.skeleton-dark { @include skeleton.dark; }
+.skeleton-logo { flex-shrink: 0; width: $space-controlMin; height: $space-controlMin; border-radius: 22%; }
+// 骨架只绘制字形所占的部分，仍为每行保留原来的行高。
+.skeleton-line { height: type-line('caption') - $space-detail * 2; margin: $space-detail 0; }
+.skeleton-title { width: 75%; height: type-line('title') - $space-detail * 2; }
+.skeleton-label { width: $space-controlMin + $space-inline; }
+.skeleton-date { width: $space-section * 8; }
+.skeleton-value { height: type-line('body-strong') - $space-detail * 2; }
+.skeleton-status { width: $space-section * 5; align-self: flex-start; margin: 0; height: type-line('caption') + $space-tight * 2; border-radius: 12px; }
+@include skeleton.motion('.skeleton-line, .skeleton-logo');
 </style>

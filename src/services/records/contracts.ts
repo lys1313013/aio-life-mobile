@@ -53,8 +53,9 @@ export function goalDateRange(type, now = new Date()) {
   return { startDate: format(start) + ' 00:00:00', endDate: format(end) + ' 23:59:59' }
 }
 export function memberPayload(form) {
-  if (missingRequired('member', form)) throw new Error('请输入会员名称和到期日期')
-  if (form.startDate && form.expiryDate < form.startDate) throw new Error('到期日期不能早于开通日期')
+  const lifetime = form.billingCycle === 'lifetime'
+  if (missingRequired('member', form)) throw new Error(lifetime ? '请输入会员名称' : '请输入会员名称和到期日期')
+  if (!lifetime && form.startDate && form.expiryDate < form.startDate) throw new Error('到期日期不能早于开通日期')
   const payload = { ...form, name: form.name.trim() }
   if (!form.id || form.autoRenew !== undefined) payload.autoRenew = Number(form.autoRenew ?? 0)
   if (!form.id || form.isPinned !== undefined) payload.isPinned = form.isPinned === 1 ? 1 : 0
@@ -63,7 +64,8 @@ export function memberPayload(form) {
   for (const key of ['provider', 'remark', 'startDate']) {
     if (form[key] === '') payload[key] = null
   }
-  for (const key of ['price', 'monthlyAmount']) {
+  if (lifetime) Object.assign(payload, { expiryDate: null, autoRenew: 0, monthlyAmount: 0 })
+  for (const key of lifetime ? ['price'] : ['price', 'monthlyAmount']) {
     if (form[key] === undefined) continue
     if (form[key] === '' || form[key] === null) {
       if (form.id && key === 'monthlyAmount') delete payload[key]

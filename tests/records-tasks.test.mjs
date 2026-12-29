@@ -19,6 +19,19 @@ test('分类订阅按服务端日期计算本月到期和月均，保留零值�
   assert.deepEqual(memberCategoryStats(rows), { activeCount: 1, expiringCount: 2, expiringThisMonthCount: 1, monthlyAmount: 0.3 })
   assert.deepEqual(memberCategoryStats(rows.slice(-1)), { activeCount: 0, expiringCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 })
 })
+test('终生订阅只需名称，保留支付金额并清空到期日、月均和续费', async () => {
+  const { memberPayload } = await importSource(contractSource)
+  const form = { name: '买断', billingCycle: 'lifetime', startDate: '2026-12-01', price: '99' }
+  const expected = { ...form, price: 99, expiryDate: null, monthlyAmount: 0, autoRenew: 0, isPinned: 0 }
+  assert.equal(expiryDateFor(form.startDate, form.billingCycle), null)
+  assert.equal(monthlyAmountFor(form.price, form.billingCycle), '0.00')
+  assert.deepEqual(memberPayload(form), expected)
+  assert.deepEqual(memberPayload({ ...form, autoRenew: 1, monthlyAmount: 99, expiryDate: '2025-01-01' }), expected)
+  assert.throws(() => memberPayload({ ...form, name: '' }), /请输入会员名称/)
+  assert.throws(() => memberPayload({ ...form, billingCycle: 'month' }), /到期日期/)
+  assert.deepEqual(memberCategoryStats([{ ...expected, status: 'active', remainingDays: null }]),
+    { activeCount: 1, expiringCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 })
+})
 test('订阅到期日按开通日和计费周期推算，覆盖跨年、月末和闰日', () => {
   for (const [cycle, expected] of Object.entries({
     week: '2024-02-07', two_weeks: '2024-02-14', month: '2024-02-29', two_months: '2024-03-31',

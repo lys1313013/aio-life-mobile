@@ -34,6 +34,7 @@ function saveMember(payload) { return request<any>('/membership', payload.id ? '
 const initialRecord = ref<any>(null);
 const providers = ref<any[]>([]), providersLoading = ref(false), providersError = ref('');
 let providersGeneration = 0;
+const lifetime = computed(() => form.value?.billingCycle === 'lifetime');
 const providerOptions = computed(() => editableProviders(providers.value, form.value?.providerId === initialRecord.value?.providerId ? initialRecord.value : null, form.value?.category));
 const otherProviderLabel = '其他';
 const providerLabel = (row) => row.name + (row.name === otherProviderLabel || providerOptions.value.filter(item => item.name === row.name).length > 1 ? '（' + (row.code || row.id) + '）' : '') + (row.isEnabled === 0 ? '（已停用）' : '');
@@ -238,11 +239,11 @@ async function load() {
         <FormField compact stretch appearance="filled" label="计费周期" kind="selector"
           :model-value="billingCycleFor(form.billingCycle)?.label" :options="cycleLabels"
           @update:model-value="changeBillingCycle" />
-        <FormField compact stretch appearance="filled" :required="isRequired('member', 'expiryDate')" label="到期日期" kind="date" v-model="form.expiryDate" />
+        <FormField v-if="!lifetime" compact stretch appearance="filled" :required="isRequired('member', 'expiryDate', form)" label="到期日期" kind="date" v-model="form.expiryDate" />
       </view>
       <view class="ui-field-row">
-        <FormField compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />
-        <FormField compact stretch label="是否自动续费">
+        <FormField v-if="!lifetime" compact stretch appearance="filled" label="当前月均" placeholder="¥ 0.00" input-type="digit" v-model="form.monthlyAmount" />
+        <FormField v-if="!lifetime" compact stretch label="是否自动续费">
           <MobileSwitch aria-label="是否自动续费" :checked="form.autoRenew === 1" :disabled="saving || deleting"
             @change="form.autoRenew = $event.detail.value ? 1 : 0" />
         </FormField>
@@ -265,14 +266,15 @@ async function load() {
     <template #overlay>
       <ModalMotion><AdaptiveModal v-if="form && choosingProvider" label="选择会员平台" :max-width="480" dense @close="choosingProvider = false">
         <view class="provider-options">
-          <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId }" role="button" aria-label="选择其他平台" :aria-pressed="!form.providerId" @click="changeProvider(null)"><MembershipLogo :category="form.category" :size="24" /><text class="provider-option-name">{{ otherProviderLabel }}</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
-          <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(row)"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="24" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>
+          <button hover-class="none" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': !form.providerId, 'provider-option-selected-dark': isDark && !form.providerId }" role="button" aria-label="选择其他平台" :aria-pressed="!form.providerId" @click="changeProvider(null)"><MembershipLogo :category="form.category" :size="24" /><text class="provider-option-name">{{ otherProviderLabel }}</text><AppIcon v-if="!form.providerId" name="ant-design:check-outlined" :size="18" /></button>
+          <button hover-class="none" v-for="row in providerOptions" :key="row.id" class="provider-option" :class="{ 'provider-option-dark': isDark, 'provider-option-selected': form.providerId === row.id, 'provider-option-selected-dark': isDark && form.providerId === row.id }" role="button" :aria-label="'选择平台：' + providerLabel(row)" :aria-pressed="form.providerId === row.id" :disabled="row.isEnabled === 0" @click="changeProvider(row)"><MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="24" /><text class="provider-option-name">{{ providerLabel(row) }}</text><AppIcon v-if="form.providerId === row.id" name="ant-design:check-outlined" :size="18" /></button>
         </view>
       </AdaptiveModal></ModalMotion>
     </template>
   </RecordEditPage>
 </template>
 <style scoped lang="scss">
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/form-control' as form-control;
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
@@ -299,7 +301,8 @@ async function load() {
 .provider-options { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
 .provider-option { display: flex; flex-direction: row; align-items: center; gap: $space-inline; box-sizing: border-box; width: calc(50% - $space-detail / 2); min-width: 0; min-height: $space-controlMin; margin: 0; padding: $space-detail; border: 0; border-radius: 10px; @include button-background(transparent); color: #27272a; text-align: left; }
 .provider-option-dark { color: #eeeeef; }
-.provider-option-selected { @include button-background(rgba(66, 133, 237, 0.12)); }
+.provider-option-selected { @include button-background($theme-accent-soft-light); }
+.provider-option-selected-dark { @include button-background($theme-accent-soft-dark); }
 .provider-option-name { flex: 1; min-width: 0; white-space: normal; @include wrap-long-text; @include type-style('body'); }
 .member-error { color: #e05252; }
 .provider-trigger, .provider-option { @include borderless-button; }

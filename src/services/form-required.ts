@@ -39,6 +39,7 @@ export function bindingUsesApiKey(platform) {
 }
 
 export function requiredFields(kind, form = {}) {
+  if (kind === 'member' && form.billingCycle === 'lifetime') return ['name'];
   if (kind === 'activity' && form.id) return ['title', 'venue'];
   if (kind === 'binding') return ['platform', ...(bindingUsesApiKey(form.platform)
     ? (form.id ? [] : ['accessToken']) : ['platformUsername'])];

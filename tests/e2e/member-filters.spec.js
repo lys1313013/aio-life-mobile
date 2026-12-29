@@ -1,6 +1,7 @@
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
+const themes = require('../../src/theme.json');
 const { pullDown } = require('./gestures');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,13 +9,13 @@ const { test, expect } = require('./support/test');
 
 test.use({ hasTouch: true });
 const records = [
-  { id: '9223372036854775801', name: '模拟 ChatGPT', category: 'AI', providerIconKey: 'chatgpt', status: 'active', remainingDays: 30 },
-  { id: '9223372036854775802', name: '模拟迅雷', category: 'video', providerIconKey: 'xunlei', status: 'expiring', remainingDays: 3 },
-  { id: '9223372036854775803', name: '模拟网易云音乐', category: 'music', providerIconKey: 'netease_music', status: 'active', remainingDays: 100 },
-  { id: '9223372036854775804', name: '模拟京东 Plus', category: 'shopping', providerIconKey: 'jd', status: 'active', remainingDays: 180 },
-  { id: '9223372036854775805', name: '模拟 Kimi', category: 'AI', providerIconKey: 'kimi', status: 'expired', remainingDays: -30 },
-  { id: '9223372036854775806', name: '模拟爱奇艺', category: 'video', providerIconKey: 'iqiyi', status: 'expired', remainingDays: -20 },
-  { id: '9223372036854775807', name: '模拟学习会员', category: 'study', status: 'expired', remainingDays: -10 },
+  { id: '9223372036854775801', name: '模拟 ChatGPT', category: 'AI', providerIconKey: 'chatgpt', providerIconColor: '#000000', status: 'active', remainingDays: 30 },
+  { id: '9223372036854775802', name: '模拟迅雷', category: 'video', providerIconKey: 'xunlei', providerIconColor: '#4086FF', status: 'expiring', remainingDays: 3 },
+  { id: '9223372036854775803', name: '模拟网易云音乐', category: 'music', providerIconKey: 'netease_music', providerIconColor: '#FE2E0B', status: 'active', remainingDays: 100 },
+  { id: '9223372036854775804', name: '模拟京东 Plus', category: 'shopping', providerIconKey: 'jd', providerIconColor: '#FF0804', status: 'active', remainingDays: 180 },
+  { id: '9223372036854775805', name: '模拟 Kimi', category: 'AI', providerIconKey: 'kimi', providerIconColor: '#1783FF', status: 'expired', remainingDays: -30 },
+  { id: '9223372036854775806', name: '模拟爱奇艺', category: 'video', providerIconKey: 'iqiyi', providerIconColor: '#18D675', status: 'expired', remainingDays: -20 },
+  { id: '9223372036854775807', name: '模拟学习会员', category: 'study', providerIconKey: null, providerIconColor: null, status: 'expired', remainingDays: -10 },
 ].map((row, index) => ({
   ...row, remainingDays: String(row.remainingDays), isPinned: 0, provider: row.name, startDate: '2026-10-01',
   expiryDate: new Date(Date.UTC(2026, 11, 20 + row.remainingDays)).toISOString().slice(0, 10),
@@ -32,7 +33,7 @@ async function prepare(page, onLoading, { menuAfterStats = false, pinned = [] } 
   const state = { members: records.map(row => ({ ...row })), reads: 0, fail: false, writes: [] };
   for (const index of pinned) state.members[index].isPinned = 1;
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'membership-filter-fixture'));
-  const fulfill = (route, data) => route.fulfill({ json: { code: 0, data } });
+  const fulfill = (route, data) => route.fulfill({ json: { code: 0, message: null, data } });
   await page.route('**/api/auth/secondary-lock/menus', route => fulfill(route, []));
   const initialStats = menuAfterStats && page.waitForResponse('**/api/membership/stats');
   await page.route('**/api/menu/visuals?client=mobile', async route => {
@@ -258,30 +259,84 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   await expect(page.getByText('暂无会员', { exact: true })).toBeVisible();
 });
 
-for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(part => parseInt(part, 16)).join(', ') + ')';
+
+async function expectReadableCategories(cards, screenshot) {
+  // 光晕叠在表面色上，取分类文字左边空隙的实际像素测对比度。
+  const ratios = await cards.locator('.category-label').evaluateAll(async (labels, png) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const scale = image.width / innerWidth;
+    const light = color => Array.from(color).slice(0, 3).map(value => value / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0.05);
+    return labels.map(label => {
+      const { x, y, height } = label.getBoundingClientRect();
+      const bg = light(context.getImageData((x - 2) * scale, (y + height / 2) * scale, 1, 1).data);
+      const fg = light(getComputedStyle(label).color.match(/[\d.]+/g));
+      return Math.max(bg, fg) / Math.min(bg, fg);
+    });
+  }, screenshot.toString('base64'));
+  expect(ratios).toHaveLength(4);
+  for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+}
+
+for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`订阅分类布局 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme });
+    const palette = themes[theme];
+    const root = page.locator('.mobile-page').filter({ has: page.locator('.member-page') });
+    const activeCards = page.locator('.member-page-active .member-card');
+    const firstCard = activeCards.first();
+    const overview = summary(page);
+    const checkOverview = async () => {
+      await expect(overview).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(overview).toHaveCSS('background-image', 'none');
+      const metrics = overview.locator('.metric-card');
+      await expect(metrics).toHaveCount(2);
+      for (const metric of await metrics.all()) {
+        await expect(metric).toHaveCSS('background-color', rgb(palette.surfaceColor));
+        await expect(metric).toHaveCSS('background-image', 'none');
+      }
+    };
+    const layout = () => activeCards.evaluateAll(cards => cards.map(card => {
+      const { x, y, width, height } = card.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     let skeleton;
     await prepare(page, async () => {
+      await expect(page.getByRole('status', { name: '正在加载订阅' })).toBeVisible();
+      await expect(root).toHaveCSS('background-color', rgb(palette.backgroundColor));
+      await expect(root).toHaveCSS('background-image', 'none');
+      await checkOverview();
+      await expect(firstCard).toHaveCSS('background-color', rgb(palette.surfaceColor));
+      await expect(firstCard.locator('.skeleton-logo')).toHaveCSS('background-color', rgb(palette.skeletonColor));
       await expect(page.locator('.member-page-active .skeleton-logo')).toHaveCount(4);
       await expect(summary(page).locator('.metric-skeleton')).toHaveCount(2);
       await expect(statusTags(page)).toHaveText(['生效中 —', '即将到期 —']);
       expect(await names(page)).toEqual(['全部 —']);
-      skeleton = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
+      await waitForMotion(page);
+      skeleton = await layout();
       await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-loading.png`, fullPage: true });
     }, { pinned: [0, 1, 6] });
-    const loaded = await page.locator('.member-page-active .member-card').evaluateAll(cards => cards.map(card => ({ height: card.getBoundingClientRect().height, top: card.getBoundingClientRect().top })));
-    for (let i = 0; i < loaded.length; i++) {
-      expect(Math.abs(loaded[i].height - skeleton[i].height)).toBeLessThan(1);
-      expect(Math.abs(loaded[i].top - skeleton[i].top)).toBeLessThan(1);
-    }
+    await expect(firstCard.locator('.member-title')).toHaveCSS('color', rgb(palette.navigationColor));
+    await expect(firstCard.locator('.category-label')).toBeVisible();
+    await checkOverview();
+    await waitForMotion(page);
+    expect(await layout()).toEqual(skeleton);
     for (const included of [false, true]) {
       if (included) await expiredSwitch(page).click();
-      await expect(page.locator('.member-page-active .member-card')).toHaveCount(included ? 7 : 4);
-      const pinnedCards = page.locator('.member-page-active .member-card').filter({ has: page.getByRole('img', { name: '已固定到首页' }) });
+      await expect(activeCards).toHaveCount(included ? 7 : 4);
+      const pinnedCards = activeCards.filter({ has: page.getByRole('img', { name: '已固定到首页' }) });
       await expect(pinnedCards).toHaveCount(included ? 3 : 2);
       for (const card of await pinnedCards.all()) {
         const pin = await card.getByRole('img', { name: '已固定到首页' }).boundingBox();
@@ -296,9 +351,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const summaryBox = await stableBox(summary(page));
       await expect(summary(page).locator('.metric-label')).toHaveText(['当前月均', '本月到期']);
       await expect(statusTags(page)).toHaveText(['生效中 3', '即将到期 1']);
-      const metrics = await summary(page).locator('.metric-card').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      const metrics = await overview.locator('.metric-card').evaluateAll(nodes => nodes.map(node => ({
+        ...node.getBoundingClientRect().toJSON(),
+        number: node.querySelector('.metric-number').getBoundingClientRect().toJSON(),
+      })));
       expect(metrics).toHaveLength(2);
       expect(metrics[0].width).toBeCloseTo(metrics[1].width, 0);
+      expect(metrics[0].x).toBeCloseTo(summaryBox.x, 0);
+      expect(metrics[1].right).toBeCloseTo(summaryBox.x + summaryBox.width, 0);
+      for (const metric of metrics) expect(metric.number.x - metric.x).toBeCloseTo(spacing.card, 0);
+      expect(metrics[1].number.x - metrics[0].number.right).toBeGreaterThanOrEqual(spacing.section);
+      expect(metrics[0].number.y).toBeCloseTo(metrics[1].number.y, 0);
       expect(metrics[1].x - metrics[0].right).toBeCloseTo(spacing.section, 0);
       expect(metrics[0].y).toBeCloseTo(metrics[1].y, 0);
       const firstTab = await stableBox(tabs(page).first());
@@ -316,11 +379,22 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(lastTag.x + lastTag.width).toBeLessThan(switchBox.x);
       expect(Math.abs(switchBox.x + switchBox.width - summaryBox.x - summaryBox.width)).toBeLessThan(1);
       expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(width);
-      const cards = await page.locator('.member-page-active .member-card').evaluateAll(nodes => nodes.map(card => {
+      // 主色随列表到达，截图前单独等图标加载完成或显示分类图标。
+      await expect.poll(() => activeCards.evaluateAll(nodes =>
+        nodes.every(node => node.querySelector('.membership-logo-image img')?.naturalWidth > 0 ||
+          !!node.querySelector('.membership-logo .category-icon')))).toBe(true);
+      const cards = await activeCards.evaluateAll(nodes => nodes.map(card => {
         const box = card.getBoundingClientRect();
+        const style = getComputedStyle(card);
         const title = card.querySelector('.member-title');
         const monthly = card.querySelector('.monthly-price');
+        const logo = card.querySelector('.membership-logo');
+        const graphic = logo.querySelector('.membership-logo-image, .category-icon');
+        const icon = graphic.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width, height: box.height,
+          name: title.textContent.trim(), surface: style.backgroundColor, image: style.backgroundImage, blur: style.backdropFilter,
+          iconSize: [icon.width, icon.height], iconInset: icon.x - box.x,
+          logoBackgrounds: [graphic, logo, logo.parentElement].map(node => getComputedStyle(node).backgroundColor),
           titleSize: parseFloat(getComputedStyle(title).fontSize), monthlySize: parseFloat(getComputedStyle(monthly).fontSize),
           logos: card.querySelectorAll('.membership-logo').length,
           overflow: card.scrollWidth > card.clientWidth,
@@ -328,7 +402,16 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
           price: card.querySelector('.member-price').getBoundingClientRect().y - box.y };
       }));
       for (const card of cards) {
+        expect([card.surface, card.blur]).toEqual([rgb(palette.surfaceColor), 'none']);
+        const row = records.find(row => row.name === card.name);
+        const color = row.providerIconColor === '#000000' ? palette.secondaryTextColor : row.providerIconColor || row.color;
+        expect(card.image).toContain('radial-gradient');
+        expect(card.image).toContain(rgb(color).slice(4, -1));
         expect(card.logos).toBe(1);
+        // 品牌图和缺省分类图标都占满原有位置，页面不额外绘制底色。
+        expect(card.iconSize).toEqual([spacing.controlMin, spacing.controlMin]);
+        expect(card.iconInset).toBeCloseTo(spacing.card, 0);
+        expect(card.logoBackgrounds).toEqual(Array(3).fill('rgba(0, 0, 0, 0)'));
         expect(card.overflow).toBe(false);
         expect(card.monthlySize).toBeLessThan(card.titleSize);
         expect(Math.abs(card.height - cards[0].height)).toBeLessThan(1);
@@ -344,15 +427,45 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }
       await expect(page.locator('.member-page-active').getByText('自动续费', { exact: true })).toBeVisible();
       await expect(page.locator('.member-page-active .monthly-price').filter({ hasText: '1150.00' })).toHaveCount(1);
-      await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-${included ? 'included' : 'active'}.png`, fullPage: true });
+      const screenshot = await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-${included ? 'included' : 'active'}.png`, fullPage: true });
+      if (!included) await expectReadableCategories(activeCards, screenshot);
     }
     expect(errors).toEqual([]);
   });
 }
 
+test('窄屏订阅概览完整显示五位数月均，未设置颜色的订阅沿用主题表面色', async ({ page, apiMock }) => {
+  const row = { ...records[0], color: null, providerIconKey: null, providerIconColor: null, price: 148148.04, billingCycle: 'year', monthlyAmount: 12345.67 };
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/membership/list': ok([row]),
+    'GET /api/membership/stats': ok({ activeCount: 1, expiringCount: 0, expiredCount: 0, expiringThisMonthCount: 0, monthlyAmount: row.monthlyAmount }),
+  });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-amount-fixture'));
+  await page.goto('/#/pages/member/index');
+  const overview = summary(page);
+  const amount = overview.getByText('¥12345.67', { exact: true });
+  await expect(amount).toBeVisible();
+  await waitForMotion(page);
+  const value = await stableBox(amount);
+  const cell = await stableBox(overview.locator('.metric-card').first());
+  const count = await stableBox(overview.getByText('0', { exact: true }));
+  expect(value.height).toBeCloseTo(count.height, 0);
+  expect(value.x + value.width).toBeLessThanOrEqual(cell.x + cell.width - spacing.card);
+  expect(await amount.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const card = page.locator('.member-page-active .member-card');
+  await expect(card).toHaveCSS('background-color', rgb(themes.light.surfaceColor));
+  await expect(card).toHaveCSS('background-image', 'none');
+  await expect(card.locator('.monthly-price')).toHaveText('月均 ¥12345.67');
+  await page.screenshot({ path: 'artifacts/member-filters/320-large-amount.png' });
+});
+
 async function openManyMembers(page, apiMock, width, height) {
   const members = Array.from({ length: 76 }, (_, i) => ({
-    ...records[i % 4], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null,
+    ...records[i % 4], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null, providerIconColor: null,
   }));
   const ok = data => ({ json: { code: 0, message: null, data } });
   apiMock({
@@ -368,7 +481,7 @@ async function openManyMembers(page, apiMock, width, height) {
 
 test('订阅统计局部重试不重载列表，迟到的全部统计不覆盖分类的完整合计', async ({ page, apiMock }) => {
   const rows = Array.from({ length: 22 }, (_, i) => ({
-    ...records[i === 21 ? 1 : 0], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null, monthlyAmount: 10.01,
+    ...records[i === 21 ? 1 : 0], id: String(i + 1), name: '模拟订阅' + i, providerIconKey: null, providerIconColor: null, monthlyAmount: 10.01,
   }));
   const ok = data => ({ json: { code: 0, message: null, data } });
   const retry = Promise.withResolvers();

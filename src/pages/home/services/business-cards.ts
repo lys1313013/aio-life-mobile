@@ -24,8 +24,11 @@ export function dateDistance(date, today = new Date()) {
 }
 export function sortMemberships(rows) {
   return rows
-    .filter(row => row.isPinned === 1 && row.expiryDate)
-    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || compareId(b.id, a.id))
+    .filter(row => row.isPinned === 1 && (row.expiryDate || row.billingCycle === 'lifetime'))
+    .sort((a, b) => {
+      if (a.expiryDate && b.expiryDate) return a.expiryDate.localeCompare(b.expiryDate) || compareId(b.id, a.id)
+      return Number(!a.expiryDate) - Number(!b.expiryDate) || compareId(b.id, a.id)
+    })
 }
 export function cardPath(card, page = 1) {
   if (card.pinned) return card.endpoint + '?isPinned=1'
@@ -88,6 +91,7 @@ export function cardCaption(card, item) {
     return (item.targetDate || '').slice(0, 10) + (days == null ? '' : days === 0 ? ' · 就是今天' : days > 0 ? ' · 还有 ' + days + ' 天' : ' · 已经 ' + -days + ' 天')
   }
   if (card.key === 'member') {
+    if (item.billingCycle === 'lifetime') return '终生有效'
     const days = dateDistance(item.expiryDate)
     return days == null ? '未设置到期日' : item.expiryDate.slice(0, 10) + (days < 0 ? ' · 已过期 ' + -days + ' 天' : days === 0 ? ' · 今天到期' : ' · 剩余 ' + days + ' 天')
   }
