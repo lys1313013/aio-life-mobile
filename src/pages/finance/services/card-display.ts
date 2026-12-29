@@ -14,7 +14,7 @@ export const statusMap: Record<string, string> = {
   closed: '已注销',
 };
 
-// 只释放列表和模板选择器自行下载的卡面，编辑器预览由 useImageSource 管理。
+// 只释放模板选择器自行下载的卡面，列表和编辑器预览由 useImageSource 管理。
 export function releaseCardImage(url?: string) {
   // #ifdef WEB
   if (url?.startsWith('blob:')) URL.revokeObjectURL(url);

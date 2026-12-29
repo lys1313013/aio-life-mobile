@@ -63,7 +63,7 @@ async function editExisting() {
   let path = '';
   setBusy(true); loadingExisting.value = true; error.value = '';
   try {
-    path = await authFileUrl(props.fileId);
+    path = await authFileUrl(props.fileId, null, { active: () => active && version === generation });
     if (!active || version !== generation || token !== session.token) return;
     const info: any = await new Promise((resolve, reject) => uni.getImageInfo({ src: path, success: resolve, fail: () => reject(Error('无法读取卡面，请重试')) }));
     if (!active || version !== generation || token !== session.token) return;

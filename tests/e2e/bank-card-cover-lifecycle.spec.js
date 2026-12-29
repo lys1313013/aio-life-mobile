@@ -159,3 +159,31 @@ test('模板图片失败时保留其他选项，仅重试失败模板，可用�
   await expect(page.locator('.draft-cover img')).toHaveJSProperty('naturalWidth', 960);
   await expect(choice).toHaveCount(0);
 });
+
+for (const published of [false, true]) {
+  test('银行卡' + (published ? '公共' : '私有') + '卡面合并下载，故障恢复前持续显示骨架', async ({ page, apiMock }) => {
+    const file = attachmentKey(409);
+    const path = published ? '/api/f/' + 'a'.repeat(64) + '.png' : '/api/file/preview/' + file;
+    const data = published ? { coverTemplateFileId: file, coverTemplatePublicUrl: path } : { coverFileIds: [file] };
+    const rows = [{ ...card, ...data }, { ...card, ...data, id: '10', sortOrder: 2 }];
+    const gate = Promise.withResolvers();
+    let calls = 0;
+    try {
+      await setup(page, apiMock, rows, {
+        ['GET ' + path]: async request => {
+          expect(request.headers().authorization).toBe(published ? undefined : 'Bearer cover-fixture');
+          if (++calls === 1) return { status: 503 };
+          await gate.promise;
+          return image;
+        },
+      });
+      await expect.poll(() => calls).toBe(2);
+      await expect(page.getByRole('status', { name: '正在加载银行卡卡面' })).toHaveCount(2);
+      await expect(page.getByRole('button', { name: '重试封面' })).toHaveCount(0);
+    } finally { gate.resolve(); }
+    const images = page.locator('.card .cover img');
+    await expect(images).toHaveCount(2);
+    for (const item of await images.all()) await expect(item).toHaveJSProperty('naturalWidth', 960);
+    expect(calls).toBe(2);
+  });
+}

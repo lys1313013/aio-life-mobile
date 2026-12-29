@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useMenuPageTitle } from '../../services/menu-access.ts';
-import { publicImageUrl } from '../../services/image-path.ts';
+import BankCardImage from './components/BankCardImage.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import type { RowMenuAnchor, RowMenuTarget } from '../../services/row-action-menu.ts';
 import type { BankCardVO } from '../../services/api-payload.ts';
 import { contrastingText } from '../../services/color-contrast.ts';
-import { bankCardColor, releaseCardImage, statusMap } from './services/card-display.ts';
+import { bankCardColor, statusMap } from './services/card-display.ts';
 import { cardSlide, cardSwipeSpeed, cardTravel, moveStack, shouldTurnCard, stackRebound } from './services/card-gesture.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { useWindowResize } from '../../services/window-resize.ts'
@@ -41,7 +41,6 @@ import {
   saveCardTag,
   deleteCardTag,
 } from './services/finance.ts';
-import { authFileUrl } from '../../services/attachments.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { themeClass } from '../../services/theme.ts';
 
@@ -58,11 +57,9 @@ const cards = ref<any[]>([]),
   tags = ref<any[]>([]);
 const cardColor = (card: Record<string, any>) => bankCardColor(card, banks.value);
 const cardInk = (card: Record<string, any>) => contrastingText(cardColor(card));
-const coverFileIds = ref<Record<string, string>>({});
-const coverAttempts: Record<string, number> = {};
-const coverUrls = ref<Record<string, string>>({}),
-  coverErrors = ref<Record<string, string>>({}),
-  coverLoading = ref<Record<string, boolean>>({});
+const coversVisible = ref(false);
+const coverRefresh = ref(0);
+const coverLoading = ref<Record<string, boolean>>({});
 const loading = ref(false),
   loaded = ref(false),
   refreshing = ref(false),
@@ -145,12 +142,7 @@ async function load() {
       banks.value = data[1];
       tags.value = data[2];
       loaded.value = true;
-      for (const id of Object.keys(coverFileIds.value)) {
-        if (!cards.value.some(card => String(card.id) === id && String(coverFile(card) || '') === coverFileIds.value[id])) clearCardCover(id);
-      }
-      for (const card of cards.value) {
-        if (coverFile(card)) loadCover(card, current);
-      }
+      coverRefresh.value++;
     }
   } catch (e) {
     if (alive && current === stamp) error.value = e.message;
@@ -161,58 +153,17 @@ async function load() {
     }
   }
 }
-function clearCardCover(id: string) {
-  coverAttempts[id] = (coverAttempts[id] || 0) + 1;
-  releaseCardImage(coverUrls.value[id]);
-  delete coverFileIds.value[id];
-  delete coverUrls.value[id];
-  delete coverErrors.value[id];
-  delete coverLoading.value[id];
-}
-async function loadCover(card: any, current = stamp) {
-  const id = String(card.id), fileId = String(coverFile(card));
-  // 同一卡面刷新时复用已经显示的图片，不先清空再下载。
-  if (coverFileIds.value[id] === fileId && coverUrls.value[id] && !coverLoading.value[id] && !coverErrors.value[id]) return;
-  clearCardCover(id);
-  const attempt = coverAttempts[id];
-  coverFileIds.value[id] = fileId;
-  coverLoading.value[id] = true;
-  coverErrors.value[id] = '';
-  try {
-    const url = card.coverTemplatePublicUrl ? publicImageUrl(card.coverTemplatePublicUrl) : await authFileUrl(fileId);
-    if (!url) throw Error('图片地址无效');
-    if (!alive || stamp !== current || coverAttempts[id] !== attempt) {
-      releaseCardImage(url);
-      return;
-    }
-    coverUrls.value[id] = url;
-    // 下载完成不代表图片可见，交给 image 的 load/error 结束骨架。
-  } catch (e) {
-    if (alive && stamp === current && coverAttempts[id] === attempt) {
-      coverErrors.value[id] = e.message || '封面加载失败';
-      coverLoading.value[id] = false;
-    }
-  }
-}
-function finishCover(id: string, source: string, failed = false) {
-  if (!alive || coverUrls.value[id] !== source) return;
-  coverLoading.value[id] = false;
-  if (failed) {
-    coverErrors.value[id] = '封面加载失败';
-    releaseCardImage(source);
-    delete coverUrls.value[id];
-  }
-}
 useDomainPage(
   (refresh) => {
     alive = true;
+    coversVisible.value = true;
     if (refresh) return load();
-    cards.value.forEach(card => { if (coverFile(card) && !coverUrls.value[card.id] && !coverLoading.value[card.id] && !coverErrors.value[card.id]) void loadCover(card); });
   },
   (clear) => {
     alive = false;
     order.reset();
     stamp++;
+    coversVisible.value = false;
     if (clear) cards.value = [];
     if (clear) loaded.value = false;
     finishStackDrag();
@@ -224,9 +175,6 @@ useDomainPage(
     removal.value = null;
     revealed.value = {};
     numberCardId.value = '';
-    if (clear) for (const id of Object.keys(coverFileIds.value)) clearCardCover(id);
-    if (clear) coverUrls.value = {};
-    if (clear) coverErrors.value = {};
     coverLoading.value = {};
     tagModal.value = false;
     loading.value = false;
@@ -827,7 +775,7 @@ async function remove(card: BankCardVO) {
     if (!alive || stamp !== mutationStamp) return;
     cards.value = cards.value.filter((item) => item.id !== id);
     delete revealed.value[id];
-    clearCardCover(id);
+    delete coverLoading.value[id];
   } finally {
     deletingIds.value.delete(id);
   }
@@ -979,7 +927,7 @@ async function removeTag(value: any) {
               class="card-face ui-pad-card ui-gap-sm"
               :class="[themeClass('card-face'), { 'card-face-image': !!coverFile(card), 'card-face-draggable': viewMode === 'stack' && stackGaps > 0, 'card-face-dragging': stackHolding && layerType === selectedCardType }]"
               :style="coverFile(card) ? {} : { backgroundColor: cardColor(card) }"
-              :aria-busy="!!coverLoading[card.id]"
+              :aria-busy="!!coverFile(card) && !!coverLoading[card.id]"
               :role="viewMode === 'stack' ? 'button' : undefined"
               :tabindex="viewMode === 'stack' ? 0 : undefined"
               :aria-label="cardActionLabel(card)"
@@ -995,25 +943,9 @@ async function removeTag(value: any) {
               @keydown.enter.self.prevent="activateCard(card)"
               @keydown.space.self.prevent="activateCard(card)"
               ><LoadingIndicator v-if="orderSaving === card.id" announce-only label="保存中" /><view v-if="!coverFile(card)" class="face-orbit" aria-hidden="true" />
-              <image
-                v-for="source in coverUrls[card.id] ? [coverUrls[card.id]] : []"
-                :key="source"
-                :src="source"
-                :class="{ 'cover-pending': coverLoading[card.id] }"
-                @load="finishCover(card.id, source)"
-                @error="finishCover(card.id, source, true)"
-                mode="aspectFill"
-                class="cover"
-              />
-              <CardFaceLoading v-if="coverLoading[card.id]" :layer="cardIndex" />
-              <view v-if="coverErrors[card.id]" class="cover-error ui-gap-sm" :class="themeClass('cover-error')" role="alert"
-                ><text class="ui-type-body">{{ coverErrors[card.id] }}</text
-                ><view @click.stop><MobileButton
-                  label="重试封面"
-                  variant="quiet"
-                  :loading="coverLoading[card.id]"
-                  @click="loadCover(card)" /></view></view
-              ><view v-if="!coverFile(card)" class="face-heading ui-row">
+              <BankCardImage v-if="coverFile(card)" :file-id="coverFile(card)" :url="card.coverTemplatePublicUrl"
+                :layer="cardIndex" :visible="coversVisible" :refresh="coverRefresh" @busy="coverLoading[card.id] = $event" />
+              <view v-if="!coverFile(card)" class="face-heading ui-row">
                 <view class="bank-mark"><AppIcon name="ant-design:bank-outlined" :size="20" :color="cardInk(card)" /></view>
                 <text class="title face-title" :style="{ color: cardInk(card) }">{{ card.bankName }}</text>
               </view>
@@ -1370,10 +1302,7 @@ color: inherit;
 }
 .card-menu-danger { color: #dc5454; }
 .header-action, .card-more, .card-menu-item { @include borderless-button; }
-.cover-error { position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; background-color: #e8ecf1; color: $text-secondary-light; }
-.cover-error-dark { background-color: #30343c; color: $text-secondary-dark; }
-.cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; border-radius: 16px; }
-.cover-pending { visibility: hidden; }
+
 .card-face-image { padding: 0; background-image: none; background-color: #dce3ec; }
 .card-face-dark { background-color: #2a3341; }
 .card-amount-placeholder { opacity: 0; }

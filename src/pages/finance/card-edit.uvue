@@ -10,7 +10,7 @@ import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import { appTextColor, useAppLayout } from '../../services/app-layout.ts';
-import { chooseAndUploadAttachment, authFileUrl } from '../../services/attachments.ts';
+import { chooseAndUploadAttachment, authFileUrl, downloadPublicImage } from '../../services/attachments.ts';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
@@ -116,7 +116,10 @@ async function loadTemplateImage(item: any, current: number) {
   await nextTick();
   if (!active || current !== templateStamp || !draft.value) return;
   try {
-    const url = item.publicUrl ? publicImageUrl(item.publicUrl) : await authFileUrl(String(item.fileId));
+    const options = { active: () => active && current === templateStamp && !!draft.value };
+    const publicUrl = publicImageUrl(item.publicUrl);
+    if (item.publicUrl && !publicUrl) throw Error('图片地址无效');
+    const url = publicUrl ? await downloadPublicImage(publicUrl, options) : await authFileUrl(String(item.fileId), null, options);
     if (!url) throw Error('图片地址无效');
     if (active && current === templateStamp && draft.value) templateUrls.value[item.id] = url;
     else releaseCardImage(url);

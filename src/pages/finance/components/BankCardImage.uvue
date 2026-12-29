@@ -1,0 +1,49 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import { scheduleListImage } from '../../../services/list-image-queue.ts';
+import { themeClass } from '../../../services/theme.ts';
+import { useImageSource } from '../../../services/use-image-source.ts';
+import ImagePlaceholder from '../../../components/ImagePlaceholder.uvue';
+import CardFaceLoading from './CardFaceLoading.uvue';
+
+const props = defineProps<{ fileId: string; url?: string; layer: number; visible: boolean; refresh: number }>();
+const emit = defineEmits(['busy']);
+const displayed = ref(false);
+const { source, loading, failed, error, load, imageLoad, imageError } = useImageSource(
+  () => props.visible || displayed.value ? {
+    fileId: props.url ? '' : props.fileId, url: props.url, schedule: scheduleListImage, cacheIdle: false,
+  } : {},
+  () => { displayed.value = false; },
+);
+watch(loading, busy => emit('busy', busy), { immediate: true });
+watch(() => props.refresh, () => { if (props.visible && failed.value) void load(); });
+function loaded(url: string) {
+  if (source.value !== url) return;
+  imageLoad();
+  displayed.value = true;
+}
+</script>
+
+<template>
+  <view class="card-image">
+    <image v-for="path in source ? [source] : []" :key="path" :src="path" mode="aspectFill" class="cover"
+      :class="{ 'cover-pending': loading }" @load="loaded(path)" @error="path === source && imageError()" />
+    <CardFaceLoading v-if="loading" :layer="layer" />
+    <view v-if="failed" class="cover-error" :class="themeClass('cover-error')" role="alert">
+      <ImagePlaceholder failed retry-variant="quiet" @retry="load">
+        <template #failed><text class="cover-message">{{ error }}</text></template>
+      </ImagePlaceholder>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/text-colors' as *;
+@use '../../../styles/typography' as *;
+.card-image { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 16px; }
+.cover-error { position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; background-color: #e8ecf1; color: $text-secondary-light; }
+.cover-error-dark { background-color: #30343c; color: $text-secondary-dark; }
+.cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; border-radius: 16px; }
+.cover-message { @include type-style('body'); }
+.cover-pending { visibility: hidden; }
+</style>

@@ -66,7 +66,7 @@ for (const failure of ['download', 'decode']) {
     let attempts = 0;
     await page.route('**/api/file/preview/b3863ef5-d24e-4120-964e-000000000131', route => {
       attempts++;
-      if (attempts === 1) return route.fulfill({ status: failure === 'download' ? 500 : 200, contentType: 'image/png', body: 'invalid image' });
+      if (attempts === 1) return route.fulfill({ status: failure === 'download' ? 404 : 200, contentType: 'image/png', body: 'invalid image' });
       return route.fulfill({ contentType: 'image/svg+xml', body: image });
     });
     await page.goto('/#/pages/finance/cards');

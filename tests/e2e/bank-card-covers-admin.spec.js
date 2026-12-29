@@ -139,7 +139,7 @@ test('非管理员不能加载或新增公共卡面', async ({ page }) => {
   expect(businessRequests).toBe(0);
 });
 
-test('卡面预览失败重试恢复图片且不误开编辑弹窗', async ({ page }) => {
+test('卡面预览失败重试恢复图片且不误开编辑弹窗', async ({ page, waitForGetFailure }) => {
   await setup(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -149,7 +149,7 @@ test('卡面预览失败重试恢复图片且不误开编辑弹窗', async ({ pa
     : route.fulfill({ contentType: 'image/svg+xml', body: image }));
   await page.goto('/#/pages/admin/bank-card-covers');
   const item = page.locator('.cover-item').first();
-  await expect(item.getByText('卡面加载失败', { exact: true })).toBeVisible();
+  await waitForGetFailure(item.getByText('卡面加载失败', { exact: true }));
   failed = false;
   await item.getByRole('button', { name: '重试卡面', exact: true }).click();
   await expect(item.locator('.cover-image')).toBeVisible();
