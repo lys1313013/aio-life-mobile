@@ -8,6 +8,10 @@ const { chooseCategory } = require('./support/category-field');
 const { setup, id } = require('./qa-records-fixtures');
 const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }, { menuId: 'platforms', path: '/system/membership-providers', title: '会员平台' }];
 const providers = [{ id: '9007199254740993', name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: 'tencent_video', sortOrder: 0, isEnabled: 1 }, { id: '9007199254740994', name: '网易云音乐', code: 'netease_music', category: 'music', iconKey: 'netease_music', sortOrder: 1, isEnabled: 1 }, { id: '9007199254740995', name: 'Claude', code: 'claude', category: 'AI', iconKey: 'claude', sortOrder: 2, isEnabled: 1 }, { id: '195034', name: 'OpenCode Go', code: 'opencode_go', category: 'AI', iconKey: 'opencode_go', sortOrder: 3, isEnabled: 1 }];
+const toolOptions = [
+  ['195049', 'typora', 'Typora'], ['195050', 'dida365', '滴答清单'],
+  ['195051', 'obsidian', 'Obsidian'], ['195052', 'notion', 'Notion'],
+].map(([id, code, name], index) => ({ id, name, code, category: 'tool', iconKey: code, sortOrder: 186 + index, isEnabled: 1 }));
 const aiOptions = [
   ['chatgpt', 'ChatGPT'], ['claude', 'Claude'], ['gemini', 'Gemini / Google AI'],
   ['grok', 'Grok'], ['poe', 'Poe'], ['kimi', 'Kimi'], ['cursor', 'Cursor'],
@@ -27,9 +31,13 @@ async function customProvider(page, choice, options, screenshot) {
     expect(buttons).toHaveLength(options.length);
     for (let i = 0; i < buttons.length; i += 2) {
       const [left, right] = buttons.slice(i, i + 2);
-      expect(left.y).toBeCloseTo(right.y, 0);
-      expect(left.right).toBeLessThanOrEqual(right.x);
-      expect(right.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(left.x).toBeCloseTo(buttons[0].x, 0);
+      expect(left.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+      if (right) {
+        expect(left.y).toBeCloseTo(right.y, 0);
+        expect(left.right).toBeLessThanOrEqual(right.x);
+        expect(right.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+      }
       if (i > 0) expect(left.y).toBeGreaterThanOrEqual(buttons[i - 2].bottom);
     }
     expect(bounds.height).toBeLessThan(page.viewportSize().height * 0.6);
@@ -75,7 +83,7 @@ async function prepare(page, choices = providers) {
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`会员平台显示及选择 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme: theme });
-    const state = await prepare(page, [...providers.filter(row => row.category !== 'AI'), ...aiOptions]);
+    const state = await prepare(page, [...providers.filter(row => row.category !== 'AI'), ...aiOptions, ...toolOptions]);
     await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
     await page.getByRole('button', { name: '订阅', exact: true }).click();
     await expect(page.locator('.member-page-active .member-card').getByRole('img', { name: '腾讯视频', exact: true }).first()).toBeVisible();
@@ -85,6 +93,9 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: `artifacts/membership-providers/member-${width}-${theme}.png` });
     await chooseCategory(page, '分类', 'AI');
     await customProvider(page, '其他', ['其他', ...aiOptions.map(row => row.name)], `artifacts/membership-providers/category-AI-${width}-${theme}.png`);
+    await chooseCategory(page, '分类', '工具');
+    await customProvider(page, 'Typora', ['其他', ...toolOptions.map(row => row.name)], `artifacts/membership-providers/category-tool-${width}-${theme}.png`);
+    await expect(page.getByRole('button', { name: '选择会员平台', exact: true })).toContainText('Typora');
     await chooseCategory(page, '分类', '音乐');
     await customProvider(page, '网易云音乐', ['其他', '网易云音乐']);
     await expect(page.getByRole('button', { name: '分类', exact: true })).toContainText('音乐');
