@@ -1,10 +1,9 @@
 // 纯数据计算，不依赖浏览器；与后端时迹的闭区间分钟约定一致。
-export function durationLabel(minutes) {
+export function durationLabel(minutes, separator = '') {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  return (
-    (hours > 0 ? hours + 'h' : '') + (rest > 0 || hours === 0 ? rest + 'm' : '')
-  )
+  if (!hours) return rest + 'm'
+  return hours + 'h' + (rest ? separator + rest + 'm' : '')
 }
 export function clockLabel(minutes) {
   return (
@@ -42,45 +41,25 @@ export function timeSummary(categories, records) {
         name:
           (parent ? parent.name + ' / ' : '') + (category?.name || '未分类'),
         icon: category?.icon || 'lucide:tag',
-        startLabel: clockLabel(record.startMinute),
+        rangeLabel: clockLabel(record.startMinute) + '~' + clockLabel(record.endMinute),
         durationLabel: durationLabel(duration),
-        label: clockLabel(record.startMinute) + '  ' + durationLabel(duration),
       }
     })
   groups.sort((a, b) => b.minutes - a.minutes)
-  const segments = []
-  for (let index = 0; index < 120 && total > 0; index++) {
-    const point = ((index + 0.5) / 120) * total
-    let end = 0
-    const group = groups.find((item) => {
-      end += item.minutes
-      return point <= end
-    })
-    segments.push({
-      transform: 'rotate(' + index * 3 + 'deg)',
-      backgroundColor: group?.color || '#94a3b8',
-    })
-  }
   return {
-    total: durationLabel(total),
+    total: durationLabel(total, ' '),
     groups,
-    segments,
     recent,
-    timeline: recent.map((item) => ({
-      id: item.id,
-      top: (item.startMinute / 1440) * 100 + '%',
-      height: ((item.endMinute - item.startMinute + 1) / 1440) * 100 + '%',
-      backgroundColor: item.color,
-    })),
   }
 }
+
 // 与 Web 一致，小于 30 分钟只保留扇区；最多标注六个主要分类。
 function visibleDonutGroups(groups) {
   return [...groups].filter(group => group.minutes >= 30)
     .sort((a, b) => b.minutes - a.minutes).slice(0, 6)
 }
 // 176px 图面，左右各为两行标注预留 32px 宽度。
-const ringRadius = 54
+export const ringRadius = 54
 const labelLimit = 88 - 32
 const labelRadius = 66
 const labelHeight = 28
@@ -181,18 +160,6 @@ export function summaryDonutLabels(groups) {
     })
   }
   return labels.map(donutAnnotation)
-}
-
-// 上方标注更突出时，圆心与含标注的图形中心各占一半权重，避免圆环本身落得太低。
-export function summaryDonutOffset(labels) {
-  let above = ringRadius
-  let below = ringRadius
-  for (const label of labels) {
-    const y = label.points[2].y - 88
-    above = Math.max(above, labelHeight / 2 - y)
-    below = Math.max(below, labelHeight / 2 + y)
-  }
-  return Math.max(0, Math.round((above - below) / 4))
 }
 
 export function webLink(path) {

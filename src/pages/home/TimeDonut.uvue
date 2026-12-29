@@ -6,14 +6,14 @@ import { iconSource } from '../../services/icon-source.ts'
 import { timeDonutImage } from './time-donut-image.ts'
 // #endif
 // #ifndef MP-WEIXIN
+import { summaryDonutLabels } from '../../services/dashboard-format.ts'
 import { configureCanvasSurface, reduceCanvasMotion } from '../../services/canvas-surface.ts'
+import { donutRadius, donutWidth, timeDonutSectors } from './time-donut-image.ts'
 // #endif
-import { summaryDonutLabels, summaryDonutRotation } from '../../services/dashboard-format.ts'
+import type { TimeDonutGroup, TimeDonutSector } from './time-donut-image.ts'
 import { isDark } from '../../services/theme.ts'
 
-type Group = { id: string; color: string; minutes: number }
-type Sector = { id: string; color: string; start: number; end: number }
-const props = withDefaults(defineProps<{ groups: Group[]; active: boolean; animateOnMount?: boolean }>(), { animateOnMount: true })
+const props = withDefaults(defineProps<{ groups: TimeDonutGroup[]; active: boolean; animateOnMount?: boolean }>(), { animateOnMount: true })
 const failed = ref(false)
 // #ifdef MP-WEIXIN
 const imageSource = computed(() => iconSource(timeDonutImage(props.groups, isDark.value), 176))
@@ -32,43 +32,42 @@ const canvasId = 'home-time-donut-' + instance?.uid
 let context: any = null
 let frame: ReturnType<typeof setTimeout> | null = null
 let alive = true
-let current: Sector[] = []
+let current: TimeDonutSector[] = []
 let growth = 1
 let generation = 0
 
-function sectors(): Sector[] {
-  const total = props.groups.reduce((sum, group) => sum + group.minutes, 0)
-  let angle = -Math.PI / 2 + summaryDonutRotation(props.groups)
-  return props.groups.filter(group => group.minutes > 0).map(group => {
-    const start = angle
-    angle += group.minutes / total * Math.PI * 2
-    return { id: group.id, color: group.color, start, end: angle }
-  })
-}
 function stop() {
   if (frame !== null) clearTimeout(frame)
   frame = null
 }
-// 圆环、指引线共用 176px 坐标系，避免原生旋转 view 的定位误差。
-function fillSector(start: number, end: number, outer: number, color: string) {
-  context.beginPath()
-  context.arc(88, 88, outer, start, end, false)
-  context.arc(88, 88, 35, end, start, true)
-  context.closePath()
-  context.fillStyle = color
-  context.fill()
-}
-function paint(rows: Sector[]) {
+function paint(rows: TimeDonutSector[]) {
   if (!context) return
   try {
     context.clearRect(0, 0, 176, 176)
-    const outer = 35 + 19 * growth
-    if (outer <= 35) return
-    // 同色完整底环覆盖抗锯齿接缝，扇区仍使用精确占比，不扩大角度吞掉小分类。
-    fillSector(-Math.PI / 2, Math.PI * 1.5, outer,
-      rows[0]?.color || (isDark.value ? '#45474d' : '#c9c9cc'))
-    for (const row of rows) {
-      if (row.end > row.start) fillSector(row.start, row.end, outer, row.color)
+    const width = donutWidth * growth
+    if (width <= 0) return
+    const inner = donutRadius - donutWidth / 2
+    if (rows.length <= 1) {
+      context.beginPath()
+      context.arc(88, 88, inner + width / 2, 0, Math.PI * 2)
+      context.strokeStyle = rows[0]?.color || (isDark.value ? '#45474d' : '#c9c9cc')
+      context.lineWidth = width
+      context.stroke()
+    } else {
+      // 同色圆角描边补回内外缘，保留各分段之间的透明空隙。
+      context.lineJoin = 'round'
+      for (const row of rows) {
+        const corner = row.corner * growth
+        context.beginPath()
+        context.arc(88, 88, inner + width - corner, row.start, row.end, false)
+        context.arc(88, 88, inner + corner, row.end, row.start, true)
+        context.closePath()
+        context.fillStyle = row.color
+        context.fill()
+        context.strokeStyle = row.color
+        context.lineWidth = corner * 2
+        context.stroke()
+      }
     }
     // 标签在最终圆环外缘；动画结束后再接上指引线，避免悬空和穿环。
     if (growth === 1) {
@@ -89,14 +88,14 @@ function paint(rows: Sector[]) {
 function update() {
   stop()
   if (!context || !props.active) return
-  current = sectors()
+  current = timeDonutSectors(props.groups)
   const reduceMotion = reduceCanvasMotion()
   if (reduceMotion || !current.length) {
     growth = 1
     paint(current)
     return
   }
-  // 所有扇区使用相同半径和进度，始终组成一个完整圆环。
+  // 所有分段同步从内缘向外展开。
   const started = Date.now()
   function tick() {
     if (!alive || !props.active) return
@@ -127,7 +126,7 @@ async function initialize(animate = true) {
         if (!context) throw new Error('Canvas unavailable')
         configureCanvasSurface(context, 176, 176)
         if (animate) update()
-        else { current = sectors(); growth = 1; paint(current) }
+        else { current = timeDonutSectors(props.groups); growth = 1; paint(current) }
       } catch (_) { failed.value = true }
     },
     fail() { if (alive && requestId === generation) failed.value = true },
@@ -139,7 +138,7 @@ watch(isDark, () => paint(current))
 watch(() => props.active, value => {
   stop()
   // A hidden tab resumes at the final state instead of replaying a save animation.
-  if (value) { current = sectors(); growth = 1; paint(current) }
+  if (value) { current = timeDonutSectors(props.groups); growth = 1; paint(current) }
 })
 onUnmounted(() => { alive = false; generation++; stop(); context = null })
 // #endif
@@ -161,7 +160,7 @@ onUnmounted(() => { alive = false; generation++; stop(); context = null })
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
-// 容器正常占位；微信 image 与总时长、标签一起参与滚动、缩放和遮罩合成。
+// 容器正常占位；微信 image 与中央两行文字一起参与滚动、缩放和遮罩合成。
 .time-donut-renderer { position: relative; width: 176px; height: 176px; flex-shrink: 0; }
 /* #ifdef MP-WEIXIN */
 .time-donut-image { width: 176px; height: 176px; }

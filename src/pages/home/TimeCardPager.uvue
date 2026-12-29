@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { shiftDate } from '../../services/time-format.ts'
+import type { TimeCardLayout } from './services/home-layout.ts'
 import type { timeSummary } from '../../services/dashboard-format.ts'
 import { createTimeCardWheel } from './services/time-card-swipe.ts'
 import TimeCardDay from './TimeCardDay.uvue'
@@ -13,7 +14,7 @@ import { useWindowResize } from '../../services/window-resize.ts'
 import { bindPagerMouseDrag } from '../../services/pager-mouse-drag.ts'
 // #endif
 
-const props = defineProps<{ date: string; today: string; summaries: Record<string, ReturnType<typeof timeSummary>>; height: number; loading: boolean; disabled: boolean; chartActive: boolean }>()
+const props = defineProps<{ layout: { today: TimeCardLayout; history: TimeCardLayout }; date: string; today: string; summaries: Record<string, ReturnType<typeof timeSummary>>; height: number; loading: boolean; disabled: boolean; chartActive: boolean }>()
 const emit = defineEmits<{ change: [date: string]; edit: [id: string] }>()
 const root = ref(null)
 const baseDate = ref(props.date)
@@ -147,10 +148,10 @@ onBeforeUnmount(() => {
       >
       <swiper-item v-for="(date, index) in dates" :key="date">
         <view class="time-date-page" :class="{ 'time-date-active': index === current }" :aria-hidden="index !== current" :data-date="date">
-          <TimeCardDay v-if="summaries[date]" :day="summaries[date]" :day-date="date" :today="today" :height="height"
+          <TimeCardDay v-if="summaries[date]" :layout="date === today ? layout.today : layout.history" :day="summaries[date]" :day-date="date" :today="today" :height="height"
             :active="index === current && !awaitingDate" :loading="loading" :chart-active="chartActive"
             :animate="generation === 0 && index === current" @edit="emit('edit', $event)" />
-          <TimeCardSkeleton v-else :height="height" />
+          <TimeCardSkeleton v-else :layout="date === today ? layout.today : layout.history" :height="height" />
         </view>
       </swiper-item>
     </swiper>

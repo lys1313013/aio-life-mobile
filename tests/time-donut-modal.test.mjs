@@ -5,7 +5,9 @@ import { build, transform } from 'esbuild'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 const bundle = await build({ entryPoints: ['src/pages/home/time-donut-image.ts'], bundle: true, write: false, format: 'esm' })
-const { timeDonutImage } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
+const { timeDonutImage, timeDonutSectors } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
+const formatSource = await readFile(new URL('../src/services/dashboard-format.ts', import.meta.url), 'utf8')
+const { summaryDonutRotation } = await import(`data:text/javascript;base64,${Buffer.from(formatSource).toString('base64')}`)
 const goalBundle = await build({ entryPoints: ['src/pages/home/goal-progress-image.ts'], bundle: true, write: false, format: 'esm' })
 const { goalProgressImage } = await import(`data:text/javascript;base64,${Buffer.from(goalBundle.outputFiles[0].text).toString('base64')}`)
 
@@ -97,15 +99,48 @@ test('微信图片加载失败可重新挂载重试，数据变化清除旧错�
   assert.match(h.imageSource.value, /stroke="#13c2c2"/)
 })
 
-test('微信矢量环图保留小分类的精确角度、透明中心及合法颜色属性', () => {
+test('分段随标注旋转并按时长顺时针分布，留缝不改变中点，极短分类仍有可绘制的弧长', () => {
+  assert.deepEqual(timeDonutSectors([]), [])
+  assert.deepEqual(timeDonutSectors([{ minutes: 0 }]), [])
+  for (const minutes of [[1440], [525, 525], [476, 437, 145, 62, 15, 11], [1439, 1], [1437, 1, 1, 1]]) {
+    const groups = minutes.map((minutes, index) => ({ id: String(index), color: String(index), minutes }))
+    const rows = timeDonutSectors(groups)
+    const total = minutes.reduce((sum, duration) => sum + duration, 0)
+    let start = -Math.PI / 2 + summaryDonutRotation(groups)
+    assert.equal(rows.length, minutes.length)
+    for (const [index, row] of rows.entries()) {
+      const end = start + minutes[index] / total * Math.PI * 2
+      assert.equal(row.color, String(index))
+      assert.ok(Math.abs((row.start + row.end) - (start + end)) < 1e-10)
+      assert.ok(row.end > row.start)
+      if (rows.length === 1) {
+        assert.equal(row.start, start)
+        assert.equal(row.end, end)
+        assert.equal(row.corner, 0)
+      } else {
+        // 圆角描边占用两侧空间，剩余的间隔必须透明。
+        const halfGap = (row.start - start) * 48 - row.corner
+        assert.ok(halfGap > 0 && halfGap <= 1 + 1e-10)
+        assert.ok(row.corner > 0 && row.corner <= 1.5)
+      }
+      start = end
+    }
+  }
+})
+
+test('微信矢量环图单分类完整闭合，多分类留透明细缝、圆角和透明中心，颜色属性转义', () => {
   const single = timeDonutImage([{ id: 'single', minutes: 1440, color: '#faad14' }], false)
-  assert.match(single, /r="44.5" fill="none" stroke="#faad14" stroke-width="19"/)
+  assert.match(single, /r="48" fill="none" stroke="#faad14" stroke-width="12"/)
   assert.doesNotMatch(single, /<path/)
   const small = timeDonutImage([{ id: 'large', minutes: 1439, color: '#faad14' }, { id: 'small', minutes: 1, color: '#13c2c2' }], false)
   assert.equal((small.match(/<path /g) || []).length, 2)
-  assert.match(small, /A54,54 0 1,1/)
-  assert.match(small, /A54,54 0 0,1/)
-  assert.match(small, /A35,35 0 0,0/)
+  assert.doesNotMatch(small, /<circle|NaN/)
+  assert.equal((small.match(/<polyline /g) || []).length, 1)
+  assert.match(small, /<polyline [^>]+stroke="#faad14"/)
+  assert.match(small, /A52\.5,52\.5 0 1,1/)
+  assert.match(small, /A43\.5,43\.5 0 1,0/)
+  assert.match(small, /fill="#13c2c2" stroke="#13c2c2"/)
+  assert.equal((small.match(/stroke-linejoin="round"/g) || []).length, 2)
   const escaped = timeDonutImage([{ id: 'color', minutes: 1, color: '"/><script>&' }], false)
   assert.doesNotMatch(escaped, /<script>/)
   assert.match(escaped, /&quot;\/&gt;&lt;script&gt;&amp;/)

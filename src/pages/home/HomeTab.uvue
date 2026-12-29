@@ -1352,9 +1352,9 @@ function trendLines(points) {
                 <DashboardAction v-else pill label="新增时迹" :text="timeUnrecordedText" :loading="states.time.loading && !!timeDate" :disabled="states.time.loading || sectionPending(states.time)" @click="openTimeRecord()" />
               </template><template #loading>
                 <view class="time-loading">
-                  <TimeCardSkeleton :height="sectionHeight('time') - sectionInset('time')" />
+                  <TimeCardSkeleton :layout="overviewLayout.timeCard.today" :height="sectionHeight('time') - sectionInset('time')" />
                 </view>
-              </template><TimeCardPager :ref="setTimePager" :date="timeDate" :today="todayDate()" :summaries="timeSummaries"
+              </template><TimeCardPager :layout="overviewLayout.timeCard" :ref="setTimePager" :date="timeDate" :today="todayDate()" :summaries="timeSummaries"
                 :height="sectionHeight('time') - sectionInset('time')" :loading="states.time.loading" :chart-active="timeChartActive"
                 :disabled="interactionDisabled || states.time.locked || !!timeEditor"
                 @change="changeTimeDate" @edit="openTimeRecord">

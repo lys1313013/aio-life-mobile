@@ -8,13 +8,12 @@ const { icons } = require('../../src/services/icons/catalog.generated.json');
 const { stableBox } = require('./support/geometry');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
+const formatSource = readFileSync(resolve(__dirname, '../../src/services/dashboard-format.ts'), 'utf8');
+const donutFormat = import(`data:text/javascript;base64,${Buffer.from(formatSource).toString('base64')}`);
 const imageRenderer = process.env.AIO_TEST_TIME_DONUT_IMAGE === '1';
 const surfaceSelector = imageRenderer ? '.time-date-active .time-donut-image img' : '.time-date-active .time-donut-canvas canvas';
-const formatSource = readFileSync(resolve(__dirname, '../../src/services/dashboard-format.ts'), 'utf8');
-const donutRotation = import(`data:text/javascript;base64,${Buffer.from(formatSource).toString('base64')}`)
-  .then(({ summaryDonutRotation }) => summaryDonutRotation(groups.map((group, index) => ({ ...group, id: String(index) }))));
 
-// 与问题截图相同的六分类比例，尤其覆盖聚集在左上角的小扇区。
+// 覆盖大、小分类相邻以及两个短时分类连续出现的情形。
 const groups = [
   { name: '休息', icon: 'lucide:moon', minutes: 476, color: '#faad14' },
   { name: '项目', icon: 'lucide:briefcase', minutes: 437, color: '#722ed1' },
@@ -23,7 +22,7 @@ const groups = [
   { name: '交通', icon: 'lucide:car', minutes: 15, color: '#2f54eb' },
   { name: '卫生', icon: 'lucide:bath', minutes: 11, color: '#13c2c2' },
 ];
-async function setup(page, extra = {}, initialTotal = '19h6m') {
+async function setup(page, extra = {}, initialTotal = '19h 6m') {
   let minute = 0;
   const fixtures = {
     '/user/info': { id: 'donut-fixture', nickname: '模拟用户' },
@@ -51,6 +50,25 @@ async function setup(page, extra = {}, initialTotal = '19h6m') {
   return fixtures;
 }
 
+async function expectTimeIconsAligned(card, withDuration) {
+  const action = card.getByRole('button', { name: '新增时迹', exact: true });
+  await expect(action.locator('.action-text')).toHaveCount(withDuration ? 1 : 0);
+  await expect(action.locator('.action-plus .category-icon')).toBeVisible();
+  // 实测图标中心和时长右边缘，既覆盖有时长的胶囊，也覆盖历史日期的独立加号。
+  await expect.poll(() => card.evaluate(node => {
+    const center = box => (box.left + box.right) / 2;
+    const plus = node.querySelector('.action-plus .category-icon').getBoundingClientRect();
+    const pending = node.querySelector('.action-text')?.getBoundingClientRect();
+    const rows = Array.from(node.querySelectorAll('.time-date-active .time-record'));
+    if (!rows.length) return Infinity;
+    return Math.max(...rows.map(row => {
+      const icon = row.querySelector('.record-icon .category-icon').getBoundingClientRect();
+      const duration = row.querySelector('.record-duration').getBoundingClientRect();
+      return Math.max(Math.abs(center(icon) - center(plus)), pending ? Math.abs(duration.right - pending.right) : 0);
+    }));
+  })).toBeLessThan(1);
+}
+
 async function expectRingAligned(page) {
   // 卡片重排会重建微信图片，等当前日期的图像加载完成再测量。
   if (imageRenderer) await page.locator(surfaceSelector).evaluate(node => node.decode());
@@ -58,15 +76,23 @@ async function expectRingAligned(page) {
     const chart = node.getBoundingClientRect();
     const canvas = node.querySelector('.time-donut-canvas canvas, .time-donut-image img').getBoundingClientRect();
     const total = node.querySelector('.donut-total').getBoundingClientRect();
+    const caption = node.querySelector('.donut-caption').getBoundingClientRect();
+    const cx = chart.x + chart.width / 2;
+    const cy = chart.y + chart.height / 2;
     return Math.max(Math.abs(canvas.x - chart.x), Math.abs(canvas.y - chart.y),
       Math.abs(canvas.width - chart.width), Math.abs(canvas.height - chart.height),
-      Math.abs(total.x + total.width / 2 - chart.x - chart.width / 2),
-      Math.abs(total.y + total.height / 2 - chart.y - chart.height / 2));
+      Math.abs(total.x + total.width / 2 - cx), Math.abs(caption.x + caption.width / 2 - cx),
+      Math.abs((total.top + caption.bottom) / 2 - cy), total.bottom - caption.top,
+      total.width - chart.width * 0.43);
   })).toBeLessThan(1);
 }
 
-async function ringPixels(surface) {
-  return surface.evaluate(async (node, { groups, rotation }) => {
+async function expectRingPixels(surface, categories = groups) {
+  const { summaryDonutLabels, summaryDonutRotation } = await donutFormat;
+  const rows = categories.map((category, index) => ({ ...category, id: String(index) }));
+  const rotation = summaryDonutRotation(rows);
+  const labels = summaryDonutLabels(rows);
+  await expect.poll(() => surface.evaluate(async (node, { groups, rotation, labels }) => {
     let canvas = node;
     if (node.tagName === 'IMG') {
       await node.decode();
@@ -75,27 +101,57 @@ async function ringPixels(surface) {
       canvas.getContext('2d').drawImage(node, 0, 0, 352, 352);
     }
     const ctx = canvas.getContext('2d'), scale = canvas.width / 176;
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const pixelAt = (angle, radius = 48) => {
+      const x = Math.floor((88 + Math.cos(angle) * radius) * scale);
+      const y = Math.floor((88 + Math.sin(angle) * radius) * scale);
+      const offset = (y * canvas.width + x) * 4;
+      return pixels.subarray(offset, offset + 4);
+    };
     const total = groups.reduce((sum, row) => sum + row.minutes, 0);
-    let start = -Math.PI / 2 + rotation, wrong = 0, gaps = 0;
+    let start = -Math.PI / 2 + rotation, wrong = 0, missingGaps = 0, strayGaps = 0, missingGuides = 0;
     for (const group of groups) {
-      const end = start + group.minutes / total * Math.PI * 2;
-      // 小扇区仅数像素宽，检查中点以避开边缘抗锯齿；主要分类检查多个内部像素。
+      const sweep = group.minutes / total * Math.PI * 2;
+      // 检查透明细缝是否落在真实的分类分界处，包括相邻的短时分类。
+      if (groups.length > 1 && pixelAt(start)[3] >= 200) missingGaps++;
+      const rgb = group.color.match(/[a-f0-9]{2}/gi).map(pair => parseInt(pair, 16));
       const samples = group.minutes < 30 ? [0.5] : [1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6];
       for (const sample of samples) {
-        const angle = start + (end - start) * sample;
-        const pixel = ctx.getImageData(Math.floor((88 + Math.cos(angle) * 44.5) * scale), Math.floor((88 + Math.sin(angle) * 44.5) * scale), 1, 1).data;
-        const hex = '#' + [...pixel].slice(0, 3).map(value => value.toString(16).padStart(2, '0')).join('');
-        if (hex !== group.color) wrong++;
+        const angle = start + sweep * sample;
+        const pixel = pixelAt(angle);
+        // 极窄色段的抗锯齿像素有一次取整误差，沿同一角度同时校验完全不透明的原色。
+        const exact = [47, 48, 49].some(radius => {
+          const sample = pixelAt(angle, radius);
+          return sample[3] === 255 && rgb.every((channel, i) => sample[i] === channel);
+        });
+        if (!exact || pixel[3] < 240 || rgb.some((channel, i) => Math.abs(pixel[i] - channel) > 1)) wrong++;
+        if (pixelAt(angle, 39)[3]) wrong++;
+        if (group.minutes >= 30 && (pixelAt(angle, 44)[3] < 240 || pixelAt(angle, 52)[3] < 240)) wrong++;
       }
-      start = end;
+      // 距离分界 3px 以外不得出现意外缺口，单分类从头到尾连续闭合。
+      const steps = Math.ceil(1440 * group.minutes / total);
+      for (let index = 0; index < steps; index++) {
+        const offset = sweep * index / steps;
+        if (groups.length > 1 && Math.min(offset, sweep - offset) * 48 < 3) continue;
+        if (pixelAt(start + offset)[3] < 254) strayGaps++;
+      }
+      start += sweep;
     }
-    for (let sample = 0; sample < 1440; sample++) {
-      const angle = sample / 1440 * Math.PI * 2;
-      const pixel = ctx.getImageData(Math.floor((88 + Math.cos(angle) * 44.5) * scale), Math.floor((88 + Math.sin(angle) * 44.5) * scale), 1, 1).data;
-      if (pixel[3] < 254) gaps++;
+    // 在环外检查每条引导线的真实像素，细线抗锯齿会让颜色分散到相邻像素。
+    for (const label of labels) {
+      const [start, bend, end] = label.points;
+      const x = Math.floor((bend.x + end.x) / 2 * scale);
+      const y = Math.floor((bend.y + end.y) / 2 * scale);
+      const rgb = label.color.match(/[a-f0-9]{2}/gi).map(pair => parseInt(pair, 16));
+      let found = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const offset = ((y + dy) * canvas.width + x + dx) * 4;
+        if (pixels[offset + 3] > 64 && rgb.every((channel, i) => Math.abs(pixels[offset + i] - channel) < 5)) found = true;
+      }
+      if (!found || Math.abs(Math.hypot(start.x - 88, start.y - 88) - 54) > 0.01) missingGuides++;
     }
-    return { wrong, gaps };
-  }, { groups, rotation: await donutRotation });
+    return { wrong, missingGaps, strayGaps, missingGuides };
+  }, { groups: rows, rotation, labels })).toEqual({ wrong: 0, missingGaps: 0, strayGaps: 0, missingGuides: 0 });
 }
 
 async function expectTimeTitleIcon(card, { icon, iconColor }) {
@@ -105,6 +161,43 @@ async function expectTimeTitleIcon(card, { icon, iconColor }) {
     return Buffer.from(src.split(',')[1], 'base64').toString('utf8');
   }).toContain(icons[icon].body.replaceAll('currentColor', iconColor));
 }
+
+test.describe('高像素密度屏幕', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('首页时迹五段圆环居中显示已记录时长，保留右侧完整起止时间', async ({ page, apiMock }, info) => {
+    apiMock({});
+    await page.setViewportSize({ width: 414, height: 896 });
+    const categories = [
+      { name: '工作', icon: 'lucide:briefcase', minutes: 248, color: '#0a84ff' },
+      { name: '休息', icon: 'lucide:bed', minutes: 101, color: '#ff9f0a' },
+      { name: '吃饭', icon: 'lucide:utensils', minutes: 70, color: '#ff375f' },
+      { name: '运动', icon: 'lucide:activity', minutes: 59, color: '#30c96b' },
+      { name: '阅读', icon: 'lucide:book-open', minutes: 47, color: '#9273fc' },
+    ].map((item, index) => ({ ...item, id: String(index) }));
+    let minute = 8 * 60;
+    const records = categories.map(({ id, minutes }) => {
+      const startMinute = minute;
+      minute += minutes;
+      return { id, categoryId: id, startMinute, endMinute: minute - 1 };
+    });
+    const timeVisual = { menuId: '1301', path: '/time/time-tracker', icon: 'mdi:history', iconColor: '#4776ed' };
+    await setup(page, {
+      '/menu/visuals': { menus: [], cards: { 'section.time': timeVisual } },
+      '/timeTrackerCategory/all': categories,
+      '/timeRecord/query': records,
+    }, '8h 45m');
+    const card = page.locator('[data-card-key="section.time"] .dashboard-section');
+    const active = card.locator('.time-date-active');
+    await expect(active.locator('.donut-caption')).toHaveText('已记录');
+    await expect(active.locator('.donut-label-name')).toHaveText(['工作', '休息', '吃饭', '运动', '阅读']);
+    await expect(active.locator('.donut-label-duration')).toHaveText(['4h8m', '1h41m', '1h10m', '59m', '47m']);
+    await expect(active.locator('.record-clock').first()).toHaveText('15:58~16:44');
+    await expect(active.locator('.record-duration').first()).toHaveText('47m');
+    await expectRingPixels(page.locator(surfaceSelector), categories);
+    await expectRingAligned(page);
+    await card.screenshot({ path: info.outputPath('time-five-colors.png') });
+  });
+});
 
 for (const width of [440, 820, 1440]) for (const theme of ['light', 'dark']) {
   test(`首页时迹标题在移动菜单缺项时跟随菜单配置和下拉刷新 ${width} ${theme}`, async ({ page, apiMock }, info) => {
@@ -122,17 +215,18 @@ for (const width of [440, 820, 1440]) for (const theme of ['light', 'dark']) {
     });
     const card = page.locator('[data-card-key="section.time"] .dashboard-section');
     await expectTimeTitleIcon(card, time);
+    await expectTimeIconsAligned(card, true);
     await card.screenshot({ path: info.outputPath('time-menu.png') });
     Object.assign(time, { icon: 'mdi:clock-outline', iconColor: '#16865b' });
     await pullDown(page, '.dashboard-scroll');
     await expectTimeTitleIcon(card, time);
-    await expect(card.locator('.time-date-active .donut-total')).toHaveText('19h6m');
+    await expect(card.locator('.time-date-active .donut-total')).toHaveText('19h 6m');
     await expect(card.getByRole('button', { name: '刷新时迹', exact: true })).toBeEnabled();
     await card.screenshot({ path: info.outputPath('time-menu-changed.png') });
   });
 }
 
-for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']) {
+for (const width of [320, 390, 440, 820, 1440]) for (const theme of ['light', 'dark']) {
   test(`首页时迹明细图标与刷新布局 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     apiMock({});
     await page.setViewportSize({ width, height: 900 });
@@ -162,6 +256,12 @@ for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']
       await expect(card.locator('.time-card-skeleton')).toBeVisible();
       await expectTimeTitleIcon(card, timeVisual);
       await expect(card.locator('.skeleton-record')).toHaveCount(5);
+      await expect(card.locator('.skeleton-axis')).toHaveCount(0);
+      await expect(card.locator('.skeleton-ring .skeleton-total')).toBeVisible();
+      await expect(card.locator('.skeleton-ring .skeleton-caption')).toBeVisible();
+      const skeleton = await stableBox(card.locator('.skeleton-ring'));
+      const skeletonRecords = await stableBox(card.locator('.skeleton-records'));
+      const skeletonIcon = await stableBox(card.locator('.skeleton-records .skeleton-icon').first());
       const initial = await geometry();
       expect(initial).toHaveLength(2);
       release({ code: 1, message: '模拟时迹读取失败' });
@@ -194,26 +294,46 @@ for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']
         } else {
           await expect(card.locator('.time-date-active .empty-label')).toHaveCount(0);
         }
+        if (count === 1) await expectRingPixels(page.locator(surfaceSelector), [groups[1]]);
         if (count >= 5) {
           await expect(rows.first().locator('.time-record-content')).toBeInViewport({ ratio: 1 });
           await expect(rows.nth(4).locator('.time-record-content')).toBeInViewport({ ratio: 1 });
         }
         expect(await geometry()).toEqual(initial);
       }
+      await expect(card.locator('.timeline-labels, .timeline')).toHaveCount(0);
+      await expect(card.locator('.time-date-active .donut-label-name')).toHaveText(['项目', '休息', '卫生']);
+      await expect(card.locator('.time-date-active .donut-total')).toHaveText('21h 43m');
+      await expect(card.locator('.time-date-active .donut-caption')).toHaveText('已记录');
+      await expectRingAligned(page);
+      await expectTimeIconsAligned(card, true);
+      await expect(rows.locator('.record-clock')).toHaveText([
+        '09:01~21:42', '08:52~09:00', '08:24~08:51', '07:51~08:23', '00:21~07:50', '00:00~00:20',
+      ]);
       await expect(rows.locator('.category-icon-image')).toHaveCount(records.length);
-      await expect(rows.first()).toHaveAccessibleName('编辑时迹 09:01 12h42m 项目');
+      await expect(rows.first()).toHaveAccessibleName('编辑时迹 09:01~21:42 12h42m 项目');
       await expect(rows.first()).not.toContainText('项目');
-      await expect(rows.last()).toHaveAccessibleName('编辑时迹 00:00 21m ' + longName);
+      await expect(rows.last()).toHaveAccessibleName('编辑时迹 00:00~00:20 21m ' + longName);
       const layout = await rows.evaluateAll(nodes => {
         const pane = nodes[0].closest('.time-date-active');
         const viewport = pane.getBoundingClientRect();
-        const labels = Array.from(pane.querySelectorAll('.donut-label'), el => el.getBoundingClientRect());
         const center = rect => (rect.top + rect.bottom) / 2;
-        const anchors = pane.querySelectorAll('.axis-label');
+        const donut = pane.querySelector('.donut').getBoundingClientRect();
+        const list = pane.querySelector('.recent-times').getBoundingClientRect();
+        const labels = Array.from(pane.querySelectorAll('.donut-label'), node => node.getBoundingClientRect());
         return {
-          listHeight: pane.querySelector('.recent-times').getBoundingClientRect().height,
-          labelsFit: labels.length > 0 && labels.every(label => label.top >= viewport.top && label.bottom <= viewport.bottom),
-          centers: [anchors[0], pane.querySelector('.donut'), anchors[1]].map(el => center(el.getBoundingClientRect())),
+          listHeight: list.height,
+          listX: list.x,
+          leftInset: donut.left - viewport.left,
+          rightInset: viewport.right - list.right,
+          columnGap: list.left - donut.right,
+          visibleDiameter: donut.width * 108 / 176,
+          durationsFit: Array.from(pane.querySelectorAll('.donut-label-duration')).every(node => node.scrollWidth <= node.clientWidth + 1),
+          labelsFit: labels.every(label => label.left >= viewport.left - 1 && label.right <= list.left &&
+            label.top >= viewport.top - 1 && label.bottom <= viewport.bottom + 1),
+          donutX: donut.x + donut.width / 2,
+          donutCenter: center(donut),
+          donutFits: donut.left >= viewport.left - 1 && donut.right <= list.left,
           rows: nodes.map(node => {
             const box = node.getBoundingClientRect();
             const clock = node.querySelector('.record-clock').getBoundingClientRect();
@@ -229,19 +349,29 @@ for (const width of [320, 390, 820, 1440]) for (const theme of ['light', 'dark']
           }),
         };
       });
+      // 行末与标题操作共用卡片右边界，余量分给环图两侧及时间与时长之间。
+      expect(layout.rightInset).toBeCloseTo(0, 0);
+      const columnSpace = Math.min(spacing.inline * 2, layout.leftInset);
+      expect(layout.columnGap).toBeCloseTo(spacing.inline + layout.leftInset * 2 - columnSpace, 0);
+      expect(layout.listX).toBeCloseTo(skeletonRecords.x, 0);
       expect(layout.labelsFit).toBe(true);
+      expect(layout.durationsFit).toBe(true);
+      expect(layout.visibleDiameter).toBeCloseTo(skeleton.width, 0);
+      expect(layout.donutX).toBeCloseTo(skeleton.x + skeleton.width / 2, 0);
+      expect(layout.donutCenter).toBeCloseTo(skeleton.y + skeleton.height / 2, 0);
+      expect(layout.visibleDiameter).toBeLessThanOrEqual(layout.listHeight);
       expect(layout.listHeight).toBe(width >= 1024 ? 212 : width >= 640 ? 182 : 172);
       for (const row of layout.rows) {
         expect(row.fits).toBe(true);
         expect(row.columns).toEqual(layout.rows[0].columns);
-        expect(row.gaps).toEqual([spacing.detail, spacing.inline]);
+        expect(row.columns[2]).toBeCloseTo(skeletonIcon.x, 0);
+        expect(row.gaps[0]).toBeCloseTo(spacing.detail + columnSpace, 0);
+        expect(row.gaps[1]).toBeCloseTo(spacing.detail, 0);
         expect(Math.abs(row.height * 5 - layout.listHeight)).toBeLessThan(1);
         for (const offset of row.offsets) expect(Math.abs(offset)).toBeLessThan(1);
       }
-      expect(Math.abs(layout.centers[0] - layout.rows[0].center)).toBeLessThan(1);
-      expect(Math.abs(layout.centers[2] - layout.rows[4].center)).toBeLessThan(1);
-      // 此组标注上方多出约 21px，环图整体下移 5px，五行保持等距。
-      expect(layout.centers[1] - layout.rows[2].center).toBeCloseTo(5, 0);
+      expect(layout.donutFits).toBe(true);
+      expect(layout.donutCenter).toBeCloseTo(layout.rows[2].center, 0);
       for (let i = 1; i < 5; i++) {
         expect(layout.rows[i].center - layout.rows[i - 1].center).toBeCloseTo(layout.listHeight / 5, 0);
       }
@@ -285,10 +415,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await editor.screenshot({ path: info.outputPath('time-create.png') });
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await expect(page.locator('.time-date-active .donut-total')).toHaveText('20h6m');
+    await expect(page.locator('.time-date-active .donut-total')).toHaveText('20h 6m');
     expect(saved).toMatchObject({ categoryId: '0', startMinute: 1200, endMinute: 1259 });
     // 新记录排在最前；验证修正引用后，内容区编辑与页头新增都可继续使用。
-    await page.locator('.time-date-active').getByRole('button', { name: '编辑时迹 20:00 1h 休息', exact: true }).locator('.category-icon').click();
+    await page.locator('.time-date-active').getByRole('button', { name: '编辑时迹 20:00~20:59 1h 休息', exact: true }).locator('.category-icon').click();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true }).locator('.compact-fields')).toBeVisible();
     await dismissModal(page);
     await add.click();
@@ -364,7 +494,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       '/timeRecord/relateTypes': [], '/userDictType/getByDictType': { dictDetailList: [] },
     });
     const image = page.locator(surfaceSelector);
-    await expect.poll(() => ringPixels(image)).toEqual({ wrong: 0, gaps: 0 });
+    await expectRingPixels(image);
     const renderer = page.locator('.time-date-active .time-donut-renderer');
     const before = await stableBox(renderer);
     await page.getByRole('button', { name: '新增时迹', exact: true }).click();
@@ -380,12 +510,12 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       node.__vueParentComponent.emit('error', { detail: { errMsg: '模拟图片解码失败' } });
     });
     await renderer.getByLabel('重试时迹图表', { exact: true }).click();
-    await expect.poll(() => ringPixels(image)).toEqual({ wrong: 0, gaps: 0 });
+    await expectRingPixels(image);
     await expect(page.locator('.time-donut-retry')).toHaveCount(0);
     expect(await stableBox(renderer)).toEqual(before);
   });
 
-  test(`首页时迹圆环连续且小分类比例正确 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`首页时迹圆环分段留缝且小分类比例正确 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     // 离页进入“我”也必须完整模拟，未声明接口由严格 mock 拦截，避免请求真实后端。
     apiMock({});
     await page.setViewportSize({ width, height: 900 });
@@ -395,17 +525,19 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const canvas = page.locator(surfaceSelector);
     if (imageRenderer) await expect(page.locator('.time-donut-renderer canvas')).toHaveCount(0);
     await expectRingAligned(page);
-    await expect.poll(() => ringPixels(canvas)).toEqual({ wrong: 0, gaps: 0 });
+    await expectRingPixels(canvas);
     await expectRingAligned(page);
     await page.locator('.time-date-active .donut').screenshot({ path: info.outputPath('donut.png') });
     await expect(page.locator('.time-date-active .donut-label')).toHaveCount(4);
     await expect(page.locator('.time-date-active .donut-label-left')).toHaveCount(2);
     await expect(page.locator('.time-date-active .donut-label-right')).toHaveCount(2);
+    await expect(page.locator('.time-date-active .donut-caption')).toHaveText('已记录');
+    await expect(page.locator('.time-date-active .donut')).toHaveAccessibleName('今日已记录 19h 6m');
     await expect(page.locator('.time-donut-retry')).toHaveCount(0);
     // 离页再返回不残留半环，空日期不展示图表或空明细列。
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
     await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
-    await expect.poll(() => ringPixels(canvas)).toEqual({ wrong: 0, gaps: 0 });
+    await expectRingPixels(canvas);
     fixtures['/timeRecord/query'].splice(0);
     await page.reload();
     const pane = page.locator('.time-date-active');
@@ -568,7 +700,7 @@ test.describe('首页时迹日期横滑', () => {
           await node.decode();
           const canvas = document.createElement('canvas'); canvas.width = canvas.height = 176;
           const context = canvas.getContext('2d'); context.drawImage(node, 0, 0);
-          return [...context.getImageData(132, 88, 1, 1).data];
+          return [...context.getImageData(136, 88, 1, 1).data];
         })).toEqual([250, 173, 20, 255]);
         await page.locator('.time-date-active .donut').screenshot({ path: info.outputPath('donut-after-date-swipe.png') });
       }
@@ -638,7 +770,7 @@ test.describe('首页时迹日期横滑', () => {
       const active = page.locator('.time-date-active');
       const todayPane = page.locator(`.time-date-page[data-date="${today}"]`);
       const section = page.locator('[data-card-key="section.time"] .dashboard-section');
-      await expect(active.locator('.donut-total')).toHaveText('9h45m');
+      await expect(active.locator('.donut-total')).toHaveText('9h 45m');
       await expect.poll(() => dates).toEqual([today, previous]);
       const step = (await active.boundingBox()).width * 0.62;
       try {
@@ -649,14 +781,17 @@ test.describe('首页时迹日期横滑', () => {
       } finally { releasePrevious(); }
       await expect(active.locator('.donut-total')).toHaveText('16h');
       await expect(active).toHaveAttribute('data-date', previous);
-      await expect(todayPane.locator('.donut-total')).toHaveText('9h45m');
+      await expectTimeIconsAligned(section, false);
+      await section.screenshot({ path: info.outputPath('time-history.png') });
+      await expect(todayPane.locator('.donut-total')).toHaveText('9h 45m');
       await swipe(page, -step, 0, false, async () => {
         await expect(todayPane.locator('.time-card-skeleton')).toHaveCount(0);
         await expect(todayPane.locator('.time-record')).toHaveCount(5);
         await section.screenshot({ path: info.outputPath('cached-day-during-swipe.png') });
       });
       await expect(active).toHaveAttribute('data-date', today);
-      await expect(active.locator('.donut-total')).toHaveText('9h45m');
+      await expectTimeIconsAligned(section, true);
+      await expect(active.locator('.donut-total')).toHaveText('9h 45m');
       expect(dates.filter(date => date !== older)).toEqual([today, previous]);
     });
   }

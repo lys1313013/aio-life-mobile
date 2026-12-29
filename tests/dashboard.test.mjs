@@ -4,21 +4,45 @@ import test from 'node:test';
 const source = await readFile(new URL('../src/services/dashboard-format.ts', import.meta.url), 'utf8');
 const typography = JSON.parse(await readFile(new URL('../src/styles/typography.json', import.meta.url), 'utf8'));
 const labelLine = typography.roles['chart-label'].lineHeight;
-const { timeSummary, summaryDonutLabels, summaryDonutOffset, summaryDonutRotation, webLink } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { timeSummary, summaryDonutLabels, summaryDonutRotation, webLink } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 test('时迹闭区间含末分钟，按父类聚合，保留字符串 ID 与最近记录顺序', () => {
   const result = timeSummary([{ id: '9223372036854775807', name: '学习', color: '#00f' }, { id: '2', parentId: '9223372036854775807', name: '阅读', icon: 'lucide:book-open' }], [{ id: 'a', categoryId: '2', startMinute: 0, endMinute: 59 }, { id: 'b', categoryId: '2', startMinute: 90, endMinute: 90 }]);
-  assert.equal(result.total, '1h1m');
+  assert.equal(result.total, '1h 1m');
   assert.deepEqual(result.groups.map(g => [g.id, g.minutes]), [['9223372036854775807', 61]]);
-  assert.equal(result.recent[0].label, '01:30  1m');
+  assert.equal(result.recent[0].rangeLabel, '01:30~01:30');
+  assert.equal(result.recent[0].durationLabel, '1m');
+  assert.equal(result.recent[1].rangeLabel, '00:00~00:59');
   assert.equal(result.recent[0].name, '学习 / 阅读');
   assert.equal(result.recent[0].icon, 'lucide:book-open');
-  assert.equal(result.segments.length, 120);
-  assert.equal(timeSummary([], []).segments.length, 0);
+  assert.deepEqual(timeSummary([], []), { total: '0m', groups: [], recent: [] });
 });
 test('业务链接只接受 HTTPS 或站内路径，拒绝脚本与协议相对 URL', () => {
   assert.equal(webLink('/task/todo'), 'https://aiolife.top/#/task/todo');
   assert.equal(webLink('https://github.com/example'), 'https://github.com/example');
   for (const path of ['javascript:alert(1)', '//example.com', 'http://example.com', null]) assert.equal(webLink(path), '');
+});
+
+test('圆心时长仅在小时和分钟之间留空，明细时长仍紧凑显示', () => {
+  for (const [minutes, total, duration] of [
+    [1, '1m', '1m'], [60, '1h', '1h'], [525, '8h 45m', '8h45m'],
+    [1439, '23h 59m', '23h59m'], [1440, '24h', '24h'],
+  ]) {
+    const result = timeSummary([], [{ id: 'record', categoryId: 'one', startMinute: 0, endMinute: minutes - 1 }]);
+    assert.equal(result.total, total);
+    assert.equal(result.recent[0].durationLabel, duration);
+  }
+});
+
+test('环图按分类总时长降序排列，合并同类记录并保留一分钟的小分类', () => {
+  const groups = ['阅读', '工作', '散步'].map((name, id) => ({ id: String(id), name }));
+  const result = timeSummary(groups, [
+    { id: 'a', categoryId: '0', startMinute: 0, endMinute: 29 },
+    { id: 'b', categoryId: '1', startMinute: 30, endMinute: 99 },
+    { id: 'c', categoryId: '0', startMinute: 100, endMinute: 149 },
+    { id: 'd', categoryId: '2', startMinute: 150, endMinute: 150 },
+  ]);
+  assert.deepEqual(result.groups.map(group => [group.name, group.minutes]), [['阅读', 80], ['工作', 70], ['散步', 1]]);
+  assert.equal(result.total, '2h 31m');
 });
 
 test('圆环标注保留分类累计时长，集中扇区的标签不会重叠或越界', () => {
@@ -36,13 +60,6 @@ test('圆环标注保留分类累计时长，集中扇区的标签不会重叠�
   }
   assert.deepEqual(summaryDonutLabels([]), []);
   assert.deepEqual(summaryDonutLabels([{ id: 'zero', minutes: 0 }]), []);
-});
-test('时迹只在标注偏上时下移圆环，空态和下方单个标注保持居中', () => {
-  const offset = minutes => summaryDonutOffset(summaryDonutLabels(minutes.map((minutes, id) => ({ id: String(id), minutes }))));
-  assert.equal(offset([]), 0);
-  assert.equal(offset([1440]), 0);
-  assert.equal(offset([60, 60]), 0);
-  assert.equal(offset([476, 437, 145, 62, 15, 11]), 6);
 });
 test('首页时迹上下标注只拐一次，短横线对准分类和时长之间并留出空隙', () => {
   const groups = [450, 33, 11, 10].map((minutes, index) => ({ id: String(index), minutes }));
@@ -67,7 +84,7 @@ test('最近记录保留全部明细供滚动查看，重复分类仍分别保�
   const result = timeSummary([{ id: '1', name: '阅读', color: '#faad14' }], records);
   assert.equal(result.recent.length, 8);
   assert.deepEqual(result.recent.map(x => x.id), ['7', '6', '5', '4', '3', '2', '1', '0']);
-  assert.equal(result.recent[0].startLabel, '01:10');
+  assert.equal(result.recent[0].rangeLabel, '01:10~01:19');
   assert.equal(result.recent[0].durationLabel, '10m');
   assert.equal(result.recent[0].icon, 'lucide:tag');
   assert.equal(result.groups[0].minutes, 80);
