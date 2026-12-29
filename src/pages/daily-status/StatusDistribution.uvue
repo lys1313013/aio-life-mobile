@@ -5,27 +5,27 @@ import { iconSource } from '../../services/icon-source.ts';
 import type { DailyStatus } from './useDailyStatus.ts';
 import { ringHit } from './model.ts';
 
-const props = defineProps<{ state: DailyStatus; skeleton?: boolean }>();
-const ds = props.state;
+const props = defineProps<{ state: DailyStatus; skeleton?: boolean; ignoreClick?: () => boolean }>();
+const ds = computed(() => props.state);
 const instance = getCurrentInstance();
-const legend = computed(() => Array.from({ length: Math.ceil(ds.legend.length / 2) }, (_, index) => ds.legend.slice(index*2, index*2+2)));
+const legend = computed(() => Array.from({ length: Math.ceil(ds.value.legend.length / 2) }, (_, index) => ds.value.legend.slice(index*2, index*2+2)));
 const wheel = computed(() => {
   const muted = themePalette().skeletonColor;
-  const segments = ds.summary.rows.length
-    ? ds.summary.rows.map(row => '<path d="' + row.path + '" fill="' + (ds.filter && ds.filter !== row.text ? muted : row.color) + '"/>').join('')
+  const segments = ds.value.summary.rows.length
+    ? ds.value.summary.rows.map(row => '<path d="' + row.path + '" fill="' + (ds.value.filter && ds.value.filter !== row.text ? muted : row.color) + '"/>').join('')
     : '<circle cx="80" cy="80" r="66" stroke="' + muted + '" stroke-width="18" fill="none"/>';
   return iconSource('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">' + segments + '</svg>', 160);
 });
 function hit(event) {
-  if (!ds.summary.total) return;
+  if (props.ignoreClick?.() || !ds.value.summary.total) return;
   const x = event.changedTouches?.[0]?.clientX ?? event.clientX ?? event.detail?.x;
   const y = event.changedTouches?.[0]?.clientY ?? event.clientY ?? event.detail?.y;
-  const rows = ds.summary.rows;
+  const rows = ds.value.summary.rows;
   uni.createSelectorQuery().in(instance?.proxy).select('.wheel').boundingClientRect(rect => {
-    if (!rect || !rect.width || rows !== ds.summary.rows) return;
+    if (props.ignoreClick?.() || !rect || !rect.width || rows !== ds.value.summary.rows) return;
     const scale = 160 / Math.min(rect.width, rect.height);
     const text = ringHit(80 + (x - rect.left - rect.width / 2) * scale, 80 + (y - rect.top - rect.height / 2) * scale, rows);
-    if (text) ds.selectFilter(text);
+    if (text) ds.value.selectFilter(text);
   }).exec();
 }
 </script>
@@ -43,10 +43,15 @@ function hit(event) {
           <text class="word caption sub" :class="themeClass('sub')" :max-lines="1">{{ ds.filter || '已记录' }}</text>
         </view>
       </view>
-      <view v-if="ds.summary.total" class="legend">
+      <view v-if="skeleton" class="legend" aria-hidden="true">
+        <view v-for="index in 3" :key="index" class="row pair">
+          <view v-for="column in 2" :key="column" class="legend-placeholder" :class="themeClass('legend-placeholder')" />
+        </view>
+      </view>
+      <view v-else-if="ds.summary.total" class="legend">
         <view v-for="(pair,index) in legend" :key="index" class="row pair">
           <button v-for="row in pair" :key="row.text" hover-class="none" role="button" :aria-pressed="ds.filter === row.text"
-            :aria-label="row.text + '，' + row.count + ' 天，' + row.percent" class="legend-button" @click="ds.selectFilter(row.text)">
+            :aria-label="row.text + '，' + row.count + ' 天，' + row.percent" class="legend-button" @click="!ignoreClick?.() && ds.selectFilter(row.text)">
             <view class="key" :class="ds.filter === row.text ? ['picked',themeClass('picked')] : []">
               <view class="row name-line">
                 <view class="dot" :style="{ backgroundColor: row.color }" />
@@ -61,7 +66,7 @@ function hit(event) {
         </view>
       </view>
     </view>
-    <button v-if="ds.summary.rows.length > 6" class="button" role="button" hover-class="none" @click="ds.expanded = !ds.expanded">
+    <button v-if="ds.summary.rows.length > 6" class="button" role="button" hover-class="none" @click="!ignoreClick?.() && (ds.expanded = !ds.expanded)">
       <text class="label sub" :class="themeClass('sub')">{{ ds.expanded ? '收起' : '全部 ' + ds.summary.rows.length + ' 种' }}</text>
     </button>
   </view>
@@ -73,6 +78,7 @@ function hit(event) {
 @use '../../styles/typography' as *;
 @use '../../styles/theme-tokens' as *;
 @use './daily' as *;
+@use '../../styles/skeleton' as skeleton;
 @include daily-base;
 .distribution { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: $space-inline $space-detail 0; }
 .breakdown { min-height: 166px; gap: $space-inline; justify-content: center; }
@@ -84,6 +90,8 @@ function hit(event) {
 .word { @include clamp-text(1); flex-shrink: 1; max-width: 100%; }
 .legend { flex: 1; max-width: 342px; min-width: 0; }
 .pair { justify-content: flex-start; }
+.legend-placeholder { @include skeleton.shape; @include skeleton.pulse; flex: 1; margin: $space-inline; height: 54px - $space-inline * 2; }
+.legend-placeholder-dark { @include skeleton.dark; }
 .legend-button { @include daily-button { width: 50%; min-height: 54px; } }
 .key { display: flex; flex-direction: column; justify-content: center; width: 100%; gap: $space-micro; padding: $space-detail; border: 1px solid transparent; border-radius: 10px; }
 .picked { border-color: $theme-tab-selected-light; }

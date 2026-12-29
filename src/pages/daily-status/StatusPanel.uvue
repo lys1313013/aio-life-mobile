@@ -10,19 +10,20 @@ import type { DailyStatus } from './useDailyStatus.ts';
 import StatusSticker from './StatusSticker.uvue';
 import StatusDistribution from './StatusDistribution.uvue';
 
-const props = defineProps<{ state: DailyStatus; skeleton?: boolean }>();
-const ds = props.state;
+const props = defineProps<{ state: DailyStatus; skeleton?: boolean; ignoreClick?: () => boolean }>();
+const emit = defineEmits(['turn', 'today', 'drill', 'pick']);
+const ds = computed(() => props.state);
 const viewport = ref(uni.getWindowInfo());
 useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
-const weeks = computed(() => Array.from({ length: ds.cells.length / 7 }, (_, i) => {
-  const days = ds.cells.slice(i * 7, (i + 1) * 7);
+const weeks = computed(() => Array.from({ length: ds.value.cells.length / 7 }, (_, i) => {
+  const days = ds.value.cells.slice(i * 7, (i + 1) * 7);
   return {
     days,
     hasRecord: props.skeleton || days.some(day => day.record),
     hasSticker: props.skeleton || days.some(day => day.record?.stickerKey),
   };
 }));
-const sideBySide = computed(() => ds.stats && viewport.value.windowWidth >= 900);
+const sideBySide = computed(() => ds.value.stats && viewport.value.windowWidth >= 900);
 const swipeStyle = ref(daySwipeStyle(0, false));
 // 星期栏占一行，骨架和排满贴纸的月历每周占两行。内容少时自然收紧。
 const calendarStyle = computed(() => ({
@@ -30,16 +31,31 @@ const calendarStyle = computed(() => ({
   maxHeight: (1 + weeks.value.length * 2) * spacing.controlMin + 'px',
 }));
 const swipe = createDaySwipe(
-  () => !props.skeleton && !ds.editor && !ds.previewing,
-  (offset) => ds.move(offset),
+  () => !ds.value.stats && !props.skeleton && !ds.value.editor && !ds.value.previewing,
+  (offset) => ds.value.move(offset),
   (offset, dragging) => { swipeStyle.value = daySwipeStyle(offset, dragging); },
 );
 function pick(date: string) {
-  if (!props.skeleton && !swipe.ignoreClick()) void ds.pickDay(date);
+  if (blocked()) return;
+  if (ds.value.stats) emit('pick', date);
+  else void ds.value.pickDay(date);
 }
-const months = computed(() => Array.from({ length: 4 }, (_, index) => ds.yearTiles.slice(index * 3, index * 3 + 3)));
+function blocked() {
+  return props.skeleton || (ds.value.stats ? props.ignoreClick?.() : swipe.ignoreClick());
+}
+function turn(step: number) {
+  if (blocked()) return;
+  if (ds.value.stats) emit('turn', step);
+  else ds.value.move(step);
+}
+function today() {
+  if (blocked()) return;
+  if (ds.value.stats) emit('today');
+  else ds.value.goToday();
+}
+const months = computed(() => Array.from({ length: 4 }, (_, index) => ds.value.yearTiles.slice(index * 3, index * 3 + 3)));
 function inThisMonth(month: number) {
-  return ds.year === ds.today.slice(0, 4) && month === Number(ds.today.slice(5, 7));
+  return ds.value.year === ds.value.today.slice(0, 4) && month === Number(ds.value.today.slice(5, 7));
 }
 </script>
 
@@ -52,18 +68,18 @@ function inThisMonth(month: number) {
           <text v-if="!ds.annual" class="label sub" :class="themeClass('sub')">{{ ds.year }}年</text>
         </view>
         <view class="row">
-          <button hover-class="none" class="button" role="button" :aria-label="ds.annual ? '今年' : ds.stats ? '本月' : '今天'" @click="ds.goToday">
+          <button hover-class="none" class="button" role="button" :aria-label="ds.annual ? '今年' : ds.stats ? '本月' : '今天'" @click="today">
             <view class="center fill today-pill" :class="themeClass('fill')"><text class="strong ink" :class="themeClass('ink')">{{ ds.annual ? '今年' : ds.stats ? '本月' : '今天' }}</text></view>
           </button>
           <button v-for="step in [-1,1]" :key="step" hover-class="none" class="button arrow" role="button"
-            :aria-label="step === -1 ? (ds.annual ? '上一年' : '上个月') : (ds.annual ? '下一年' : '下个月')" @click="!swipe.ignoreClick() && ds.move(step)">
+            :aria-label="step === -1 ? (ds.annual ? '上一年' : '上个月') : (ds.annual ? '下一年' : '下个月')" @click="turn(step)">
             <view class="center fill arrow-disk" :class="themeClass('fill')">
               <AppIcon :name="step === -1 ? 'ant-design:left-outlined' : 'ant-design:right-outlined'" :size="14" :color="themePalette().navigationColor" />
             </view>
           </button>
         </view>
       </view>
-      <StatusDistribution v-if="ds.stats" :state="ds" :skeleton="skeleton" />
+      <StatusDistribution v-if="ds.stats" :state="ds" :skeleton="skeleton" :ignore-click="ignoreClick" />
       <view v-else class="calendar" :style="calendarStyle" role="region" aria-label="月历">
         <view class="row weekdays">
           <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
@@ -89,21 +105,23 @@ function inThisMonth(month: number) {
     <view v-if="ds.stats" class="panel paper detail" :class="[themeClass('paper'), { column: sideBySide }]">
       <view class="row between detail-head">
         <text class="title ink" :class="themeClass('ink')">{{ ds.annual ? '每月分布' : '日期分布' }}</text>
-        <button v-if="ds.filter" class="button reset" hover-class="none" role="button" aria-label="全部" @click="ds.selectFilter('')">
+        <button v-if="ds.filter" class="button reset" hover-class="none" role="button" aria-label="全部" @click="!blocked() && ds.selectFilter('')">
           <text class="filter-label strong ink" :class="themeClass('ink')" :max-lines="1">{{ ds.filter }}</text>
           <text class="label sub" :class="themeClass('sub')">全部</text>
           <AppIcon name="ant-design:close-outlined" :size="12" />
         </button>
+        <view v-else-if="skeleton" class="skeleton-label" :class="themeClass('skeleton-label')" />
         <text v-else class="label sub" :class="themeClass('sub')">{{ ds.summary.rows.length }} 种状态</text>
       </view>
-      <view v-if="ds.annual" class="tiles" :style="swipeStyle">
+      <view v-if="ds.annual" class="tiles">
         <view v-for="(line,i) in months" :key="i" class="row tile-line">
           <button v-for="tile in line" :key="tile.month" hover-class="none" role="button" class="tile-button"
-            :aria-label="tile.month + '月，' + (ds.filter || '已记录') + ' ' + tile.count + ' 天'" @click="!swipe.ignoreClick() && ds.drillMonth(tile.month)">
+            :aria-label="tile.month + '月，' + (ds.filter || '已记录') + ' ' + tile.count + ' 天'" @click="!blocked() && emit('drill', tile.month)">
             <view class="tile fill" :class="[themeClass('fill'), inThisMonth(tile.month) ? 'now' : '', inThisMonth(tile.month) ? themeClass('now') : '']">
               <view class="row between">
                 <text class="label sub" :class="themeClass('sub')">{{ tile.month }}月</text>
-                <text class="strong ink" :class="themeClass('ink')">{{ tile.count }} 天</text>
+                <view v-if="skeleton" class="skeleton-label" :class="themeClass('skeleton-label')" />
+                <text v-else class="strong ink" :class="themeClass('ink')">{{ tile.count }} 天</text>
               </view>
               <view class="row track fill" :class="themeClass('fill')">
                 <view v-for="bar in tile.bars" :key="bar.text" class="segment" :style="{ width: bar.width, backgroundColor: bar.color }" />
@@ -112,7 +130,7 @@ function inThisMonth(month: number) {
           </button>
         </view>
       </view>
-      <view v-else class="map" :style="swipeStyle">
+      <view v-else class="map">
         <view class="row weekdays">
           <text v-for="day in weekdays" :key="day" class="weekday label sub" :class="themeClass('sub')">{{ day }}</text>
         </view>

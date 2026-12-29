@@ -177,7 +177,13 @@
       ]
     },
     { "root": "pages/data-export", "pages": [{ "path": "index", "style": { "navigationStyle": "custom" } }] },
-    {"root":"pages/daily-status","pages":[{"path":"index","style":{"navigationStyle":"custom","navigationBarTitleText":"每日状态"}}]},
+    {
+      "root": "pages/daily-status",
+      "pages": [
+        { "path": "index", "style": { "navigationStyle": "custom", "navigationBarTitleText": "每日状态" } },
+        { "path": "stats", "style": { "navigationStyle": "custom", "navigationBarTitleText": "状态统计" } }
+      ]
+    },
     {"root":"pages/life-footprints","pages":[{"path":"index","style":{"navigationBarTitleText":"生活足迹"}},{"path":"edit","style":{"navigationStyle":"custom","navigationBarTitleText":""}}]},
     {
       "root": "pages/body-profile",

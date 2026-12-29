@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import { onBackPress, onHide, onShow, onUnload } from '@dcloudio/uni-app';
+import { ref, shallowRef, watch } from 'vue';
+import { onBackPress, onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import AppIcon from '../../components/AppIcon.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
+import { validCalendarDate } from '../../services/calendar.ts';
+import { clearVisit, openStats, type StatsVisit } from './stats-route.ts';
 import { displayError } from '../../services/display-error.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
@@ -13,25 +15,53 @@ import { useDailyStatus } from './useDailyStatus.ts';
 import StatusPanel from './StatusPanel.uvue';
 import StatusEditor from './StatusEditor.uvue';
 
-const ds = useDailyStatus(isDark, (title) => uni.showToast({ title: displayError(title), icon: 'none' }));
+function calendar(initial?: StatsVisit) {
+  return useDailyStatus(isDark, title => uni.showToast({ title: displayError(title), icon: 'none' }), initial);
+}
+const ds = shallowRef(calendar());
 const refreshing = ref(false);
 let visible = false;
+let visit: StatsVisit | null = null;
+let editDate = '';
 
-function load() {
-  if (!session.token || ds.saving) return;
-  void ds.refresh();
+function stats() {
+  const next = openStats(ds.value);
+  if (next) visit = next;
+}
+function clearReturn() {
+  clearVisit(visit);
+  visit = null;
+  editDate = '';
+}
+onLoad(options => {
+  const date = String(options?.date || '');
+  if (validCalendarDate(date)) {
+    editDate = date;
+    ds.value = calendar({ month: date.slice(0, 7) });
+  }
+});
+async function load() {
+  const state = ds.value;
+  if (!session.token || state.saving) return;
+  await state.refresh();
+  if (visible && state === ds.value && state.ready && editDate && editDate.startsWith(state.month)) {
+    const date = editDate;
+    editDate = '';
+    void state.pickDay(date);
+  }
 }
 async function refresh() {
-  if (refreshing.value || ds.saving || ds.editor) return;
+  if (refreshing.value || ds.value.saving || ds.value.editor) return;
   refreshing.value = true;
   try {
-    await ds.refresh();
+    await ds.value.refresh();
   } finally {
     refreshing.value = false;
   }
 }
 watch(() => session.token, () => {
-  ds.reset();
+  clearReturn();
+  ds.value.reset();
   if (visible) load();
 }, { flush: 'sync' });
 onShow(() => {
@@ -41,15 +71,24 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
-  load();
+  if (visit) {
+    const result = visit;
+    clearReturn();
+    if (ds.value.month !== result.month || ds.value.days !== result.days) ds.value = calendar(result);
+    if (result.days) {
+      if (result.date) void ds.value.pickDay(result.date);
+      return;
+    }
+    editDate = result.date || '';
+  }
+  void load();
 });
 onHide(() => { visible = false; });
-onUnload(() => { visible = false; ds.reset(); });
+onUnload(() => { visible = false; clearReturn(); ds.value.reset(); });
 
 function backWithinPage() {
-  if (ds.editor) ds.close();
-  else if (ds.stats) ds.toggleStats();
-  else if (ds.batch) ds.toggleBatch();
+  if (ds.value.editor) ds.value.close();
+  else if (ds.value.batch) ds.value.toggleBatch();
   else return false;
   return true;
 }
@@ -62,18 +101,10 @@ onBackPress(event => event.from === 'backbutton' && backWithinPage());
 <template>
   <MobilePage :refreshing="refreshing" :scroll-locked="!!ds.editor" :refresh-disabled="!!ds.editor" @refresh="refresh">
     <template #header>
-      <PageHeader :title="ds.stats ? '状态统计' : '每日状态'" :local-title="ds.stats" back :actions-min-width="ds.stats ? 108 : ds.batch ? 64 : 128" @back="back">
+      <PageHeader title="每日状态" back :actions-min-width="ds.batch ? 64 : 128" @back="back">
         <template #actions>
-          <view v-if="ds.stats" class="row period-switch fill" :class="themeClass('fill')">
-            <button v-for="label in ['月','年']" :key="label" class="button switch-button" role="button"
-              :aria-label="label" :aria-pressed="ds.annual === (label === '年')" hover-class="none" @click="ds.setAnnual(label === '年')">
-              <view class="switch-item center" :class="ds.annual === (label === '年') ? ['paper', themeClass('paper')] : []">
-                <text class="strong ink" :class="themeClass('ink')">{{ label }}</text>
-              </view>
-            </button>
-          </view>
-          <view v-else class="row">
-            <button v-if="!ds.batch" class="button action" role="button" aria-label="统计" hover-class="none" @click="ds.toggleStats">
+          <view class="row">
+            <button v-if="!ds.batch" class="button action" role="button" aria-label="统计" hover-class="none" @click="stats">
               <AppIcon navigation name="lucide:chart-column" :color="themePalette().navigationColor" />
               <text class="strong ink" :class="themeClass('ink')">统计</text>
             </button>
@@ -89,7 +120,7 @@ onBackPress(event => event.from === 'backbutton' && backWithinPage());
       <view v-if="ds.batch" class="batch-line center">
         <text class="label sub" :class="themeClass('sub')" aria-live="polite">{{ ds.previewing ? '查询中' : ds.start ? shortDate(ds.start, ds.start.slice(0, 4) !== ds.year) + ' 起 · 选择结束日' : '选择开始日' }}</text>
       </view>
-      <PageState :loading="ds.loading" :has-content="ds.ready" :error="ds.error" :content-key="ds.year" @retry="ds.refresh">
+      <PageState :loading="ds.loading" :has-content="ds.ready" :error="ds.error" :content-key="ds.year" @retry="load">
         <template #loading><StatusPanel :state="ds" skeleton /></template>
         <StatusPanel :state="ds" />
       </PageState>
@@ -107,7 +138,4 @@ onBackPress(event => event.from === 'backbutton' && backWithinPage());
 @include daily-base;
 .action { width: 64px; gap: $space-detail; }
 .batch-line { height: $space-compactRowMin; }
-.period-switch { height: 34px; border-radius: 12px; padding: 0 $space-tight; }
-.switch-item { width: 50px; height: 28px; border-radius: 10px; }
-.switch-button { width: 50px; }
 </style>

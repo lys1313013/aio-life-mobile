@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue';
+// #ifdef WEB
+import { onMounted, onUnmounted } from 'vue';
+import spacing from '../../styles/spacing.json';
+import { useWindowResize } from '../../services/window-resize.ts';
+import { bindHorizontalWheel } from '../../services/pager-mouse-drag.ts';
+// #endif
+import PeriodSwipeSurface from '../../components/PeriodSwipeSurface.uvue';
+import { calendarToday } from '../../services/calendar.ts';
+import { usePeriodPager } from '../../services/use-period-pager.ts';
+import { moveMonth } from './model.ts';
+import { createStats } from './stats-route.ts';
+import type { DailyStatus } from './useDailyStatus.ts';
+import StatusPanel from './StatusPanel.uvue';
+
+const props = defineProps<{ state: DailyStatus }>();
+const emit = defineEmits(['select', 'annual', 'pick']);
+const root = ref(null);
+const neighbour = shallowRef<{ state: DailyStatus; step: number } | null>(null);
+const adjacentPages = new Map<number, DailyStatus>();
+const enabled = () => props.state.ready && !props.state.loading;
+const adjacent = (step: number) => moveMonth(props.state.month, step * (props.state.annual ? 12 : 1));
+const { phase, stride, offset, surface, transition, start, move, end, cancel, turn, finish, reset, ignoreClick } = usePeriodPager({
+  root, viewport: '.stats-pager', enabled,
+  canChange: step => neighbour.value?.step === step || adjacent(step) !== props.state.month,
+  change: step => {
+    const state = neighbour.value?.step === step ? neighbour.value.state : adjacentPage(step);
+    emit('select', state);
+    emit('annual', state.annual);
+  },
+});
+
+// 只创建滑入侧。跨年按目标年读取，落位后继续使用同一页和它尚未完成的请求。
+function preview(month: string, annual: boolean, filter = '') {
+  const current = props.state;
+  const days = month.startsWith(current.year) ? current.days : undefined;
+  const state = createStats({ month, days }, annual);
+  state.filter = filter;
+  if (!state.ready) void state.refresh();
+  return state;
+}
+function adjacentPage(step: number) {
+  const cached = adjacentPages.get(step);
+  if (cached) return cached;
+  const state = preview(adjacent(step), props.state.annual);
+  adjacentPages.set(step, state);
+  return state;
+}
+// 回弹时保留原来的相邻页直至落位，反向拖回时复用同一请求。
+watch(() => -Math.sign(offset.value), step => {
+  if (!step || neighbour.value?.step === step || adjacent(step) === props.state.month) return;
+  neighbour.value = { state: adjacentPage(step), step };
+}, { flush: 'sync' });
+watch(phase, value => {
+  if (value === 'idle') {
+    adjacentPages.clear();
+    neighbour.value = null;
+    emit('annual', props.state.annual);
+  }
+});
+function navigate(month: string, annual: boolean, step: number, filter = '') {
+  if (!enabled()) return;
+  reset();
+  neighbour.value = { state: preview(month, annual, filter), step };
+  emit('annual', annual);
+  turn(step);
+}
+function switchPeriod(annual: boolean) {
+  if (annual === props.state.annual) { reset(); return; }
+  navigate(props.state.month, annual, annual ? 1 : -1);
+}
+function drill(month: number) {
+  const state = props.state;
+  navigate(state.year + '-' + String(month).padStart(2, '0'), false, -1, state.filter);
+}
+function today() {
+  const month = calendarToday().slice(0, 7);
+  const current = props.state;
+  if (current.annual ? current.year === month.slice(0, 4) : current.month === month) current.goToday();
+  else navigate(month, current.annual, month < current.month ? -1 : 1);
+}
+const panes = computed(() => {
+  const items = [{ state: props.state, step: 0 }];
+  if (neighbour.value) items.push(neighbour.value);
+  return items;
+});
+// #ifdef WEB
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+let releaseWheel: (() => void) | undefined;
+onMounted(() => {
+  const element = root.value?.$el || root.value;
+  if (element) releaseWheel = bindHorizontalWheel(element, turn, enabled);
+});
+onUnmounted(() => releaseWheel?.());
+// #endif
+function paneStyle(step: number) {
+  const position = step ? { left: step * stride.value + 'px' } : {};
+  // #ifdef WEB
+  // 与分类翻页一致，宽屏侧边留白中的相邻页随滑入距离渐显。
+  const gutter = (windowWidth.value - spacing.contentMax) / 2;
+  if (gutter > 0) {
+    const distance = Math.abs(step * stride.value + offset.value);
+    const fade = Math.min(stride.value * 0.4, gutter);
+    const opacity = Math.max(0, Math.min(1, (stride.value - distance) / fade));
+    return { ...position, opacity, transition: transition('opacity') };
+  }
+  // #endif
+  return position;
+}
+defineExpose({ switchPeriod, reset });
+</script>
+
+<template>
+  <view ref="root" class="stats-pager" :data-phase="phase"
+    @touchstart="start" @touchmove="move" @touchend="end" @touchcancel="cancel">
+    <PeriodSwipeSurface :surface="surface" @finish="finish">
+      <view v-for="pane in panes" :key="pane.state.month + ':' + pane.state.annual" class="stats-pane"
+        :class="{ 'stats-preview': pane.step !== 0 }" :style="paneStyle(pane.step)"
+        :aria-hidden="pane.step !== 0" :inert="pane.step !== 0 ? '' : null">
+        <StatusPanel :state="pane.state" :skeleton="!pane.state.ready" :ignore-click="ignoreClick"
+          @turn="turn" @today="today" @drill="drill" @pick="emit('pick', $event)" />
+      </view>
+    </PeriodSwipeSurface>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.stats-pager { width: 100%; overflow: visible; }
+.stats-pane { width: 100%; }
+.stats-preview { position: absolute; top: 0; pointer-events: none; }
+/* #ifdef WEB */
+.stats-pager { cursor: grab; user-select: none; touch-action: pan-y pinch-zoom; }
+.stats-pager:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .stats-pane { transition: none !important; } }
+/* #endif */
+</style>

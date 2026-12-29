@@ -135,10 +135,11 @@ test('每日状态的月历和统计使用记录菜单的二级锁', () => {
   const tree = [{ path: '/record', meta: { menuId: '1500' }, children: [
     { path: '/record/daily-status', meta: { menuId: '1514' } },
   ] }];
-  const url = '/pages/daily-status/index';
-  assert.equal(matchesNativeMenu(url, '/record/daily-status'), true);
-  assert.deepEqual(lockedMenuPaths(url, tree, ['1514']), ['/record/daily-status']);
-  // 父菜单的锁沿树继承，解锁检查使用命中的页面路径。
-  assert.deepEqual(lockedMenuPaths(url, tree, ['1500']), ['/record/daily-status']);
-  assert.deepEqual(lockedMenuPaths(url, tree, ['1501']), []);
+  for (const url of ['/pages/daily-status/index', '/pages/daily-status/stats?month=2026-12']) {
+    assert.equal(matchesNativeMenu(url, '/record/daily-status'), true);
+    assert.deepEqual(lockedMenuPaths(url, tree, ['1514']), ['/record/daily-status']);
+    // 父菜单的锁沿树继承，解锁检查使用命中的页面路径。
+    assert.deepEqual(lockedMenuPaths(url, tree, ['1500']), ['/record/daily-status']);
+    assert.deepEqual(lockedMenuPaths(url, tree, ['1501']), []);
+  }
 });

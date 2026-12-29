@@ -1,7 +1,8 @@
 const { test, expect } = require('./support/test');
-const { waitForMotion } = require('./support/motion');
-const { stableBox } = require('./support/geometry');
+const { capturePageMotion, waitForMotion } = require('./support/motion');
+const { expectSwipeEdges, stableBox } = require('./support/geometry');
 const { expectAnnouncementOnly } = require('./support/loading');
+const { touchFrom } = require('./support/filter-drag');
 const { expectSavePill } = require('./support/save-pill');
 const spacing = require('../../src/styles/spacing.json');
 
@@ -36,6 +37,11 @@ async function setup(page, apiMock, options = {}) {
     [0,0,1,1,2,3,4,0,0,5,0,2,2,1,1,4,0,0,3,2,0,0,4,2,5,1].forEach((idx, i) =>
       insert('2026-12-' + String(i+1).padStart(2, '0'), text[idx], keys[idx]));
   }
+  if (options.adjacent) {
+    insert('2026-11-20', '居家', 'home');
+    insert('2027-01-04', '出差', 'flight');
+    insert('2027-01-05', '上班', 'work');
+  }
   const rows = (start, end) => [...records.values()].filter(row => row.statusDate >= start && row.statusDate <= end);
   const handlers = {
     'GET /api/user/info': ok({ id: '7', nickname: '模拟用户' }),
@@ -46,6 +52,7 @@ async function setup(page, apiMock, options = {}) {
     ['GET ' + root]: async request => {
       const query = new URL(request.url()).searchParams;
       const result = rows(query.get('startDate'), query.get('endDate'));
+      if (options.readYear) await options.readYear(query.get('startDate'));
       if (options.gate) await options.gate;
       return ok(result);
     },
@@ -220,10 +227,14 @@ test('每日状态只换图、统计筛选、回到日期和明确删除', async
   await expect(byName(page,'出差，5 天，19.2%')).toBeVisible();
   await shot(page,info,'stats');
   await click('年');
+  await expect(page.locator('.stats-pager')).toHaveAttribute('data-phase', 'idle');
+  await expect(byName(page, '年')).toHaveAttribute('aria-pressed', 'true');
   await click('出差，5 天，19.2%');
   await expect(page.locator('.count')).toHaveText('5');
   await shot(page,info,'year');
   await click('12月，出差 5 天');
+  await expect(page.locator('.stats-pager')).toHaveAttribute('data-phase', 'idle');
+  await expect(byName(page, '月')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.map-number.solid')).toHaveCount(5);
   await click('12月4日 周五，出差');
   await click('清空文字');
@@ -489,6 +500,29 @@ test('历史短页补齐后滚动续载，保留选项，失败只重试原页',
 
 test.describe('每日状态手势', () => {
   test.use({ hasTouch: true, timezoneId: 'Asia/Shanghai' });
+  test('状态统计从日期上起手横滑不误开编辑，短拖回弹，跨年后系统返回保留月份', async ({ page, apiMock }) => {
+    await setup(page, apiMock, { adjacent: true });
+    await expect(page.locator('.calendar .word')).toHaveCount(26);
+    await byName(page, '统计').tap();
+    const pager = page.locator('.stats-pager');
+    await expect(pager.locator('.count')).toHaveText('26');
+    await waitForMotion(page);
+    const target = byName(pager, '12月4日 周五，出差');
+    for (const dx of [36, -150]) {
+      await touchFrom(target, async send => {
+        for (const fraction of [.35, .7, 1]) await send('touchMove', [dx * fraction, 1]);
+        await expect(pager).toHaveAttribute('data-phase', 'dragging');
+        await send('touchEnd');
+      });
+      await expect(pager).toHaveAttribute('data-phase', 'idle');
+      await expect(pager.locator('.count')).toHaveText(dx > 0 ? '26' : '2');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    await page.goBack();
+    await expect(day(page, 4)).toContainText('出差');
+    await expect(page.locator('.panel-head')).toContainText('2027年');
+  });
+
   test('月历水平滑动跨年，纵向移动不切月或弹窗', async ({ page, apiMock }) => {
     await setup(page, apiMock);
     await expect(page.locator('.calendar .word')).toHaveCount(26);
@@ -516,4 +550,96 @@ test.describe('每日状态手势', () => {
       await expect(page.locator('.calendar .word')).toHaveCount(26);
     } finally { await client.detach(); }
   });
+});
+
+test('状态统计独立进退，圆环和日期一起跟手，反向与取消后保持当前筛选', async ({ page, apiMock }, info) => {
+  const reads = [];
+  await setup(page, apiMock, { adjacent: true, readYear: date => reads.push(date) });
+  await expect(page.locator('.calendar .word')).toHaveCount(26);
+  await byName(page, '统计').click();
+  await capturePageMotion(page, 'forward', info.outputPath('enter.png'));
+  await expect(page).toHaveURL(/daily-status\/stats\?month=2026-12/);
+  const pager = page.locator('.stats-pager');
+  const current = pager.locator('.stats-pane:not(.stats-preview)');
+  const preview = pager.locator('.stats-preview');
+  await byName(page, '出差，5 天，19.2%').click();
+  await expect(current.locator('.count')).toHaveText('5');
+  const box = await stableBox(current);
+  const x = box.x + box.width / 2, y = box.y + 160;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const [dx, title, count] of [[160, '十一月', '1'], [-160, '一月', '2']]) {
+    await page.mouse.move(x + dx, y, { steps: 6 });
+    await expect(pager).toHaveAttribute('data-phase', 'dragging');
+    await expect(preview.locator('.month-title')).toHaveText(title);
+    await expect(preview.locator('.count')).toHaveText(count);
+    const screenshot = await page.screenshot({ path: info.outputPath(title + '.png') });
+    for (const card of [current.locator('.panel:not(.detail)'), current.locator('.detail')]) {
+      expect((await card.boundingBox()).x).toBeCloseTo(box.x + dx, 0);
+      await expectSwipeEdges(card, screenshot, 22);
+    }
+    const other = await preview.boundingBox();
+    expect(Math.abs(other.x - box.x - dx)).toBeCloseTo(box.width + spacing.section, 0);
+  }
+  await page.mouse.move(x - 24, y);
+  await page.mouse.up();
+  await expect(pager).toHaveAttribute('data-phase', 'idle');
+  await expect(preview).toHaveCount(0);
+  await expect(current.locator('.count')).toHaveText('5');
+  expect((await current.boundingBox()).x).toBeCloseTo(box.x, 0);
+  await byName(page, '上个月').click();
+  await expect(current.locator('.month-title')).toHaveText('十一月');
+  await expect(current.locator('.count')).toHaveText('1');
+  expect(reads).toEqual(['2026-01-01', '2027-01-01']);
+  await byName(page, '返回').click();
+  await capturePageMotion(page, 'back', info.outputPath('return.png'));
+  await expect(day(page, 20)).toContainText('居家');
+});
+
+test('状态统计年视图横滑跨年，迟到响应只更新目标年，宽屏拖动中调整窗口后归位', async ({ page, apiMock }, info) => {
+  const gate = Promise.withResolvers();
+  const reads = [];
+  await setup(page, apiMock, { adjacent: true, dark: true, width: 1280, readYear: date => {
+    reads.push(date);
+    if (date === '2027-01-01') return gate.promise;
+  } });
+  await expect(page.locator('.calendar .word')).toHaveCount(26);
+  await byName(page, '统计').click();
+  await expect(page.locator('.stats-pager .count')).toHaveText('26');
+  await waitForMotion(page);
+  await byName(page, '年').click();
+  const pager = page.locator('.stats-pager');
+  await expect(pager).toHaveAttribute('data-phase', 'idle');
+  await expect(pager.locator('.month-title')).toHaveText('2026年');
+  await expect(pager.locator('.count')).toHaveText('27');
+  const box = await stableBox(pager);
+  const x = box.x + 560, y = box.y + 180;
+  try {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 410, y, { steps: 6 });
+    await expect(pager.locator('.stats-preview .legend-placeholder')).toHaveCount(6);
+    const screenshot = await page.screenshot({ path: info.outputPath('year-drag.png') });
+    await expectSwipeEdges(pager.locator('.stats-preview .panel:not(.detail)'), screenshot, 24);
+    await page.mouse.up();
+    await expect(page.locator('.legend-placeholder')).toHaveCount(6);
+    await expect(page.locator('.stats-pager')).toHaveCount(0);
+  } finally { gate.resolve(); }
+  await expect(pager.locator('.month-title')).toHaveText('2027年');
+  await expect(pager.locator('.count')).toHaveText('2');
+  expect(reads).toEqual(['2026-01-01', '2027-01-01']);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 280, y, { steps: 5 });
+  await expect(pager).toHaveAttribute('data-phase', 'dragging');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pager).toHaveAttribute('data-phase', 'idle');
+  await page.mouse.up();
+  await expect(pager.locator('.stats-preview')).toHaveCount(0);
+  await expect(pager.locator('.month-title')).toHaveText('2027年');
+  await byName(page, '1月，已记录 2 天').click();
+  await expect(pager).toHaveAttribute('data-phase', 'idle');
+  await expect(pager.locator('.month-title')).toHaveText('一月');
+  await byName(page, '1月4日 周一，出差').click();
+  await expect(page.locator('.field input')).toHaveValue('出差');
 });

@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { ref, shallowRef, watch } from 'vue';
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import MobilePage from '../../components/MobilePage.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
+import PageState from '../../components/PageState.uvue';
+import { calendarToday, validCalendarDate } from '../../services/calendar.ts';
+import { backOrRedirect } from '../../services/page-back.ts';
+import { restoreSession, session } from '../../services/session.ts';
+import { themeClass } from '../../services/theme.ts';
+import { calendarUrl, createStats, takeVisit, type StatsVisit } from './stats-route.ts';
+import StatusPanel from './StatusPanel.uvue';
+import StatsPager from './StatsPager.uvue';
+
+const ds = shallowRef(createStats({ month: calendarToday().slice(0, 7) }));
+const pager = ref(null);
+const refreshing = ref(false);
+const annual = ref(false);
+let visit: StatsVisit | null = null;
+let visible = false;
+
+onLoad(options => {
+  const month = String(options?.month || '');
+  if (!validCalendarDate(month + '-01')) return;
+  visit = takeVisit(month);
+  ds.value = createStats(visit || { month });
+});
+watch(() => [ds.value.month, ds.value.ready, ds.value.days], () => {
+  if (!visit) return;
+  visit.month = ds.value.month;
+  visit.days = ds.value.ready ? ds.value.days : undefined;
+}, { flush: 'sync' });
+watch(() => session.token, () => {
+  visit = null;
+  pager.value?.reset();
+  ds.value = createStats({ month: calendarToday().slice(0, 7) });
+  annual.value = false;
+  if (visible && session.token) void ds.value.refresh();
+}, { flush: 'sync' });
+onShow(() => {
+  restoreSession();
+  visible = true;
+  if (!session.token) uni.reLaunch({ url: '/pages/login/index' });
+  else if (!ds.value.ready && !ds.value.loading) void ds.value.refresh();
+});
+onHide(() => { visible = false; pager.value?.reset(); });
+onUnload(() => { visible = false; visit = null; ds.value.reset(); });
+
+async function refresh() {
+  if (refreshing.value || ds.value.loading) return;
+  pager.value?.reset();
+  refreshing.value = true;
+  try {
+    await ds.value.refresh();
+  } finally {
+    refreshing.value = false;
+  }
+}
+function back() {
+  backOrRedirect(calendarUrl);
+}
+function pick(date: string) {
+  if (visit) {
+    visit.date = date;
+    uni.navigateBack({ fail: () => { if (visit) visit.date = ''; } });
+  } else {
+    uni.redirectTo({ url: calendarUrl + '?date=' + date });
+  }
+}
+function switchPeriod(value: boolean) {
+  if (value === annual.value) return;
+  if (pager.value) pager.value.switchPeriod(value);
+  else {
+    ds.value.setAnnual(value);
+    annual.value = value;
+  }
+}
+</script>
+
+<template>
+  <!-- 横滑时允许卡片经过宽屏正文两侧的留白，仍由外层滚动区裁切。 -->
+  <MobilePage drag-scrolling :refreshing="refreshing" @refresh="refresh">
+    <template #header>
+      <PageHeader title="状态统计" local-title back :actions-min-width="108" @back="back">
+        <template #actions>
+          <view class="row period-switch fill" :class="themeClass('fill')">
+            <view class="switch-item paper" :class="[themeClass('paper'), { annual }]" aria-hidden="true" />
+            <button v-for="label in ['月','年']" :key="label" class="button switch-button" role="button"
+              :aria-label="label" :aria-pressed="annual === (label === '年')" hover-class="none" @click="switchPeriod(label === '年')">
+              <text class="strong ink" :class="themeClass('ink')">{{ label }}</text>
+            </button>
+          </view>
+        </template>
+      </PageHeader>
+    </template>
+    <view class="ui-page-body stats-body">
+      <PageState style="overflow: visible" :loading="ds.loading" :has-content="ds.ready" :error="ds.error" :content-key="ds.year" @retry="refresh">
+        <template #loading><StatusPanel :state="ds" skeleton /></template>
+        <StatsPager ref="pager" :state="ds" @select="ds = $event" @annual="annual = $event" @pick="pick" />
+      </PageState>
+    </view>
+  </MobilePage>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use './daily' as *;
+@include daily-base;
+.stats-body { overflow: visible; }
+.period-switch { position: relative; height: 34px; border-radius: 12px; padding: 0 $space-tight; }
+.switch-item { position: absolute; left: $space-tight; width: 50px; height: 28px; border-radius: 10px; transition: transform 360ms cubic-bezier(.215, .61, .355, 1); }
+.annual { transform: translateX(100%); }
+.switch-button { width: 50px; }
+/* #ifdef WEB */
+@media (prefers-reduced-motion: reduce) { .switch-item { transition: none; } }
+/* #endif */
+</style>
