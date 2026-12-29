@@ -210,9 +210,9 @@ onUnmounted(() => { disposed = true; revision++; });
         </button>
       </view>
     </view>
-    <view class="exercise-split" :class="{ 'exercise-indexed': !searching && tabs.length }">
-      <view v-if="!searching && tabs.length" class="exercise-sidebar">
-        <CategoryTabs ref="side" variant="sidebar" sidebar-line tab-role :items="tabs" :current="current"
+    <view class="exercise-split">
+      <view v-if="!searching && tabs.length" class="exercise-sidebar exercise-panel" :class="themeClass('exercise-panel')">
+        <CategoryTabs ref="side" variant="sidebar" sidebar-highlight-only tab-role :items="tabs" :current="current"
           label="运动分组" id-prefix="exercise-section" @change="select" />
       </view>
       <scroll-view class="exercise-scroll" direction="vertical" scroll-y enhanced :show-scrollbar="false"
@@ -265,6 +265,7 @@ onUnmounted(() => { disposed = true; revision++; });
 @use '../../../styles/typography' as *;
 @use '../../../styles/platform' as *;
 @use '../../../styles/theme-tokens' as *;
+@use './exercise-sidebar';
 
 .exercise-browser { flex: 1; min-height: 0; overflow: visible; }
 .exercise-ink { color: $theme-navigation-light; }
@@ -287,10 +288,7 @@ onUnmounted(() => { disposed = true; revision++; });
   align-items: center; justify-content: center;
 }
 .exercise-quick-name { @include type-style('label'); @include clamp-text(1); max-width: 100%; text-align: center; }
-.exercise-split { flex: 1; min-height: 0; flex-direction: row; }
-// 左栏选中线贴外缘，分类文字与页边距对齐。
-.exercise-indexed { margin-left: -$space-page; }
-.exercise-sidebar { width: 28%; max-width: 128px; min-width: 90px; flex-shrink: 0; }
+.exercise-split { flex: 1; min-height: 0; flex-direction: row; gap: $space-inline; }
 .exercise-scroll { flex: 1; min-width: 0; height: 100%; }
 .exercise-content { gap: $space-section; overflow: visible; }
 .exercise-group { border-radius: 16px; overflow: visible; }

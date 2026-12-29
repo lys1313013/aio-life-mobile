@@ -12,15 +12,16 @@ const props = withDefaults(defineProps<{
   idPrefix: string; itemClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
   indicatorMotion?: { ms: number; curve: string } | null;
+  sidebarHighlightOnly?: boolean;
   centerActive?: boolean; trackText?: boolean; neutral?: boolean; frameless?: boolean; noGap?: boolean;
-  sidebarLine?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
 const tabRects = ref<Array<{ left: number; width: number }>>([]);
 let tabViewportWidth = 0;
 const glass = computed(() => props.variant === 'glass');
-const detailed = computed(() => glass.value && props.items.some(item => item.caption != null));
+const sidebar = computed(() => props.variant === 'sidebar');
+const detailed = computed(() => (glass.value || sidebar.value) && props.items.some(item => item.caption != null));
 const fixedGlass = computed(() => glass.value && !props.multiple && props.scrollable);
 const manualScroll = ref(false);
 function releaseAnchor() {
@@ -54,12 +55,12 @@ const glassTint = computed(() => isDark.value ? 'category-glass-tint-dark' : 'ca
 // 玻璃多选按钮各自显示选中层，单选翻页仍共用一个移动的高亮。
 const multiSelect = computed(() => glass.value && props.multiple);
 const hasIndicator = computed(() => !multiSelect.value && (glass.value || props.variant === 'underline'));
-const sidebar = computed(() => props.variant === 'sidebar');
 const track = ref(null);
 const motion = useTabScrollMotion();
 const sideTop = motion.offset;
 const sideAnimated = computed(() => motion.native && motion.moving.value);
-const sideMin = computed(() => props.sidebarLine ? spacing.controlMin + spacing.card : spacing.controlMin);
+const sideMin = computed(() => detailed.value ? spacing.controlMin + spacing.card : spacing.controlMin);
+const sideHighlightHeight = computed(() => detailed.value ? spacing.controlMin : spacing.compactRowMin);
 const sideRow = ref(sideMin.value);
 const highlight = useTabScrollMotion(props.current * sideRow.value, true);
 const highlightTop = highlight.offset;
@@ -150,7 +151,13 @@ async function measure() {
       // #endif
       // 短屏把不足一行的余量分给可见行，滚到两端时避免只露出半截文字。
       const rows = Math.floor(sideHeight / sideMin.value);
-      const height = rows > 0 && rows < props.items.length ? Math.floor(sideHeight / rows) : sideMin.value;
+      const count = props.items.length;
+      let height = sideMin.value;
+      if (rows > 0 && rows < count) height = Math.floor(sideHeight / rows);
+      // 分组全部可见时均分余量，限制行高，避免筛选后仅剩几项时过于分散。
+      else if (detailed.value && count > 0 && rows >= count) {
+        height = Math.min(sideHeight / count, sideMin.value + spacing.modal);
+      }
       if (height !== sideRow.value) {
         sideRow.value = height;
         highlight.move(highlightTop.value, props.current * height, false);
@@ -197,8 +204,8 @@ function isSelected(index: number) {
   return multiSelect.value ? !!props.items[index].selected : index === props.current;
 }
 function textState(index: number) {
+  if (sidebar.value && props.sidebarHighlightOnly) return isDark.value ? 'category-side-fixed-dark' : 'category-side-fixed';
   const selected = isSelected(index);
-  if (selected && sidebar.value && props.sidebarLine) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
   if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
   if (glass.value) return glassTextState(selected && !props.trackText);
   if (selected && props.variant === 'solid') return isDark.value ? 'category-tab-label-inverse-dark' : 'category-tab-label-inverse';
@@ -233,14 +240,15 @@ onUnmounted(() => { disposed = true; });
     <view ref="track" class="category-side-list" role="tablist" aria-orientation="vertical" :aria-label="label"
       @touchstart="interruptSide" @wheel="interruptSide">
       <button v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.label"
-        hover-class="none" class="category-tab category-side-tab" :class="{ 'category-side-start': sidebarLine }" :style="{ height: sideRow + 'px' }" role="tab" :aria-label="item.ariaLabel || item.label"
+        hover-class="none" class="category-tab category-side-tab" :class="{ 'category-side-foreground': sidebarHighlightOnly }"
+        :style="{ height: sideRow + 'px' }" role="tab" :aria-label="item.ariaLabel || item.label"
         :aria-selected="current === index" :disabled="disabled" :tabindex="disabled || current !== index ? -1 : 0"
         @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
-        <text class="category-tab-label category-side-label" :class="[textState(index), { 'category-side-line-label': sidebarLine, 'category-side-line-active': sidebarLine && current === index }]">{{ item.label }}</text>
-        <text v-if="sidebarLine && item.caption" class="category-tab-label category-side-caption" :class="{ 'category-tab-label-dark': isDark }">{{ item.caption }}</text>
+        <text class="category-tab-label category-side-label" :class="[textState(index), { 'category-side-detail': detailed, 'category-side-animated': !sidebarHighlightOnly }]">{{ item.label }}</text>
+        <text v-if="item.caption" class="category-tab-label category-side-caption" :class="{ 'category-tab-label-dark': isDark }">{{ item.caption }}</text>
       </button>
-      <view class="category-side-active" :class="{ 'category-side-active-dark': isDark, 'category-side-line': sidebarLine, 'category-side-line-dark': sidebarLine && isDark }" aria-hidden="true"
-        :style="{ top: (sideRow - spacing.compactRowMin) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
+      <view class="category-side-active" :class="{ 'category-side-active-dark': isDark }" aria-hidden="true"
+        :style="{ height: sideHighlightHeight + 'px', top: (sideRow - sideHighlightHeight) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
     </view>
   </scroll-view>
   <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass, 'category-tabs-fixed': fixedGlass, 'category-tabs-detailed': detailed }">
@@ -329,12 +337,15 @@ onUnmounted(() => { disposed = true; });
 .category-tab-underline { border-radius: 0; border-bottom: $space-micro solid transparent; @include button-background(transparent); padding: 0 $space-detail; }
 .category-sidebar { width: 100%; height: 100%; }
 .category-side-list { position: relative; }
-.category-side-tab { width: 100%; padding: 0; }
+.category-side-tab { width: 100%; padding: 0; flex-direction: column; }
+// 仅用高亮块指示选中时，文字始终绘制在高亮块上方。
+.category-side-foreground { position: relative; z-index: 1; }
+.category-side-fixed { color: $theme-navigation-light; }
+.category-side-fixed-dark { color: $theme-navigation-dark; }
 .category-side-active {
   position: absolute;
   left: 0;
   width: 100%;
-  height: $space-compactRowMin;
   border-radius: $space-modal;
   background-color: rgba($theme-navigation-light, .065);
   pointer-events: none;
@@ -344,20 +355,16 @@ onUnmounted(() => { disposed = true; });
 }
 .category-side-active-dark { background-color: rgba($theme-tab-selected-dark, .12); }
 .category-side-label { @include type-style('body'); max-width: 100%; text-align: center; white-space: normal; @include clamp-text(2); }
-.category-side-start { flex-direction: column; align-items: flex-start; padding: 0 $space-fieldLabel 0 $space-card; }
-.category-side-line { width: $space-detail; height: $space-tabBarIcon; margin-top: ($space-compactRowMin - $space-tabBarIcon) * .5; background-color: $theme-accent-light; }
-.category-side-line-dark { background-color: $theme-accent-dark; }
-.category-side-line-label { @include type-style('label'); text-align: left; }
+.category-side-detail { @include type-style('label'); }
 /* #ifdef WEB */
-.category-side-line-label { text-wrap: balance; }
+.category-side-detail { text-wrap: balance; }
 /* #endif */
-.category-side-line-active { font-weight: type-weight('strong'); }
 .category-side-caption { @include type-style('badge'); }
 .category-text-active, .category-text-active-dark { font-weight: type-weight('strong'); }
 .category-text-active { color: $theme-tab-selected-light; }
 .category-text-active-dark { color: $theme-tab-selected-dark; }
 /* #ifdef WEB || MP-WEIXIN */
-.category-side-label { transition: color 180ms ease, font-weight 180ms ease; }
+.category-side-animated { transition: color 180ms ease, font-weight 180ms ease; }
 /* #endif */
 .category-underline { position: absolute; bottom: $space-micro; left: 0; height: $space-micro; background-color: $theme-accent-light; }
 .category-underline-moving { transition: transform 360ms cubic-bezier(0.33, 1, 0.68, 1), width 360ms cubic-bezier(0.33, 1, 0.68, 1); pointer-events: none; }
@@ -481,6 +488,6 @@ onUnmounted(() => { disposed = true; });
 .category-tab:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 .category-side-tab:focus-visible { outline-color: $text-secondary-light; }
 .category-tab-glass:focus-visible { outline-color: $theme-tab-label-light; }
-@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-glass-clip, .category-glass-row, .category-side-label, .category-side-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-glass-clip, .category-glass-row, .category-side-animated, .category-side-active { transition: none; } }
 /* #endif */
 </style>

@@ -1,0 +1,6 @@
+@use '../../../styles/spacing-tokens' as *;
+
+.exercise-sidebar {
+  width: 25%; min-width: 82px; max-width: 120px; flex-shrink: 0;
+  box-sizing: border-box; padding: 0 $space-fieldLabel; border-radius: 16px; overflow: hidden;
+}

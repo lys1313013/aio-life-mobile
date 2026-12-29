@@ -103,7 +103,7 @@ async function open(page, apiMock, data, handlers = {}) {
   await page.goto(categoryURL);
 }
 
-for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'light'], [320, 568, 'light'], [768, 1024, 'dark']]) {
+for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'light'], [320, 568, 'light'], [440, 956, 'light'], [768, 1024, 'dark']]) {
   test(`运动分类三列与常用折叠 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme });
@@ -126,6 +126,21 @@ for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'ligh
     await expect(header(page, '正握引体向上')).not.toHaveAccessibleDescription('已禁用');
     await waitForMotion(page);
     await page.screenshot({ path: info.outputPath('categories-' + width + '-' + colorScheme + '.png') });
+    const quick = page.getByRole('group', { name: '常用', exact: true });
+    const sidebar = page.locator('.exercise-sidebar');
+    const firstGroup = page.getByRole('group', { name: '走跑与户外', exact: true });
+    const [card, side, group, highlight] = await Promise.all([
+      stableBox(quick), stableBox(sidebar), stableBox(firstGroup), stableBox(sidebar.locator('.category-side-active')),
+    ]);
+    expect(side.x).toBe(card.x);
+    expect(side.y).toBe(group.y);
+    const pane = await stableBox(page.locator('.exercise-scroll'));
+    expect(side.y + side.height).toBeCloseTo(pane.y + pane.height, 0);
+    expect(group.x - side.x - side.width).toBeCloseTo(spacing.inline, 0);
+    await expect(sidebar).toHaveCSS('background-color', await firstGroup.evaluate(node => getComputedStyle(node).backgroundColor));
+    expect(highlight.x).toBeGreaterThan(side.x);
+    expect(highlight.width).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(highlight.x + highlight.width).toBeLessThan(side.x + side.width);
     const [walk, brisk, run, hike] = await Promise.all(['散步', '健走', '跑步', '徒步'].map(name => stableBox(header(page, name))));
     expect(walk.y).toBe(brisk.y);
     expect(walk.y).toBe(run.y);
@@ -141,10 +156,51 @@ for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'ligh
     }).map(tile => tile.textContent), spacing.controlMin);
     expect(problems).toEqual([]);
     expect(data.queries).toEqual([[null, 1], [data.roots[7].id, 1]]);
+    if (width === 440) {
+      const last = await stableBox(tab(page, '其他运动'));
+      expect(last.y + last.height).toBeCloseTo(side.y + side.height, 0);
+      const target = tab(page, '骑行与有氧');
+      // 在点击前记录文字，逐帧采样到高亮块抵达目标，覆盖切换中途的字重和位置变化。
+      const motion = await target.evaluateHandle(button => {
+        const list = button.closest('[role=tablist]');
+        const marker = list.querySelector('.category-side-active');
+        const labels = [...list.querySelectorAll('.category-side-label')];
+        const snapshot = () => labels.map(label => {
+          const { color, fontWeight } = getComputedStyle(label);
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return [x, y, width, height, color, fontWeight];
+        });
+        const result = { before: snapshot(), frames: [], done: false };
+        const row = button.getBoundingClientRect();
+        function sample() {
+          result.frames.push(snapshot());
+          const fill = marker.getBoundingClientRect();
+          result.done = Math.abs(fill.y + fill.height / 2 - row.y - row.height / 2) < 0.5;
+          if (!result.done) requestAnimationFrame(sample);
+        }
+        button.addEventListener('click', () => requestAnimationFrame(sample), { once: true });
+        return result;
+      });
+      await target.click();
+      await page.waitForFunction(result => result.done, motion);
+      const { before, frames } = await motion.jsonValue();
+      await motion.dispose();
+      for (const frame of frames) expect(frame).toEqual(before);
+      const cycling = page.getByRole('group', { name: '骑行与有氧', exact: true });
+      await expect.poll(async () => (await cycling.boundingBox()).y).toBeCloseTo(pane.y, 0);
+      await waitForMotion(page);
+      await page.screenshot({ path: info.outputPath('sidebar-cycling.png') });
+      await tab(page, '走跑与户外').click();
+      await expect(header(page, '散步')).toBeInViewport({ ratio: 1 });
+    }
     await button(page, '收起常用').click();
     await expect(button(page, '展开常用')).toHaveAttribute('aria-expanded', 'false');
     await expect(shortcuts(page)).toHaveCount(0);
     expect((await stableBox(header(page, '散步'))).y).toBeLessThan(walk.y);
+    const expandedSide = await stableBox(sidebar);
+    expect(expandedSide.y + expandedSide.height).toBeCloseTo(pane.y + pane.height, 0);
     await header(page, '走跑与户外').click();
     await expect(header(page, '散步')).toHaveCount(0);
     await expect(header(page, '游泳')).toBeVisible();
@@ -261,6 +317,8 @@ test('常用在无排名时隐藏，下拉后更新，分组和子项启停只�
   await button(filter, '确定').click();
   await expect(filter).toHaveCount(0);
   await expect(page.getByRole('tab')).toHaveCount(1);
+  const onlyTab = await stableBox(page.getByRole('tab'));
+  expect(onlyTab.height).toBeLessThanOrEqual(spacing.controlMin + spacing.card + spacing.modal);
   await expect(page.locator('.exercise-tile-name')).toHaveText(['跑步', '攀岩']);
   await expect(button(page, '收起常用')).toHaveCount(0);
 });
