@@ -1,25 +1,26 @@
 <script setup lang="ts">
+import { useGoodsThumbnail } from './services/goods-grid.ts';
 import { scheduleListImage } from '../../services/list-image-queue.ts';
 import AppIcon from '../../components/AppIcon.uvue';
 import ImagePlaceholder from '../../components/ImagePlaceholder.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 
+const { frameStyle, photoStyle, setPhotoRatio } = useGoodsThumbnail(true);
 const props = defineProps<{ fileId?: string; name?: string; placeholder?: boolean; snapshotRatio?: number }>();
 const emit = defineEmits<{ preview: [source: string]; ratio: [ratio: number] }>();
 const { source, loading, failed, load, imageLoad, imageError } = useImageSource(() => ({ fileId: props.fileId, schedule: scheduleListImage }));
 function loaded(event: any) {
   imageLoad();
-  const { width, height } = event.detail;
-  if (width > 0 && height > 0) emit('ratio', width / height);
+  emit('ratio', setPhotoRatio(event));
 }
 </script>
 <template>
-  <view class="item-photo goods-media" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
+  <view class="item-photo goods-media" :style="frameStyle" :class="[themeClass('goods-media'), { 'goods-media-loaded': source && !loading && !failed }]">
     <button v-if="source && !failed" class="item-preview" hover-class="none" role="button"
       :aria-label="'预览' + name + '照片'" aria-haspopup="dialog" :disabled="loading" @click="emit('preview', source)">
-      <image :key="source" class="item-image" :class="{ 'wardrobe-shared-photo': snapshotRatio, 'page-motion-source': snapshotRatio }"
-        :style="snapshotRatio ? { '--photo-ratio': snapshotRatio } : {}" :src="source" mode="aspectFit" aria-hidden="true"
+      <image :key="source" class="item-image goods-thumbnail" :class="{ 'wardrobe-shared-photo': snapshotRatio, 'page-motion-source': snapshotRatio }"
+        :style="snapshotRatio ? { '--photo-ratio': snapshotRatio } : photoStyle" :src="source" mode="aspectFit" aria-hidden="true"
         @load="loaded" @error="imageError(); emit('ratio', 0)" />
     </button>
     <ImagePlaceholder v-if="placeholder || loading || !source || failed" :class="{ 'goods-image-skeleton': placeholder || loading }"
@@ -39,9 +40,6 @@ function loaded(event: any) {
   /* #ifndef APP */
   aspect-ratio: 4 / 3;
   /* #endif */
-  /* #ifdef APP */
-  height: 160px;
-  /* #endif */
 }
 .item-preview {
   /* #ifdef WEB */
@@ -51,14 +49,12 @@ function loaded(event: any) {
   padding: 0;
   border: 0;
   border-radius: 0;
-  @include button-background(transparent);
-  @include borderless-button;
-}
-.item-preview, .item-image {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
+  @include button-background(transparent);
+  @include borderless-button;
 }
 </style>
