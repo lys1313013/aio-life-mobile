@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import PhotoPreviewButton from '../../components/PhotoPreviewButton.uvue';
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
@@ -377,7 +378,7 @@ async function upload(row) {
         <view v-if="phase === 'result' && result" class="cbti-card ui-card" :class="themeClass('cbti-card')"
           ><view v-if="publicImageUrl(result.personality.imageUrl)" class="cbti-image">
             <PhotoPreviewButton :source="publicImageUrl(result.personality.imageUrl)" :label="result.personality.name + '人格图片'">
-              <image class="cbti-art" :src="publicImageUrl(result.personality.imageUrl)" mode="aspectFit" aria-hidden="true" />
+              <PublicImage class="cbti-art" :src="publicImageUrl(result.personality.imageUrl)" mode="aspectFit" aria-hidden="true" />
             </PhotoPreviewButton>
           </view><text class="cbti-title" :style="appTextColor()"
             >{{ result.personality.code }} · {{ result.personality.name }}</text
@@ -443,7 +444,7 @@ async function upload(row) {
       @close="selectedType = null"
       ><view v-if="publicImageUrl(selectedType.imageUrl)" class="cbti-image">
         <PhotoPreviewButton :source="publicImageUrl(selectedType.imageUrl)" :label="selectedType.name + '人格图片'">
-          <image class="cbti-art" :src="publicImageUrl(selectedType.imageUrl)" mode="aspectFit" aria-hidden="true" />
+          <PublicImage class="cbti-art" :src="publicImageUrl(selectedType.imageUrl)" mode="aspectFit" aria-hidden="true" />
         </PhotoPreviewButton>
       </view><text class="cbti-section-title ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.code }} · {{ selectedType.name }}</text
       ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.motto }}</text

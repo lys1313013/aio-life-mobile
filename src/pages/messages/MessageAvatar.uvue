@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import { computed, ref } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { publicImageUrl } from '../../services/image-path.ts';
@@ -28,7 +29,7 @@ const tone = computed(() => {
   <view class="avatar" :class="{ 'avatar-small': small, 'avatar-system': system }"
     :style="system ? {} : { backgroundColor: tone[0] }" aria-hidden="true">
     <AppIcon v-if="system" name="lucide:bell" :size="small ? 18 : 24" color="#ffffff" />
-    <image v-else-if="source && failed !== source" :key="source" :src="source" mode="aspectFill"
+    <PublicImage v-else-if="source && failed !== source" :key="source" :src="source" mode="aspectFill"
       class="avatar-image" @error="failed = source" />
     <text v-else class="avatar-letter" :class="{ 'avatar-letter-small': small }" :style="{ color: tone[1] }">{{ initial }}</text>
   </view>

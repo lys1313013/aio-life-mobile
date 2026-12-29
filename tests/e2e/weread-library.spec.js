@@ -1,3 +1,4 @@
+const { trackImageSources, expectImageSource } = require('./support/image-source');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { waitForMotion } = require('./support/motion');
@@ -73,6 +74,7 @@ async function openLibrary(page, apiMock, { empty = false, extraBooks = [] } = {
 
 for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
   test(`微信读书筛选与长书名笔记本 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
+    await trackImageSources(page);
     await page.setViewportSize({ width, height: 840 });
     await page.emulateMedia({ colorScheme });
     const queries = await openLibrary(page, apiMock);
@@ -109,7 +111,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     }
     const shelf = page.locator('.weread-shelf');
     await expect(shelf.locator('.book-cover[aria-label] img').nth(1)).toHaveJSProperty('naturalHeight', 240);
-    await expect(button(shelf, '书籍详情：' + books[2].title).locator('.book-cover img')).toHaveAttribute('src', /fixture-book-2\.svg$/);
+    await expectImageSource(button(shelf, '书籍详情：' + books[2].title).locator('.book-cover img'), books[2].cover);
     await page.screenshot({ path: info.outputPath('shelf.png') });
     await button(filters, '已读完').click();
     await expect(shelfTab).toContainText('1 本');
@@ -159,7 +161,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     await match.click();
     await expect(picker).toHaveCount(0);
     await expect(current).toContainText('季宁');
-    await expect(current.locator('.notebook-cover img')).toHaveAttribute('src', /fixture-book-3\.svg$/);
+    await expectImageSource(current.locator('.notebook-cover img'), books[3].cover);
     await expect(page.locator('.note-thought')).toHaveText('季宁的文字很细腻。');
     expect(queries).toEqual([books[0].bookId, books[3].bookId]);
     await waitForMotion(page);

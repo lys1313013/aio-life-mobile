@@ -1,3 +1,4 @@
+import { downloadPublicImage } from '../../../services/attachments.ts';
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue';
 import { achievementDate, badgeUrl, type Achievement } from './achievements.ts';
 
@@ -24,8 +25,15 @@ export function useAchievementShare(selected: ComputedRef<Achievement | undefine
     if (!item || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
     const controller = new AbortController();
     cleanup(() => controller.abort());
-    fetch(badgeUrl(item), { signal: controller.signal })
-      .then(res => res.ok ? res.blob() : null)
+    downloadPublicImage(badgeUrl(item), { active: () => !controller.signal.aborted })
+      .then(async path => {
+        try {
+          if (controller.signal.aborted) return null;
+          return await (await fetch(path, { signal: controller.signal })).blob();
+        } finally {
+          if (path.startsWith('blob:')) URL.revokeObjectURL(path);
+        }
+      })
       .then(blob => {
         if (!controller.signal.aborted && blob?.type === 'image/png' && blob.size > 0) {
           file = new File([blob], item.name + '.png', { type: blob.type });
@@ -57,14 +65,7 @@ export function useAchievementShare(selected: ComputedRef<Achievement | undefine
       }
       // #endif
       // #ifndef WEB
-      const path = await new Promise<string>((resolve, reject) => uni.downloadFile({
-        url: badgeUrl(item),
-        success: result => {
-          if (result.statusCode === 200 && result.tempFilePath) resolve(result.tempFilePath);
-          else reject(new Error('徽章加载失败'));
-        },
-        fail: reject,
-      }));
+      const path = await downloadPublicImage(badgeUrl(item), { active: () => attempt === revision });
       if (attempt !== revision || !badge.value) return;
       await new Promise<void>((resolve, reject) => {
         // #ifdef MP-WEIXIN

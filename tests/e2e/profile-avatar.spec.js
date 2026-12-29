@@ -1,3 +1,4 @@
+const { trackImageSources, expectImageSource } = require('./support/image-source');
 const path = require('node:path');
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
@@ -7,7 +8,8 @@ const picture = { contentType: 'image/png', path: path.join(__dirname, '../../sr
 const ok = data => ({ json: { code: 0, message: null, data } });
 
 for (const action of ['编辑资料后返回', '点击重试', '下拉刷新']) {
-  test('头像加载失败，' + action + '可恢复相同地址的头像', async ({ page, apiMock }) => {
+  test('头像加载失败，' + action + '可恢复相同地址的头像', async ({ page, apiMock, waitForGetFailure }) => {
+    await trackImageSources(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'avatar-fixture'));
     let available = false;
@@ -20,7 +22,7 @@ for (const action of ['编辑资料后返回', '点击重试', '下拉刷新']) 
     });
     await page.goto('/#/pages/profile/index');
     const retry = page.getByRole('button', { name: '重试加载头像' });
-    await expect(retry).toBeVisible();
+    await waitForGetFailure(retry);
     available = true;
     if (action === '编辑资料后返回') {
       await page.getByRole('button', { name: '编辑资料' }).click();
@@ -33,7 +35,7 @@ for (const action of ['编辑资料后返回', '点击重试', '下拉刷新']) 
     }
     await expect(page).toHaveURL(/pages\/profile\/index/);
     const avatar = page.locator('.profile-avatar');
-    await expect(avatar.locator('img')).toHaveAttribute('src', avatarUrl);
+    await expectImageSource(avatar.locator('img'), avatarUrl);
     await expect(avatar.locator('img')).toHaveJSProperty('naturalWidth', 128);
     await expect(avatar.locator('.image-placeholder')).toHaveCount(0);
     await expect(retry).toHaveCount(0);

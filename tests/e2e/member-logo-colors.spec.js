@@ -1,3 +1,4 @@
+const { trackImageSources, expectImageSource } = require('./support/image-source');
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
@@ -35,6 +36,7 @@ async function open(page, apiMock, items, icons) {
 }
 
 test('列表直接显示接口主色，图片加载和切换主题均不读像素或改变布局', async ({ page, apiMock }) => {
+  await trackImageSources(page);
   const brand = '#4086FF';
   const gate = Promise.withResolvers();
   await page.addInitScript(() => {
@@ -63,7 +65,7 @@ test('列表直接显示接口主色，图片加载和切换主题均不读像�
     await page.emulateMedia({ colorScheme: theme });
     for (const card of await cards(page).all()) {
       const logo = card.locator('.membership-logo-image img');
-      await expect(logo).toHaveAttribute('src', theme === 'dark' ? /sample\?dark=true$/ : /sample$/);
+      await expectImageSource(logo, '/api/membership/provider-icons/sample' + (theme === 'dark' ? '?dark=true' : ''));
       await expect(logo).toHaveJSProperty('naturalWidth', 64);
       await expect(card).toHaveCSS('background-color', 'rgb(' + rgb(themes[theme].surfaceColor) + ')');
       await expect(card).toHaveCSS('background-image', new RegExp(rgb(brand)));

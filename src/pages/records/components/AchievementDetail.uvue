@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../../components/PublicImage.uvue';
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import AdaptiveModal from '../../../components/AdaptiveModal.uvue';
 import MobileButton from '../../../components/MobileButton.uvue';
@@ -176,7 +177,7 @@ onUnmounted(() => {
     <view class="detail ui-gap-sm" :class="{ 'detail-fade': phase === 'fading' }">
       <view class="badge-stage" :style="frame.dimensions">
         <MobileButton v-if="failed" label="重试加载徽章" variant="quiet" appearance="dark" @click="failed = false" />
-        <image v-else class="badge-image" :class="{ 'badge-dim': dim, 'badge-wait': !parked }" mode="aspectFit" :src="src"
+        <PublicImage v-else class="badge-image" :class="{ 'badge-dim': dim, 'badge-wait': !parked }" mode="aspectFit" :src="src"
           @load="loaded(false)" @error="failed = true; complete()" />
       </view>
       <!-- 先按完整文字测量落点。徽章越过放大峰值后，文字随回弹依次浮现。 -->
@@ -207,7 +208,7 @@ onUnmounted(() => {
       <!-- 停靠时保留已解码的图片，返程无需重新请求或等待加载。 -->
       <view v-if="origin && overlayReady" class="badge-flight" :class="{ 'badge-wait': parked, 'badge-return': phase === 'returning' }"
         :style="flightStyle" aria-hidden="true" @transitionend.self="flightEnded">
-        <image class="flight-art" :class="{ 'badge-dim': dim, 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning' }"
+        <PublicImage class="flight-art" :class="{ 'badge-dim': dim, 'flight-bounce': bounce, 'flight-fold': !bounce && phase === 'returning' }"
           :style="{ animationDuration: (bounce ? enterMs : returnMs) + 'ms' }"
           mode="aspectFit" :src="src" @load="loaded(true)" @error="complete" />
         <view v-if="!dim && phase === 'entering' && !closing" class="sparks">

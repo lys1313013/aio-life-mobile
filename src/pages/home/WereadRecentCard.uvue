@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import { pushPage } from '../../services/page-push.ts'
 import HorizontalScroll from '../../components/HorizontalScroll.uvue'
 import { publicImageUrl } from '../../services/image-path.ts';
@@ -321,7 +322,7 @@ async function openBook(book, webOnly = false) {
           <view v-for="book in column" :key="book.bookId" class="book-row-wrap" :style="itemStyle">
             <button hover-class="none" class="book-row book-button home-card-drag-area" role="button" :aria-label="'在微信读书打开：' + book.title" :disabled="!!opening" @click.stop="openBook(book)">
               <view class="book-cover" :style="coverStyle">
-                <image v-if="publicImageUrl(book.cover)" class="cover-image" :src="publicImageUrl(book.cover)" mode="aspectFill" />
+                <PublicImage v-if="publicImageUrl(book.cover)" class="cover-image" :src="publicImageUrl(book.cover)" mode="aspectFill" />
                 <view v-else class="cover-fallback"><BusinessIcon card-key="section.weread" :size="20" /></view>
                 <view class="cover-frame" :class="{ 'cover-frame-dark': isDark }" aria-hidden="true" />
               </view>

@@ -1,3 +1,4 @@
+const { trackImageSources, expectImageSource } = require('./support/image-source');
 const { expectPhoneConfirmation } = require('./support/confirmation');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
@@ -338,6 +339,7 @@ test('资料页登录过期跳转登录', async ({ page }) => {
 });
 
 test('头像通过统一上传接口保存，携带鉴权且不改写邮箱', async ({ page }) => {
+  await trackImageSources(page);
   const state = await setup(page);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64');
   let uploaded = false;
@@ -361,7 +363,7 @@ test('头像通过统一上传接口保存，携带鉴权且不改写邮箱', as
   await expect(page.locator('.settings-avatar img')).toHaveJSProperty('naturalWidth', 1);
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/pages\/profile\/index/);
-  await expect(page.locator('.profile-avatar img')).toHaveAttribute('src', '/avatar-fixture.png');
+  await expectImageSource(page.locator('.profile-avatar img'), '/avatar-fixture.png');
   expect(uploaded).toBe(true);
   expect(state.writes.at(-1).data.avatarFileId).toBe('a1b2c3d4-1234-4abc-8def-1234567890ab');
   expect(state.writes.at(-1).data.avatar).toBeUndefined();

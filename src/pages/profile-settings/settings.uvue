@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import { maskedEmail } from './services/preferences-contract.ts'
 import EmailBindingEditor from './EmailBindingEditor.uvue'
 import { publicImageUrl } from '../../services/image-path.ts';
@@ -211,8 +212,9 @@ function back() {
           :class="themeClass('settings-card')"
         >
           <view class="avatar-section ui-mb-section">
-            <image
-              v-if="avatarSource"
+            <image v-if="localAvatar" class="settings-avatar" :src="localAvatar" mode="aspectFill" />
+            <PublicImage
+              v-else-if="avatarSource"
               class="settings-avatar"
               :src="avatarSource"
               mode="aspectFill"

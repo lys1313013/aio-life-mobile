@@ -1,3 +1,4 @@
+const { trackImageSources, expectImageSource } = require('./support/image-source');
 const { test, expect } = require('./support/test');
 const { pullDown } = require('./gestures');
 const { waitForMotion } = require('./support/motion');
@@ -20,6 +21,7 @@ function gate() {
 }
 
 async function setup(page, apiMock, endpoints, width, theme) {
+  await trackImageSources(page);
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(value => {
     localStorage.setItem('aio-life-mobile.access-token.v1', 'achievement-fixture');
@@ -103,7 +105,7 @@ test('我页的星章只读公开数量，主动佩戴后才显示头像挂件�
   await button(page, '关闭').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await button(page, '返回').click();
-  await expect(pendant.locator('img')).toHaveAttribute('src', '/api/achievement-badges/02.png');
+  await expectImageSource(pendant.locator('img'), '/api/achievement-badges/02.png');
   await expectTransparentPendant(pendant);
   await expect(entry).toHaveText('2');
   const profile = page.url();
@@ -141,13 +143,13 @@ test('新设备无本地选择时读取远端佩戴状态，再次进入我页�
   await page.goto('/#/pages/profile/index');
   const pendant = button(page, '查看佩戴的徽章');
   const image = pendant.locator('img');
-  await expect(image).toHaveAttribute('src', '/api/achievement-badges/01.png');
+  await expectImageSource(image, '/api/achievement-badges/01.png');
   await expectTransparentPendant(pendant);
   await button(page, '成就图鉴').click();
   await expect(page.locator('.summary-count')).toHaveText('2');
   wornCode = '02';
   await button(page, '返回').click();
-  await expect(image).toHaveAttribute('src', '/api/achievement-badges/02.png');
+  await expectImageSource(image, '/api/achievement-badges/02.png');
 });
 
 test('图鉴菜单上锁时我页不自动查询或弹出验证，数量隐藏', async ({ page, apiMock }) => {
@@ -245,7 +247,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const discovery = button(page, '纸上旅行，隐藏成就 · 2018-02-18');
     await expect(discovery).toBeVisible();
     await discovery.scrollIntoViewIfNeeded();
-    await expect(discovery.locator('.pin img')).toHaveAttribute('src', /\/api\/achievement-badges\/03\.png$/);
+    await expectImageSource(discovery.locator('.pin img'), '/api/achievement-badges/03.png');
     await expect(page.getByText('未揭晓')).toHaveCount(0);
     expect(notices).toHaveLength(1);
     // H5 还会用徽章图绘制背景，等在途图片响应完成后再移除模拟路由。

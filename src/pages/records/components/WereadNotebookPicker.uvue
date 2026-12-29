@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../../components/PublicImage.uvue';
 import { computed, ref, watch } from 'vue';
 import ListBlock from '../../../components/ListBlock.uvue';
 import { useListBlocks } from '../../../services/list-blocks.ts';
@@ -79,7 +80,7 @@ function showMore() {
           :class="[{ 'notebook-selected': item.bookId === selectedId }, themeClass({ 'notebook-selected': item.bookId === selectedId })]"
           :aria-label="item.title" :aria-description="item.author" :aria-pressed="item.bookId === selectedId"
           @click="emit('select', item.bookId)">
-          <image v-if="item.cover" :key="item.cover" class="row-cover" :src="item.cover" :aria-label="item.title + '封面'"
+          <PublicImage v-if="item.cover" :key="item.cover" class="row-cover" :src="item.cover" :aria-label="item.title + '封面'"
             mode="aspectFit" lazy-load @error="emit('coverError', item.cover)" />
           <view v-else class="row-cover row-placeholder" :class="themeClass('row-placeholder')" aria-hidden="true">
             <AppIcon name="lucide:book-open" :size="18" :color="themePalette().secondaryTextColor" />

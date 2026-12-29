@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import { computed, ref } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import { publicImageUrl } from '../../services/image-path.ts';
@@ -12,7 +13,7 @@ const failed = ref('');
 <template>
   <view class="user-avatar">
     <view class="avatar-face" :class="themeClass('avatar-face')" aria-hidden="true">
-      <image v-if="source && source !== failed" :key="source" class="avatar-image"
+      <PublicImage v-if="source && source !== failed" :key="source" class="avatar-image"
         :src="source" mode="aspectFill" @error="failed = source" />
       <AppIcon v-else-if="!loading" name="lucide:user" :size="26" :color="themePalette().accentColor" />
     </view>

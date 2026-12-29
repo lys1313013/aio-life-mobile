@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { downloadPublicImage } from '../../../services/attachments.ts';
 import { publicImageUrl } from '../../../services/image-path.ts';
 import { getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import { drawPosterQr, posterSiteUrl } from '../services/poster-qr.ts';
@@ -59,12 +60,20 @@ async function generate() {
         const illustrationUrl = publicImageUrl(p.imageUrl);
         if (illustrationUrl) {
           const illustration = context.createImage();
-          await new Promise((resolve, reject) => {
-            illustration.onload = resolve;
-            illustration.onerror = () => reject(Error('人格图片加载失败，请重试'));
-            illustration.src = illustrationUrl;
-          });
-          ctx.drawImage(illustration, 180, y, 240, 200);
+          const path = await downloadPublicImage(illustrationUrl, { active: () => active });
+          try {
+            if (!active) return;
+            await new Promise((resolve, reject) => {
+              illustration.onload = resolve;
+              illustration.onerror = () => reject(Error('人格图片加载失败，请重试'));
+              illustration.src = path;
+            });
+            ctx.drawImage(illustration, 180, y, 240, 200);
+          } finally {
+            // #ifdef WEB
+            if (path.startsWith('blob:')) URL.revokeObjectURL(path);
+            // #endif
+          }
           y += 220;
         }
         ctx.font = posterFont('body');

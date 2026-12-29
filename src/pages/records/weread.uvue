@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from '../../components/PublicImage.uvue';
 import { publicImageUrl } from '../../services/image-path.ts';
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
@@ -698,7 +699,7 @@ function openLink(url) {
                   :aria-busy="!!openingBooks[item.book?.bookId]"
                   @click="openRankBook(item.book)" @keydown.enter.self="openRankBook(item.book)" @keydown.space.self.prevent="openRankBook(item.book)">
                   <text class="rank-number" :class="{ 'record-secondary-dark': isDark }">{{ String(index + 1).padStart(2, '0') }}</text>
-                  <image v-if="item.cover" :key="item.cover" class="rank-cover" :src="item.cover" mode="aspectFit" aria-hidden="true" @error="failedCovers[item.cover] = true" />
+                  <PublicImage v-if="item.cover" :key="item.cover" class="rank-cover" :src="item.cover" mode="aspectFit" aria-hidden="true" @error="failedCovers[item.cover] = true" />
                   <view v-else class="rank-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
                     <AppIcon name="lucide:book-open" :size="16" />
                   </view>
@@ -737,7 +738,7 @@ function openLink(url) {
                     role="button" tabindex="0" :aria-label="'书籍详情：' + item.book.title"
                     @click="showBook(item.book)" @keydown.enter="showBook(item.book)" @keydown.space.prevent="showBook(item.book)">
                     <view class="book-cover-stage">
-                      <image v-if="item.cover" :key="item.cover" :src="item.cover" class="book-cover cover-art" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
+                      <PublicImage v-if="item.cover" :key="item.cover" :src="item.cover" class="book-cover cover-art" :aria-label="item.book.title + '封面'" mode="aspectFit" lazy-load @error="failedCovers[item.cover] = true" />
                       <view v-else class="book-cover cover-placeholder" :class="{ 'cover-placeholder-dark': isDark }" aria-hidden="true">
                         <AppIcon name="lucide:book-open" :size="28" />
                       </view>
@@ -767,7 +768,7 @@ function openLink(url) {
                 <button class="notebook-heading" hover-class="none" role="button" aria-label="笔记本"
                   aria-haspopup="dialog" :aria-expanded="notebookPickerOpen" :aria-description="currentNotebook.title"
                   :disabled="!notebooks.length" @click="!pager?.ignoreClick() && (notebookPickerOpen = true)">
-                  <image v-if="currentNotebook.cover" class="notebook-cover cover-art" :key="currentNotebook.cover"
+                  <PublicImage v-if="currentNotebook.cover" class="notebook-cover cover-art" :key="currentNotebook.cover"
                     :src="currentNotebook.cover" mode="aspectFit" :aria-label="currentNotebook.title + '封面'"
                     @error="failedCovers[currentNotebook.cover] = true" />
                   <view v-else class="notebook-cover cover-placeholder" :class="themeClass('cover-placeholder')" aria-hidden="true">
@@ -846,7 +847,7 @@ function openLink(url) {
           detail = null;
         "
         ><view class="detail-heading ui-row">
-          <image v-if="detailCover" :key="detailCover" class="detail-cover cover-art" :src="detailCover" mode="aspectFit"
+          <PublicImage v-if="detailCover" :key="detailCover" class="detail-cover cover-art" :src="detailCover" mode="aspectFit"
             :aria-label="detail.title + '封面'" @error="failedCovers[detailCover] = true" />
           <view v-else class="detail-cover cover-placeholder" :class="themeClass('cover-placeholder')" aria-hidden="true">
             <AppIcon name="lucide:book-open" :size="22" />
