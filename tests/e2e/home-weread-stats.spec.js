@@ -187,6 +187,71 @@ function mergedHandlers(state) {
   };
 }
 
+for (const theme of ['light', 'dark']) {
+  test(`微信读书书单返回后逐张显示封面，慢图不露空框 ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width: 440, height: 956 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'no-preference' });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'cover-fixture'));
+    const books = ['远山', '潮汐', '来信'].map((title, i) => ({
+      bookId: String(i + 1), title, cover: '/shelf-' + i + '.svg', progress: null, readUpdateTime: '1791163200',
+    }));
+    let releaseBooks, releaseCover;
+    const gate = new Promise(resolve => { releaseBooks = resolve; });
+    let pendingCover = new Promise(resolve => { releaseCover = resolve; });
+    const state = { calls: [], cursors: [], connected: true, books, gate };
+    apiMock(mergedHandlers(state));
+    await page.route('**/shelf-*.svg', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === books[0].cover) await pendingCover;
+      if (path === books[2].cover) return route.fulfill({ status: 404 });
+      const color = path === '/shelf-new.svg' ? '#ba6347' : path === books[0].cover ? '#688d77' : '#365370';
+      return route.fulfill({ contentType: 'image/svg+xml', body:
+        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="144"><rect width="96" height="144" fill="${color}"/></svg>` });
+    });
+    const shelf = page.getByLabel('微信读书首页卡片', { exact: true });
+    const next = page.locator('[data-card-key="section.thoughts"]');
+    const cover = shelf.locator('.book-cover').first();
+    const geometry = async () => [await stableBox(cover), (await shelf.boundingBox()).height, (await next.boundingBox()).y];
+    try {
+      await page.goto('/#/pages/home/index');
+      await expect(shelf.getByRole('status', { name: '正在加载最近阅读' })).toBeVisible();
+      const initial = await geometry();
+      const sweep = cover.locator('.skeleton-cover-shimmer');
+      await expect(sweep).toHaveCSS('animation-name', /skeleton-cover-sweep/);
+      await shelf.screenshot({ path: info.outputPath('list-pending.png') });
+      releaseBooks();
+      const second = shelf.getByRole('button', { name: '在微信读书打开：潮汐' });
+      await expect(second.locator('img')).toHaveJSProperty('naturalWidth', 96);
+      await shelf.screenshot({ path: info.outputPath('cover-pending.png') });
+      await expect(sweep).toHaveCSS('animation-name', /skeleton-cover-sweep/);
+      await expect(cover.locator('.cover-frame')).toHaveCount(0);
+      await expect(shelf.getByRole('button', { name: '在微信读书打开：来信' }).locator('.cover-fallback')).toBeVisible();
+      expect(await geometry()).toEqual(initial);
+      releaseCover();
+      await expect(cover.locator('img')).toHaveJSProperty('naturalWidth', 96);
+      await expect(sweep).toHaveCount(0);
+      await expect(cover.locator('.cover-frame')).toBeVisible();
+      expect(await geometry()).toEqual(initial);
+      await shelf.screenshot({ path: info.outputPath('cover-loaded.png') });
+      // 同一本书换封面时只占位这一张，旁边已加载的图片继续显示。
+      const previous = await second.locator('img').getAttribute('src');
+      books[0].cover = '/shelf-new.svg';
+      pendingCover = new Promise(resolve => { releaseCover = resolve; });
+      await shelf.click({ position: { x: 4, y: 20 } });
+      await expect(sweep).toBeVisible();
+      await expect(second.locator('img')).toHaveAttribute('src', previous);
+      await expect(cover.locator('.cover-frame')).toHaveCount(0);
+      releaseCover();
+      await expect(cover.locator('img')).toHaveJSProperty('naturalWidth', 96);
+      await expect(sweep).toHaveCount(0);
+      expect(await geometry()).toEqual(initial);
+    } finally {
+      releaseBooks();
+      releaseCover();
+    }
+  });
+}
+
 test('窄屏书架周预览在加载、未读和短时阅读之间不跳动', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'week-preview-fixture'));
@@ -539,7 +604,7 @@ for (const width of [320, 390, 438, 820, 1440]) for (const theme of ['light', 'd
     await scroll.hover();
     await page.mouse.wheel(3000, 0);
     const more = shelf.getByRole('status', { name: '正在加载更多书籍' });
-    await expect(more.locator('.cover-shimmer')).toHaveCount(1);
+    await expect(more.locator('.skeleton-cover-shimmer')).toHaveCount(1);
     await page.mouse.wheel(3000, 0);
     await expect(more).toBeInViewport({ ratio: 1 });
     await expect(shelf.locator('.book-button')).toHaveCount(6);

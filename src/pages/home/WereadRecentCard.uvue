@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import PublicImage from '../../components/PublicImage.uvue';
+import WereadBookCover from './WereadBookCover.uvue'
 import { pushPage } from '../../services/page-push.ts'
 import HorizontalScroll from '../../components/HorizontalScroll.uvue'
-import { publicImageUrl } from '../../services/image-path.ts';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BusinessIcon from '../../components/BusinessIcon.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
@@ -321,11 +320,7 @@ async function openBook(book, webOnly = false) {
         <view v-for="column in columns" :key="column[0].bookId" class="book-column" :style="columnStyle">
           <view v-for="book in column" :key="book.bookId" class="book-row-wrap" :style="itemStyle">
             <button hover-class="none" class="book-row book-button home-card-drag-area" role="button" :aria-label="'在微信读书打开：' + book.title" :disabled="!!opening" @click.stop="openBook(book)">
-              <view class="book-cover" :style="coverStyle">
-                <PublicImage v-if="publicImageUrl(book.cover)" class="cover-image" :src="publicImageUrl(book.cover)" mode="aspectFill" />
-                <view v-else class="cover-fallback"><BusinessIcon card-key="section.weread" :size="20" /></view>
-                <view class="cover-frame" :class="{ 'cover-frame-dark': isDark }" aria-hidden="true" />
-              </view>
+              <WereadBookCover :size="coverStyle" :cover="book.cover" />
             </button>
             <view v-if="opening === book.bookId" class="book-action"><LoadingIndicator inline-ring label="正在打开书籍" /></view>
             <button hover-class="none" v-if="webFallback === book.bookId" class="web-fallback" role="button" aria-label="网页版阅读" @click.stop="openBook(book, true)"><AppIcon name="ant-design:export-outlined" :size="16" :color="themePalette().accentColor" /></button>
@@ -335,9 +330,7 @@ async function openBook(book, webOnly = false) {
           :aria-label="loadingMore ? '正在加载更多书籍' : '正在加载最近阅读'" @click.stop>
           <view v-for="column in placeholderColumns" :key="column" class="book-column" :style="columnStyle">
             <view v-for="row in layout.rows" :key="row" class="book-row" :style="itemStyle">
-              <view class="book-cover skeleton" :class="{ 'skeleton-dark': isDark }" :style="coverStyle">
-                <view class="cover-shimmer" :class="{ 'cover-shimmer-dark': isDark }" />
-              </view>
+              <WereadBookCover :size="coverStyle" pending />
             </view>
           </view>
         </view>
@@ -352,7 +345,6 @@ async function openBook(book, webOnly = false) {
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing-tokens' as *;
-@use '../../styles/skeleton' as skeleton;
 .weread-card { box-sizing: border-box; position: relative; background-color: #ffffff; border: 1px solid #e8e8ed; border-radius: 14px; overflow: hidden; }
 .weread-card-dark { background-color: #1c1e22; border-color: #303238; }
 .weread-heading { position: relative; height: $space-controlMin; padding: 0 $space-card; flex-direction: row; align-items: center; }
@@ -374,16 +366,6 @@ async function openBook(book, webOnly = false) {
 .book-row-wrap { position: relative; min-width: 0; flex-shrink: 0; }
 .book-row { box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
 .book-button { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; @include button-background(transparent); text-align: center; }
-.skeleton { @include skeleton.shape; }
-.skeleton-dark { @include skeleton.dark; }
-.cover-shimmer { @include skeleton.sweep; }
-.cover-shimmer-dark { @include skeleton.sweep-dark; }
-@include skeleton.sweep-motion('.cover-shimmer');
-.book-cover { position: relative; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-.cover-image, .cover-fallback { width: 100%; height: 100%; }
-.cover-frame { position: absolute; top: 0; right: 0; bottom: 0; left: 0; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.11); border-radius: 8px; pointer-events: none; }
-.cover-frame-dark { border-color: rgba(255, 255, 255, 0.16); }
-.cover-fallback { align-items: center; justify-content: center; background-color: #88888822; }
 .caption { @include type-style('caption'); color: $text-secondary-light; }
 .caption-dark { color: $text-secondary-dark; }
 .text-dark { color: #ececf0; }
