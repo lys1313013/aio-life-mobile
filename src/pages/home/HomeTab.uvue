@@ -16,6 +16,7 @@ import WereadRecentCard from './WereadRecentCard.uvue'
 import WereadStatsCard from './WereadStatsCard.uvue'
 import QuickNavEditor from './QuickNavEditor.uvue'
 import HomeCardSortCell from './HomeCardSortCell.uvue'
+import ExerciseTrend from './ExerciseTrend.uvue'
 import HomeListSkeleton from './HomeListSkeleton.uvue'
 import { useHomeCardOrder } from './services/use-home-card-order.ts'
 import { mergeVisibleCardOrder } from './services/home-card-order.ts'
@@ -67,6 +68,7 @@ import type {
   QuickLink,
   Thought,
   WatchedTask,
+  ExerciseItem,
   ExercisePage,
   Commit,
   Category,
@@ -178,6 +180,7 @@ const homeInstance = getCurrentInstance()
 let dashboardScrollTop = 0
 let scrollBeforeHide: number | null = null
 function dashboardScrolled(event) {
+  hideTrend()
   cardOrder.scrolled(event)
   if (!cardOrder.dragging.value) onTabScroll(event)
   if (pageShown && Number.isFinite(event.detail.scrollTop)) {
@@ -300,7 +303,7 @@ function sectionHeight(section: string) {
       : Math.max(1, states.thoughts.loaded ? thoughts.value.length : 2) * thoughtRowHeight
     return Math.min(limit, inset + body)
   }
-  if (section === 'exercise') return Math.min(limit, inset + Math.max(1, states.exercise.loaded ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) : 3) * 40)
+  if (section === 'exercise') return Math.min(limit, inset + Math.max(1, states.exercise.loaded ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) : 3) * spacing.controlMin)
   if (section === 'commits') return Math.min(limit, inset + Math.max(1, states.commits.loaded ? commits.value.length : 2) * commitRowHeight.value)
   return limit
 }
@@ -464,7 +467,7 @@ function finishCardSwipe(key: string, event) {
   const distance = cardTouchY[key] - (event.changedTouches[0]?.clientY || 0)
   const inset = sectionInset(key)
   const rowsHeight = key === 'exercise'
-    ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) * 40
+    ? exercise.value.days.reduce((count, day) => count + day.items.length, 0) * spacing.controlMin
     : commits.value.length * commitRowHeight.value
   // 内容不足一屏时没有 scrolltolower，仍支持在卡片上向上滑动加载。
   if (distance > 40 && rowsHeight <= sectionHeight(key) - inset) maybeLoadMore(key)
@@ -1242,28 +1245,21 @@ function weekday(date: string) {
 function shortDate(date: string) {
   return date ? date.slice(5, 16).replace('T', ' ') : ''
 }
-function trendPoints(points) {
-  const values = points.map((point) => point.count)
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  return points.map((point, index) => ({
-    x: points.length === 1 ? 60 : 4 + (index * 56) / (points.length - 1),
-    y: max === min ? 14 : 21 - ((point.count - min) / (max - min)) * 14,
-  }))
-}
-function trendLines(points) {
-  const dots = trendPoints(points)
-  return dots.slice(1).map((point, index) => {
-    const previous = dots[index]
-    const dx = point.x - previous.x
-    const dy = point.y - previous.y
-    return {
-      left: previous.x + 'px',
-      top: previous.y + 'px',
-      width: Math.sqrt(dx * dx + dy * dy) + 'px',
-      transform: 'rotate(' + (Math.atan2(dy, dx) * 180) / Math.PI + 'deg)',
-    }
-  })
+type ExerciseTrendPoints = NonNullable<ExerciseItem['trend']>
+const trendTip = ref<{ points: ExerciseTrendPoints; style: { top: string; right: string; width: string } } | null>(null)
+function hideTrend() { trendTip.value = null }
+watch([exercise, interactionDisabled, viewportWidth], hideTrend)
+function showTrend(points: ExerciseTrendPoints, touch: { x: number; y: number }) {
+  if (interactionDisabled.value) return
+  // 浮层挂在滚动区外，优先放在指尖上方，首行靠近屏幕顶部时改放下方。
+  const width = Math.min(viewportWidth.value - spacing.page * 2,
+    points.length * (spacing.controlMin + spacing.inline) + spacing.inline * 2)
+  const right = Math.max(spacing.page, Math.min(viewportWidth.value - width - spacing.page,
+    viewportWidth.value - touch.x - spacing.compactRowMin))
+  const height = typography.roles.badge.lineHeight + typography.roles['body-strong'].lineHeight + spacing.inline * 2
+  const above = touch.y - spacing.controlMin - height
+  const top = above >= (uni.getWindowInfo().safeArea?.top || 0) + spacing.page ? above : touch.y + spacing.controlMin
+  trendTip.value = { points, style: { top: top + 'px', right: right + 'px', width: width + 'px' } }
 }
 </script>
 
@@ -1466,7 +1462,7 @@ function trendLines(points) {
               :locked="states.exercise.locked" :refresh-disabled="interactionDisabled" @unlock="unlockSection('exercise')"
               navigable @navigate="openLink('/record/exercise')"
               @refresh="loadSection('exercise')"
-              ><template #actions><DashboardAction label="新增运动" @click="addExercise" /></template><template #loading><HomeListSkeleton label="正在加载运动" :rows="3" :row-height="40" single-line flush-top /></template><scroll-view scroll-y enhanced :show-scrollbar="false" class="list-scroll exercise-scroll" :lower-threshold="40" @scrolltolower="maybeLoadMore('exercise')" @touchstart="startCardSwipe('exercise', $event)" @touchend="finishCardSwipe('exercise', $event)"
+              ><template #actions><DashboardAction label="新增运动" @click="addExercise" /></template><template #loading><HomeListSkeleton label="正在加载运动" :rows="3" :row-height="spacing.controlMin" single-line flush-top /></template><scroll-view scroll-y enhanced :show-scrollbar="false" class="list-scroll exercise-scroll" @scroll="hideTrend" :lower-threshold="40" @scrolltolower="maybeLoadMore('exercise')" @touchstart="startCardSwipe('exercise', $event)" @touchend="finishCardSwipe('exercise', $event)"
                 ><view
                   v-for="day in exercise.days"
                   :key="day.date"
@@ -1478,35 +1474,10 @@ function trendLines(points) {
                     ><view class="exercise-date"><text v-if="itemIndex === 0" class="day-label" :class="themeClass('day-label')">{{ day.date.slice(5) }}</text><text v-if="itemIndex === 0" class="weekday">{{ weekday(day.date) }}</text></view><view class="exercise-details">
                       <view class="exercise-main"><CategoryIcon optional :icon="item.icon" :size="14" :color="item.color || '#5b8ff9'" /><text class="exercise-name" :class="themeClass('exercise-name')">{{ item.typeLabel }}</text><text class="exercise-count" :class="themeClass('exercise-count')">{{ item.count }}</text></view><text v-if="item.deltaCount != null" class="exercise-delta" :class="item.deltaCount > 0 ? 'delta-up' : item.deltaCount < 0 ? 'delta-down' : ''">{{ item.deltaCount > 0 ? '↑ +' + item.deltaCount : item.deltaCount < 0 ? '↓ ' + item.deltaCount : '—' }}</text>
                     </view
-                    ><view
-                      v-if="item.trend && item.trend.length"
-                      class="trend ui-ml-section"
-                      role="img"
-                      :aria-label="
-                        item.typeLabel +
-                        '最近' +
-                        item.trend.length +
-                        '次记录趋势'
-                      "
-                      ><view
-                        v-for="(line, index) in trendLines(item.trend)"
-                        :key="index"
-                        class="trend-line"
-                        :style="{
-                          ...line,
-                          backgroundColor: item.color || '#3b82f6',
-                        }"
-                      ></view
-                      ><view
-                        v-for="(point, index) in trendPoints(item.trend).slice(-1)"
-                        :key="index"
-                        class="trend-dot"
-                        :style="{
-                          left: point.x - 1 + 'px',
-                          top: point.y - 1 + 'px',
-                          backgroundColor: item.color || '#3b82f6',
-                        }"
-                      ></view></view></view></view
+                    ><ExerciseTrend v-if="item.trend && item.trend.length" :points="item.trend"
+                      :label="item.typeLabel" :color="item.color || '#3b82f6'"
+                      @show="showTrend(item.trend, $event)" @hide="hideTrend"
+                    /></view></view
                 ><view v-if="moreExercise || moreErrors.exercise" class="pagination-status">
                   <view v-if="moreExercise" class="pagination-spinner" :class="themeClass('pagination-spinner')" role="status" aria-label="正在加载更多运动" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多运动" @click="loadMore('exercise')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="themePalette().accentColor" /></button>
                 </view></scroll-view
@@ -1561,7 +1532,14 @@ function trendLines(points) {
         <BusinessCards v-if="['section.goal', 'section.anniversary', 'section.reading', 'section.membership', 'section.movie'].includes(section.cardKey)" :height="multiColumnCardHeight" :max-height="cardHeightLimit" :ref="el => { businessCardRefs[section.cardKey] = el }" :only="section.cardKey.slice(8)" :refresh-disabled="interactionDisabled" embedded @visibility="businessVisibility[section.cardKey] = $event" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @sorting="businessSorting = $event" />
         </HomeCardSortCell></view>
       </view></scroll-view
-    ><ModalMotion><TimeRecordEditor v-if="timeEditor" :record-id="timeEditor.recordId" :initial-date="timeEditor.initialDate" @close="closeTimeEditor" /></ModalMotion>
+    >
+    <view v-if="trendTip" role="tooltip" class="trend-tip" :class="themeClass('trend-tip')" :style="trendTip.style">
+      <view v-for="point in trendTip.points" :key="point.date" class="trend-reading">
+        <text class="trend-date" :class="themeClass('trend-date')">{{ point.date.slice(5) }}</text>
+        <text class="trend-count" :class="themeClass('trend-count')">{{ point.count }}</text>
+      </view>
+    </view>
+    <ModalMotion><TimeRecordEditor v-if="timeEditor" :record-id="timeEditor.recordId" :initial-date="timeEditor.initialDate" @close="closeTimeEditor" /></ModalMotion>
     <ModalMotion><RecordCreateModal v-if="recordCreateKind" :kind="recordCreateKind" :thought-id="recordCreateKind === 'think' ? thoughtEditId : ''" @close="recordCreateKind = null" @saved="handleRecordCreated" @deleted="handleThoughtDeleted" /></ModalMotion>
     <ModalMotion><WatchedTaskEditModal v-if="watchedEditor" :task="watchedEditor" @close="watchedEditor = null" @saved="handleWatchedSaved" /></ModalMotion>
     <ModalMotion>
@@ -1889,7 +1867,7 @@ flex-shrink: 0;
 @include shrink-content;
  background-color: #f4f4f5; color: #71717a; border-radius: 4px; padding: 0 $space-fieldLabel; @include type-style('chart-label');  margin-top: $space-tight; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .exercise-day { padding: 0; }
-.exercise-item { box-sizing: border-box; min-height: 40px; padding: $space-tight 0; flex-direction: row; align-items: center; }
+.exercise-item { box-sizing: border-box; min-height: $space-controlMin; flex-direction: row; align-items: center; }
 .exercise-date { width: 64px; flex-shrink: 0; margin-right: $space-inline; flex-direction: row;
 /* #ifndef APP */
 align-items: baseline;
@@ -1907,26 +1885,26 @@ align-items: flex-end;
 .exercise-delta { flex-shrink: 0; color: #92929b; @include type-style('chart-label');  margin-left: $space-inline; }
 .delta-up { color: #319d77; }
 .delta-down { color: #e26279; }
-.trend {
-  position: relative;
-  width: 64px;
-  height: 28px;
-  flex-shrink: 0;
-
-  overflow: visible;
+.trend-tip {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  flex-direction: row;
+  box-sizing: border-box;
+  padding: $space-inline;
+  border-radius: 10px;
+  background-color: $theme-overlay-light;
+  box-shadow: 0 $space-micro $space-section rgba(0, 0, 0, .18);
 }
-.trend-line {
-  position: absolute;
-  height: 1px;
-  transform-origin: left center;
-  opacity: 0.85;
+.trend-tip-dark {
+  background-color: $theme-overlay-dark;
+  border: $space-hairline solid rgba(255, 255, 255, .18);
 }
-.trend-dot {
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 2px;
-}
+.trend-reading { flex: 1; align-items: center; }
+.trend-date { @include type-style('badge'); color: $theme-text-secondary-light; }
+.trend-date-dark { color: $theme-text-secondary-dark; }
+.trend-count { @include type-style('body-strong'); color: $theme-navigation-light; }
+.trend-count-dark { color: $theme-navigation-dark; }
 .pagination-status { height: 44px; flex-shrink: 0; align-items: center; justify-content: center; }
 .pagination-spinner { width: 14px; height: 14px; border: 2px solid $theme-accent-light; border-top-color: transparent; border-radius: 7px; animation: pagination-spin 0.8s linear infinite; }
 .pagination-spinner-dark { border-color: $theme-accent-dark; border-top-color: transparent; }

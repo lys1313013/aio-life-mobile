@@ -204,3 +204,63 @@ test('最近提交在卡片内部上滑加载下一页', async ({ page }) => {
   expect(pages).toEqual([1,2]);
   await expect(page.getByRole('button',{name:'加载更多提交',exact:true})).toHaveCount(0);
 });
+
+for (const [width, theme] of [[390, 'dark'], [320, 'light']]) {
+  test(`运动折线长按显示日期和次数，松手或取消收起且不触发整卡排序 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    const { homeCardFixture } = require('./home-card-fixture');
+    const cards = homeCardFixture().map(card => ({ ...card, isEnabled: Number(['section.exercise', 'section.thoughts'].includes(card.cardKey)) }));
+    // 窄屏把运动排在第一张，覆盖指尖上方没有提示空间的场景。
+    if (width === 320) {
+      cards.find(card => card.cardKey === 'section.exercise').sortOrder = 0;
+      cards.sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+    const ok = data => ({ json: { code: 0, message: null, data } });
+    const trend = [60, 103, 25, 25, 17].map((count, index) => ({ count, date: '2026-12-' + (21 + index) }));
+    const days = [
+      { date: '2026-12-25', items: [{ exerciseTypeId: '1', typeLabel: '散步', count: 17, deltaCount: -8, color: '#80bd13', trend }] },
+      { date: '2026-12-24', items: [{ exerciseTypeId: '2', typeLabel: '俯卧撑', count: 32, trend: [{ date: '2026-12-24', count: 32 }] }] },
+    ];
+    apiMock({
+      'GET /api/user/info': ok({ id: '1', nickname: '测试用户' }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/menu/all': ok([]),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {} }),
+      'GET /api/message/unread-count': ok({ count: 0 }),
+      'GET /api/home/cards': ok(cards),
+      'GET /api/dashboard/tasks': ok([]),
+      'GET /api/thought/dashboard': ok([{ id: '1', content: '模拟闪念', createTime: '2026-12-25 12:00:00' }]),
+      'GET /api/exerciseRecord/dashboardSummary': ok({ hasMore: false, days }),
+    });
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-trend-fixture'));
+    await page.goto('/#/pages/home/index');
+    await expect(page.getByText('模拟闪念')).toBeVisible();
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    const tip = page.getByRole('tooltip');
+    for (const { items: [item] } of days) {
+      const chart = page.getByRole('img', { name: new RegExp(item.typeLabel + '最近') });
+      await expect(chart).toBeVisible();
+      const box = await stableBox(chart);
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await expect(tip).toBeVisible();
+      await expect(tip.locator('.trend-date')).toHaveText(item.trend.map(p => p.date.slice(5)));
+      await expect(tip.locator('.trend-count')).toHaveText(item.trend.map(p => String(p.count)));
+      await expect(page.locator('.home-sort-lifted')).toHaveCount(0);
+      const rect = await stableBox(tip);
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      if (width === 320 && item.trend.length === 5) expect(rect.y).toBeGreaterThanOrEqual(box.y + box.height);
+      else expect(rect.y + rect.height).toBeLessThanOrEqual(box.y);
+      expect(await stableBox(chart)).toEqual(box);
+      await page.screenshot({ path: info.outputPath('trend-' + item.exerciseTypeId + '.png') });
+      await touch.send('Input.dispatchTouchEvent', { type: item.trend.length === 1 ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+      await expect(tip).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    await touch.detach();
+  });
+}
