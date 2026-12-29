@@ -32,18 +32,29 @@ function swipe(dx: number, dy: number) {
   suppressTapUntil = Date.now() + 350;
   step(-Math.sign(dx));
 }
+// 微信的 catchtouchstart 会吞掉子按钮的 tap。其他端仍隔离整段手势，避免带动外层翻页。
+function isolateTouch(event) {
+  // #ifndef MP-WEIXIN
+  event.stopPropagation?.();
+  // #endif
+}
 function touchStart(event) {
+  isolateTouch(event);
   const point = event.touches[0];
   touchOrigin = swipeEnabled.value && event.touches.length === 1 && point
     ? { x: point.clientX, y: point.clientY } : null;
 }
 function touchEnd(event) {
+  isolateTouch(event);
   const start = touchOrigin;
   touchOrigin = null;
   const point = event.changedTouches[0];
   if (start && point && event.touches.length === 0) swipe(point.clientX - start.x, point.clientY - start.y);
 }
-function touchCancel() { touchOrigin = null; }
+function touchCancel(event) {
+  isolateTouch(event);
+  touchOrigin = null;
+}
 function select(index: number) {
   if (Date.now() >= suppressTapUntil) emit('change', index);
 }
@@ -66,7 +77,7 @@ onUnmounted(() => release?.());
 
 <template>
   <view ref="root" class="pager-tabs" :class="{ 'pager-tabs-section': !inline }"
-    @touchstart.stop="touchStart" @touchend.stop="touchEnd" @touchcancel.stop="touchCancel" @mousedown.stop @wheel.stop>
+    @touchstart="touchStart" @touchend="touchEnd" @touchcancel="touchCancel" @mousedown.stop @wheel.stop>
     <!-- 只在标签组件里读取进度，避免每帧重新渲染列表。长分类栏保留原生横向浏览。 -->
     <CategoryTabs variant="glass" frameless center-active :track-text="!multiple" :multiple="multiple" :equal-width="equalWidth"
       :items="items" :current="current" :progress="motion?.progress" :indicator-motion="motion?.slide"
