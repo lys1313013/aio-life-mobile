@@ -10,7 +10,8 @@ import { useQuickNavDrag } from './services/use-quick-nav-drag.ts'
 import { request } from '../../services/api.ts'
 import { loadQuickNavCandidates } from '../../services/quick-nav-candidates.ts'
 import { saveLifeQuickLinks } from '../../services/life.ts'
-import { QUICK_NAV_MAX } from '../../services/life-catalog.ts'
+import { refreshSearchKeywords, searchKeywords } from '../../services/menu-search.ts'
+import { QUICK_NAV_MAX, searchMenus } from '../../services/life-catalog.ts'
 import { menuVisuals } from '../../services/menu-visuals.ts'
 import { isDark, themeClass } from '../../services/theme.ts'
 import type { QuickLink } from '../../services/dashboard.ts'
@@ -38,9 +39,9 @@ const drag = useQuickNavDrag({
   },
   dragging: value => emit('dragging', value),
 })
-const choices = computed(() => candidates.value.filter(item =>
-  !draft.value.some(saved => saved.menuId === item.menuId) &&
-  (item.title + ' ' + (item.parentTitle || '')).toLowerCase().includes(query.value.trim().toLowerCase()),
+const choices = computed(() => searchMenus(
+  candidates.value.filter(item => !draft.value.some(saved => saved.menuId === item.menuId)),
+  query.value, searchKeywords.value,
 ))
 // 与 Web 选择器相同，按接口返回的父菜单归组，不在每一行重复父菜单名称。
 const choiceGroups = computed(() => {
@@ -81,6 +82,7 @@ async function loadCandidates() {
 function openPicker() {
   drag.cancel()
   picking.value = true
+  void refreshSearchKeywords()
   void loadCandidates()
 }
 onMounted(() => { if (props.startPicker && draft.value.length === 0) openPicker() })

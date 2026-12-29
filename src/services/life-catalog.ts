@@ -238,19 +238,47 @@ export function buildCatalog(candidates, preferences) {
   return result;
 }
 
-export function catalogSections(catalog, query = "") {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+function normalized(value) {
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+// 与 Web 使用同一优先级。多词必须全部命中，同级保持服务端菜单顺序。
+export function searchMenus(catalog, query, keywords = null) {
+  const key = normalized(query);
+  if (!key) return catalog;
+  const words = key.split(" ");
+  const results = [];
+  for (const item of catalog) {
+    if (keywords && !keywords.has(item.menuId)) continue;
+    const title = normalized(item.title);
+    const aliases = (keywords?.get(item.menuId) ?? item.searchKeywords ?? []).map(normalized);
+    const parent = normalized(item.parentTitle || "");
+    const parentAliases = (item.ancestors || []).flatMap(group => keywords?.get(group.menuId) || []).map(normalized);
+    const score = word => {
+      if (title === word) return 5;
+      if (aliases.includes(word)) return 4;
+      if (title.includes(word)) return 3;
+      if (aliases.some(alias => alias.includes(word))) return 2;
+      return parent.includes(word) || parentAliases.some(alias => alias.includes(word)) ? 1 : 0;
+    };
+    const rank = words.length === 1 ? score(key) : Math.max(score(key), Math.min(...words.map(score)));
+    if (rank) results.push({ item, rank });
+  }
+  return results.sort((a, b) => b.rank - a.rank).map(row => row.item);
+}
+
+export function catalogSections(catalog, query = "", keywords = null) {
   const roots = [];
   const groups = new Map();
-  for (const item of catalog) {
-    // 先过滤再分组和搜索，缓存的目录也生效。保留原始菜单供快捷导航与菜单锁使用。
-    if (item.path === MCP_TOOLS_MENU || item.path === API_KEYS_MENU || adminCategoryMenus.includes(item.path)) continue;
-    if (["/pages/records/categories", "/pages/categories/index", "/pages/messages/index"].includes(nativeDestination(item.path))) continue;
-    if (!words.every((word) =>
-      (item.title + " " + (item.parentTitle || "")).toLowerCase().includes(word))) continue;
+  // 快捷导航和菜单锁仍使用原目录，搜索只能缩小当前可展示范围。
+  const visible = catalog.filter(item =>
+    item.path !== MCP_TOOLS_MENU && item.path !== API_KEYS_MENU && !adminCategoryMenus.includes(item.path)
+    && !["/pages/records/categories", "/pages/categories/index", "/pages/messages/index"].includes(nativeDestination(item.path)),
+  );
+  for (const item of searchMenus(visible, query, keywords)) {
     let siblings = roots;
     // 搜索结果直达叶子；平时完整保留服务端配置的子菜单层级。
-    const ancestors = words.length ? item.ancestors.slice(0, 1) : item.ancestors;
+    const ancestors = query.trim() ? item.ancestors.slice(0, 1) : item.ancestors;
     for (const parent of ancestors) {
       let group = groups.get(parent.menuId);
       if (!group) {

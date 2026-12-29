@@ -3,8 +3,8 @@ import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
 import { session } from './session.ts'
 
-// 生活用品上线后首次打开重新拉取菜单，避免旧目录在有效期内缺少新入口。
-const storageKey = 'aio-life-mobile.life-catalog.v7'
+// 升级后首次打开重新拉取带搜索词的目录。
+const storageKey = 'aio-life-mobile.life-catalog.v8'
 // 目录先展示缓存，超过 60 分钟再后台校验；只保存登录指纹。
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000
 let snapshot: any[] | null = null

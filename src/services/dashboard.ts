@@ -18,6 +18,7 @@ export interface OverviewCard {
   locked?: boolean
 }
 export interface QuickLink {
+  searchKeywords?: string[]
   menuId: string
   title: string
   parentTitle?: string

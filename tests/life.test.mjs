@@ -8,6 +8,7 @@ const source = await readFile(
 const {
   buildCatalog,
   catalogSections,
+  searchMenus,
   nativeDestination,
   nativeMenuTitle,
   lockedMenuPaths,
@@ -195,4 +196,21 @@ test("AI 接入和密钥从全部目录与搜索移除，保留原生路由、�
     assert.deepEqual(lockedMenuPaths(url, locks, [entry.menuId]), [entry.path]);
     assert.equal(visibleQuickLinks([{ menuId: entry.menuId, isEnabled: 1 }], catalog)[0].path, entry.path);
   }
+});
+
+test('搜索词来自菜单，精确名称、完整别名、名称包含、别名包含、分组依次命中', () => {
+  const entries = [
+    { title: "一", parentTitle: "记账", menuId: "1" },
+    { title: "二", searchKeywords: ["日常记账"], menuId: "2" },
+    { title: "记账本", menuId: "3" },
+    { title: "支出", searchKeywords: ["记账", "记一笔"], parentTitle: "财务", menuId: "4" },
+    { title: "记账", menuId: "5" },
+    { title: "收入", searchKeywords: ["记账"], menuId: "6" },
+  ];
+  const ids = (query, snapshot) => searchMenus(entries, query, snapshot).map(row => row.menuId);
+  assert.deepEqual(ids(" 记账 "), ["5", "4", "6", "3", "2", "1"]);
+  assert.deepEqual(ids("财务   记一笔"), ["4"]);
+  assert.deepEqual(ids("记账", new Map([["4", []]])), []);
+  assert.deepEqual(ids("ＶｉＰ", new Map([["4", ["vip"]]])), ["4"]);
+  assert.equal(searchMenus(entries, " "), entries);
 });

@@ -29,6 +29,7 @@ const entries = [
   ["hidden", "/record/private", "隐藏功能", "mdi:note-text-outline"],
   ["home", "/custom-home", "主页", "lucide:home"],
   ["about", "/vben-admin/about", "关于", "lucide:copyright"],
+  ["import", "/finance/import", "账单导入", "mdi:import"],
 ].map(([menuId, path, title, icon]) => ({ menuId, path, title, icon }));
 const leaf = (id) => ({ id, title: entries.find((item) => item.menuId === id).title, children: [] });
 const menuTree = [
@@ -36,7 +37,7 @@ const menuTree = [
   { id: "records", title: "我的记录", children: ["read", "exercise", "weread", "think", "memo", "movie", "video"].map(leaf) },
   { id: "assets", title: "资产", children: [
     { id: "finance", title: "我的账本", children: [
-      { id: "cash", title: "收支", children: [leaf("income"), leaf("expense")] }, leaf("cards"),
+      { id: "cash", title: "收支", children: [leaf("income"), leaf("expense")] }, leaf("cards"), leaf("import"),
     ] }, ...["membership", "wardrobe", "device"].map(leaf),
   ] },
   { id: "coding", title: "开发记录", children: [leaf("github"), leaf("leetcode")] },
@@ -66,6 +67,9 @@ async function setup(page, options = {}) {
         data = { id: "fixture-user", nickname: "目录测试用户" };
       if (path === "/api/quick-nav/candidates")
         data = options.empty ? [] : entries;
+      if (path === "/api/menu/search-keywords") {
+        data = { version: "1", items: entries.map(({ menuId }) => ({ menuId, searchKeywords: menuId === "9223372036854775807" ? ["时间记录"] : [] })) };
+      }
       if (path === "/api/menu/preferences")
         data = { menus: options.empty ? [] : menuTree, hiddenMenuIds: ["hidden"] };
       if (path === "/api/quick-nav/my") {
@@ -171,7 +175,23 @@ test("配置的菜单树支持嵌套返回、搜索直达与原生业务路由",
   page,
   context,
 }) => {
-  await setup(page);
+  const versions = [];
+  await setup(page, {
+    intercept: async (route, path) => {
+      if (path !== "/api/menu/search-keywords") return false;
+      const params = new URL(route.request().url()).searchParams;
+      versions.push(params.get("version"));
+      const words = {
+        expense: versions.length === 1 ? ["记账", "记一笔"] : ["花销"],
+        income: ["记账"], import: ["记账"], cards: ["信用卡"], movie: ["看电影"], membership: ["订阅"],
+        "9223372036854775807": ["时间记录"], hidden: ["记账"],
+      };
+      await route.fulfill({ json: { code: 0, data: { version: String(versions.length),
+        items: entries.map(({ menuId }) => ({ menuId, searchKeywords: words[menuId] || [] })),
+      } } });
+      return true;
+    },
+  });
   await expect(page.locator(".life-tile").filter({ hasText: "主页" })).toHaveCount(0);
   await expect(page.locator(".life-tile").filter({ hasText: "关于" })).toHaveCount(0);
   await expect(page.locator(".life-section-title")).toHaveText(["日常安排", "我的记录", "资产", "开发记录"]);
@@ -189,7 +209,22 @@ test("配置的菜单树支持嵌套返回、搜索直达与原生业务路由",
   await expect(page.getByRole("button", { name: "银行卡", exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "关闭功能组" }).click();
   await page.getByRole("button", { name: "展开搜索", exact: true }).click();
-  await page.locator('[aria-label="搜索功能"] input').fill("支出");
+  const search = page.locator('[aria-label="搜索功能"] input');
+  for (const [query, names] of Object.entries({
+    记账: ["收入", "支出", "账单导入"], 记一笔: ["支出"], 时间记录: ["时迹"], 信用卡: ["银行卡"], 看电影: ["观影"], 订阅: ["会员"],
+  })) {
+    await search.fill(query);
+    await expect(page.locator(".life-directory-tile")).toHaveText(names);
+  }
+  await search.fill("");
+  await search.press("Tab");
+  await page.getByRole("button", { name: "展开搜索", exact: true }).click();
+  await search.fill("花销");
+  await expect(page.locator(".life-directory-tile")).toHaveText(["支出"]);
+  expect(versions).toEqual([null, "1"]);
+  await search.fill("记一笔");
+  await expect(page.getByText("未找到相关功能")).toBeVisible();
+  await search.fill("支出");
   await expect(
     page.getByRole("button", { name: "支出" }),
   ).toBeVisible();
@@ -729,7 +764,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await picker.screenshot({ path: testInfo.outputPath('picker-search.png') });
     await search.fill('不存在的菜单');
     await expect(picker.getByText('暂无可添加的功能')).toBeVisible();
-    await search.fill('时迹');
+    await search.fill('时间记录');
     await add.click();
     await expect(add).toHaveCount(0);
     await picker.getByRole('button', { name: '完成添加', exact: true }).click();
