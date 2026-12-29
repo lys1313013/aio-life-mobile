@@ -43,7 +43,7 @@ struct TimeWidgetView: View {
                 HStack(spacing: TimeStyle.inline) {
                     let visual = state.snapshot?.visual
                     TimeGlyph(name: visual?.icon, fallback: "mdi_history",
-                              color: WidgetInk.raw(visual?.iconColor, fallback: TimeStyle.accentColor),
+                              color: WidgetInk.raw(visual?.iconColor, fallback: TimeStyle.infoColor),
                               side: TimeStyle.labelHeight)
                     Text("时迹").font(TimeStyle.heading)
                 }.frame(minWidth: TimeStyle.controlMin, minHeight: TimeStyle.controlMin)

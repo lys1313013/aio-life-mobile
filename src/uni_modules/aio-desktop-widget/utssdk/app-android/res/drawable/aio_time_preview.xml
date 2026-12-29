@@ -4,8 +4,8 @@
     <path android:fillColor="@color/aio_navigationColor" android:pathData="M16,16h48v10H16z"/>
     <path android:fillColor="@color/aio_accentColor" android:pathData="M218,16h46v9h-46zM273,20h6v-6h2v6h6v2h-6v6h-2v-6h-6z"/>
     <path android:pathData="M18,46V194" android:strokeWidth="6" android:strokeColor="@color/aio_skeletonColor" />
-    <path android:pathData="M96,81a39,39 0,1 1,-0.1,0" android:strokeWidth="17" android:strokeColor="@color/aio_accentColor"/>
+    <path android:pathData="M96,81a39,39 0,1 1,-0.1,0" android:strokeWidth="17" android:strokeColor="@color/aio_infoColor"/>
     <path android:pathData="M96,81a39,39 0,0 1,19.5,72.77" android:strokeWidth="17" android:strokeColor="#11B8B8"/>
-    <path android:pathData="M184,66h95M184,138h95" android:strokeWidth="12" android:strokeColor="@color/aio_accentColor"/>
+    <path android:pathData="M184,66h95M184,138h95" android:strokeWidth="12" android:strokeColor="@color/aio_infoColor"/>
     <path android:pathData="M184,102h95M184,174h95" android:strokeWidth="12" android:strokeColor="#11B8B8"/>
 </vector>

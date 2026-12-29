@@ -128,7 +128,7 @@ internal fun renderTime(ctx: Context, ids: IntArray, state: String, data: JSONOb
         }
         val total = if (data == null) "" else duration(data.getInt("total"))
         val icon = data?.optString("menuIcon")?.ifBlank { null } ?: "mdi:history"
-        val color = widgetInk(data?.optString("menuColor").orEmpty(), ctx.widgetColor("accentColor"))
+        val color = widgetInk(data?.optString("menuColor").orEmpty(), ctx.widgetColor("infoColor"))
         views.setImageViewBitmap(res("icon"), TimeIcons.get(ctx, icon, color, 16))
         link("day", if (data == null) action else "day", "今日时迹 $total")
         show("body", data != null)

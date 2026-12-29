@@ -37,7 +37,7 @@ export function prepareWidget() {
     tokens.push(`    static let ${key} = Font.system(size: ${size}, weight: .${weight >= 500 ? 'medium' : 'regular'})`);
     tokens.push(`    static let ${key}Height: CGFloat = ${lineHeight}`);
   }
-  for (const key of ['navigationColor', 'accentColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor', 'backgroundColor']) {
+  for (const key of ['navigationColor', 'accentColor', 'infoColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor', 'backgroundColor']) {
     tokens.push(`    static let ${key} = WidgetInk.pair("${theme.light[key]}", "${theme.dark[key]}")`);
   }
   fs.writeFileSync(path.join(host, 'Widgets', 'TimeStyle.swift'), [...tokens, '}', ''].join('\n'));

@@ -39,7 +39,7 @@ export function prepareTimeWidget(stage) {
   for (const [key, role] of [['axis', 'chart-label'], ['annotation', 'timeline-small'], ['total', 'body-strong'], ['wheelNumber', 'metric']]) {
     dims.push(`<dimen name="aio_${key}">${roles[role].size}sp</dimen>`);
   }
-  const colors = mode => ['navigationColor', 'accentColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor', 'backgroundColor']
+  const colors = mode => ['navigationColor', 'accentColor', 'infoColor', 'secondaryTextColor', 'surfaceColor', 'skeletonColor', 'backgroundColor']
     .map(key => `<color name="aio_${key}">${theme[mode][key]}</color>`);
   values('values', [...styles, ...dims, ...colors('light')]);
   values('values-night', colors('dark'));
