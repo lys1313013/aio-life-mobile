@@ -12,6 +12,7 @@ import { weixinOutput } from './scripts/weixin-output.mjs';
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  const apiTarget = env.AIO_API_PROXY_TARGET || 'http://127.0.0.1:45678';
   // Freeze the package timestamp at build time, independent of the build host's timezone.
   const buildTime = command === 'build' && process.env.NODE_ENV === 'production'
     ? new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')
@@ -41,8 +42,17 @@ export default defineConfig(({ command, mode }) => {
             proxyReq.removeHeader('x-leetcode-cookie');
           }),
         },
+        // 和生产网关使用同一条 Java 插画路径，不携带业务凭据。
+        '/assets/home-scenes/': {
+          target: apiTarget, changeOrigin: true,
+          rewrite: path => '/api' + path,
+          configure: proxy => proxy.on('proxyReq', request => {
+            request.removeHeader('authorization');
+            request.removeHeader('cookie');
+          }),
+        },
         '/api': {
-          target: env.AIO_API_PROXY_TARGET || 'http://127.0.0.1:45678',
+          target: apiTarget,
           changeOrigin: true,
         },
       },

@@ -3,6 +3,14 @@ const { safePath, createRecorder } = require('./diagnostics.cjs');
 
 // 所有 spec 使用此入口。监听器不改变路由、时钟、超时或断言结果。
 const test = base.test.extend({
+  // 单仓 E2E 不依赖 Java 源站。只替换版本化问候栏资源，页面级路由可覆盖它模拟失败。
+  homeArtwork: [async ({ context }, use) => {
+    const path = /^https?:\/\/[^/]+\/assets\/home-scenes\/v[1-9]\d*\/[a-z-]+\/[a-z]+\.webp$/;
+    const body = Buffer.from('UklGRiwAAABXRUJQVlA4TCAAAAAvg0M6AAdQkpKUpP8BAUnS//9hRP8z/vOf//znP/93Cg==', 'base64');
+    const scene = route => route.fulfill({ contentType: 'image/webp', body });
+    await context.route(path, scene);
+    try { await use(); } finally { await context.unroute(path, scene); }
+  }, { auto: true }],
   // 仅持续模拟 GET 故障的用例启用虚拟时钟。逐步推进退避，给每次网络响应留出处理机会。
   waitForGetFailure: async ({ page }, use) => {
     await page.clock.install();

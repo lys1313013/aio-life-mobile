@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { homeScene } from './services/home-scene.ts'
+import { useImageSource } from '../../services/use-image-source.ts'
+
+const props = defineProps<{
+  timestamp: number
+  nickname: string
+  height: number
+  width: number
+  compact: boolean
+  active: boolean
+  refreshing: boolean
+}>()
+const scene = computed(() => homeScene(props.timestamp))
+const greeting = computed(() => {
+  const name = props.nickname.trim()
+  return scene.value.greeting + (!scene.value.holiday && name ? '，' + name : '')
+})
+// 正式 H5、App、微信共用同一个公开资源地址；本地 H5 和自托管 H5 默认同源。
+let origin = 'https://aiolife.top'
+// #ifdef WEB
+if (window.location.hostname !== 'mobile.aiolife.top') origin = ''
+// #endif
+origin = (import.meta.env.VITE_HOME_SCENE_ORIGIN || origin).replace(/\/$/, '')
+
+const imageStyle = computed(() => ({ width: props.width + 'px', height: props.height + 'px' }))
+const address = ref('')
+const { source, failed, load, imageLoad, imageError } = useImageSource(() => ({ publicSrc: address.value }))
+// 只在首页可见时换图。未加载或失败时用配套底色承载文字，返回或下拉可重试。
+watch([() => scene.value.path, () => props.active, () => props.refreshing], () => {
+  if (!props.active) return
+  const url = origin + scene.value.path
+  if (address.value !== url) address.value = url
+  else if (failed.value) void load()
+}, { immediate: true })
+</script>
+<template>
+  <view class="scene-header" :style="{ height: height + 'px', backgroundColor: scene.background }">
+    <image v-if="source" :key="address" class="scene-picture" :style="imageStyle"
+      :src="source" mode="scaleToFill" aria-hidden="true" @load="imageLoad" @error="imageError" />
+    <view class="scene-copy">
+      <text class="scene-title" :class="{ 'scene-title-small': compact }" :style="{ color: scene.color }"
+        :max-lines="1">{{ greeting }}</text>
+      <text class="scene-date" :style="{ color: scene.dateColor }" :max-lines="1">{{ scene.date }}</text>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+
+.scene-header {
+  position: relative;
+  flex-shrink: 0;
+  justify-content: center;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.scene-picture { position: absolute; right: 0; bottom: 0; }
+.scene-copy { width: 45%; padding-left: $space-modal; box-sizing: border-box; }
+.scene-title {
+  @include type-style('heading');
+  font-weight: type-weight('strong');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.scene-title-small { @include type-style('title'); font-weight: type-weight('strong'); }
+.scene-date { @include type-style('label'); margin-top: $space-detail; }
+</style>

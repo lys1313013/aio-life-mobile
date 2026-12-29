@@ -1,0 +1,119 @@
+const { test, expect } = require('./support/test');
+const { dashboardFixture } = require('./fixtures');
+const spacing = require('../../src/styles/spacing.json');
+
+async function home(page, apiMock, nickname, time) {
+  await page.clock.install({ time: new Date(time) });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'scene-fixture'));
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const tasks = [
+    ['READ', '今日阅读', '11分', '连续阅读', '66 天', 'svg:weread'],
+    ['EXERCISE', '今日运动', '0', '连续运动', '0 天', 'mdi:run'],
+    ['DUOLINGO', '多邻国', '未打卡', '连续打卡', '36 天', 'svg:duolingo'],
+    ['GITHUB', 'GitHub', '66', '连续提交', '220 天', 'svg:github'],
+    ['LEETCODE', '每日一题', '未完成', '今日提交', '0', 'platform:leetcode'],
+  ].map(([type,title,value,totalTitle,totalValue,icon],i) => ({
+    type,title,value,totalTitle,totalValue,icon,valueColor: i===0||i===3?'#00b46a':'#ef4141',
+  }));
+  const cards = tasks.map(({type,title,icon},sortOrder)=>({
+    cardKey:'overview.'+type.toLowerCase(),title,icon,group:'overview',isEnabled:1,sortOrder,
+  }));
+  cards.push({cardKey:'section.time',title:'时迹',icon:'mdi:clock',group:'section',isEnabled:1,sortOrder:6});
+  apiMock({
+    'GET /api/user/info': ok({ id: 'scene-user', nickname, username: 'private-login' }),
+    'GET /api/menu/visuals': ok({ menus: [], cards:Object.fromEntries(cards.map(row=>[row.cardKey,{icon:row.icon}])), bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/home/cards': ok(cards),
+    'GET /api/dashboard/tasks': ok(tasks),
+    ...Object.fromEntries(tasks.map(t=>['GET /api/dashboard/card/'+t.type,ok(t)])),
+    'GET /api/userbinds/list': ok([]),
+    'GET /api/timeTrackerCategory/all': ok(dashboardFixture('/api/timeTrackerCategory/all')),
+    'GET /api/timeRecord/query': ok(dashboardFixture('/api/timeRecord/query')),
+  });
+  await page.goto('/#/pages/home/index');
+  await expect(page.locator('.overview-card').first()).toContainText('66 天');
+}
+
+async function expectPicture(page,key) {
+  const image = page.locator('.scene-picture img');
+  await expect(image).toHaveAttribute('src',new RegExp('/assets/home-scenes/v1/' + key + '\\.webp$'));
+  await expect.poll(()=>image.evaluate(node=>node.naturalWidth)).toBe(900);
+}
+
+test('首页插画跟随北京时间跨时段和跨年，昵称和日期随画面更新', async ({page,apiMock},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  await home(page,apiMock,'Alex','2026-07-16T10:59:30Z');
+  await expectPicture(page,'summer/sunset');
+  await expect(page.locator('.scene-title')).toHaveText('傍晚好，Alex');
+  await page.clock.fastForward(60000);
+  await expectPicture(page,'summer/evening');
+  await expect(page.locator('.scene-title')).toHaveText('晚上好，Alex');
+  await expect(page.locator('.scene-date')).toHaveText('7月16日 星期四');
+  await page.screenshot({ path:info.outputPath('evening.png') });
+  const firstTop = (await page.locator('.overview-grid').boundingBox()).y;
+  await page.clock.setSystemTime(new Date('2026-12-31T15:59:30Z'));
+  await page.clock.fastForward(60000);
+  await expectPicture(page,'new-year/midnight');
+  await expect(page.locator('.scene-title')).toHaveText('新年好');
+  await expect(page.locator('.scene-date')).toHaveText('1月1日 星期五');
+  expect((await page.locator('.overview-grid').boundingBox()).y).toBe(firstTop);
+});
+
+test('首页窄屏长昵称省略，宽屏插画保持比例，概览仍能点击', async ({page,apiMock},info)=>{
+  await page.setViewportSize({width:320,height:700});
+  await home(page,apiMock,'模拟一个很长很长的昵称用于排版测试','2026-12-29T13:00:00Z');
+  await expectPicture(page,'winter/evening');
+  for(const width of [320,390,768,1200]){
+    await page.setViewportSize({width,height:820});
+    const header = page.locator('.scene-header');
+    const contentWidth = Math.min(width, spacing.contentMax) - 2 * spacing.page;
+    await expect(header).toHaveCSS('width', contentWidth + 'px');
+    await expect(header).toHaveCSS('border-radius', '14px');
+    await expect(header).toHaveCSS('overflow', 'hidden');
+    await expect(page.locator('.scene-picture')).toHaveCSS('width', Math.min(contentWidth, 520) + 'px');
+    const title=await page.locator('.scene-title').boundingBox();
+    const scene=await header.boundingBox();
+    const firstCard=await page.locator('.overview-card').first().boundingBox();
+    expect(scene.x).toBe(firstCard.x);
+    expect(scene.y).toBe(spacing.page);
+    expect(firstCard.y - scene.y - scene.height).toBe(2 * spacing.detail);
+    expect(title.x+title.width).toBeLessThanOrEqual(scene.x+scene.width*.46);
+    const picture=await page.locator('.scene-picture').boundingBox();
+    expect(Math.abs(picture.width*104/400-picture.height)).toBeLessThan(1);
+    await page.screenshot({path:info.outputPath('scene-'+width+'.png')});
+  }
+  await page.getByRole('button',{name:'刷新今日阅读',exact:true}).click();
+  await expect(page.locator('.overview-card').first()).toContainText('11分');
+});
+
+test('无昵称时不显示登录名，节日插画优先于冬季', async ({page,apiMock},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({colorScheme:'dark'});
+  await home(page,apiMock,'','2027-02-06T12:00:00Z');
+  await expectPicture(page,'spring-festival/evening');
+  await expect(page.locator('.scene-title')).toHaveText('新春快乐');
+  await page.screenshot({path:info.outputPath('spring-festival.png')});
+  await page.clock.setSystemTime(new Date('2027-02-13T12:00:00Z'));
+  await page.clock.fastForward(60000);
+  await expectPicture(page,'winter/evening');
+  await expect(page.locator('.scene-title')).toHaveText('晚上好');
+});
+
+test('插画请求只取当前图，失败保留问候和底色，不影响概览', async ({page,apiMock},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  const images=[];
+  await page.route('**/assets/home-scenes/**', async route=>{
+    const request = route.request();
+    images.push({path:new URL(request.url()).pathname,auth:request.headers().authorization});
+    await route.fulfill({status:404,body:''});
+  });
+  await home(page,apiMock,'Alex','2026-07-16T12:00:00Z');
+  await expect.poll(()=>images.length).toBe(1);
+  await expect(page.locator('.scene-picture')).toHaveCount(0);
+  await expect(page.locator('.scene-title')).toHaveText('晚上好，Alex');
+  await expect(page.locator('.scene-header')).toHaveCSS('background-color','rgb(41, 41, 72)');
+  await expect(page.locator('.scene-date')).toHaveText('7月16日 星期四');
+  await page.screenshot({path:info.outputPath('no-picture.png')});
+  await page.clock.fastForward(60000);
+  expect(images).toEqual([{path:'/assets/home-scenes/v1/summer/evening.webp',auth:undefined}]);
+});

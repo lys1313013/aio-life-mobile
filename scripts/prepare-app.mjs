@@ -44,7 +44,7 @@ const modules = path.join(stage, 'node_modules');
 if (!fs.existsSync(modules)) fs.symlinkSync(path.join(root, 'node_modules'), modules, 'dir');
 const envFile = path.join(root, '.env.local');
 const publicEnv = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8').split(/\r?\n/)
-  .filter(line => /^VITE_(?:API_BASE_URL|WEB_API_BASE_URL)=/.test(line)).join('\n') : '';
+  .filter(line => /^VITE_(?:API_BASE_URL|WEB_API_BASE_URL|HOME_SCENE_ORIGIN)=/.test(line)).join('\n') : '';
 fs.writeFileSync(path.join(stage, '.env.local'), publicEnv + '\n');
 // 与原生工程读取同一份清单，业务代码只需要知道内嵌地图是否可用。
 const iosMapConfigured = !!manifest['app-ios'].distribute.modules['uni-map'].tencent.key.trim();

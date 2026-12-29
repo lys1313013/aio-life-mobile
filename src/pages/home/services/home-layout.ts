@@ -37,12 +37,16 @@ function timeCardLayout(cardWidth: number, wide: boolean, today: boolean): TimeC
 
 // 与首页现有响应式断点一致；App 不支持 CSS @media，直接使用窗口宽度计算。
 export function homeLayout(width: number) {
+  // 抬头原图 400 × 104，宽屏只延伸左边的纯色底，避免图片拉长或挤出首屏。
+  const contentWidth = Math.min(width, spacing.contentMax) - 2 * spacing.page
+  const sceneWidth = Math.min(contentWidth, 520)
+  const sceneHeight = Math.round(sceneWidth * 104 / 400)
   const stackedOverview = width < 360
   const sectionColumns = width >= 1200 ? 3 : width >= 768 ? 2 : 1
   const cardHeightLimit = width >= 1024 ? 280 : width >= 640 ? 250 : 240
   const sectionInset = spacing.controlMin + spacing.card + spacing.hairline * 2
   // 根据首页网格分配后的卡片内宽排列时迹、设备和衣物，宽屏多列时不能直接用屏幕宽度。
-  const gridWidth = Math.min(width, spacing.contentMax) - 2 * (spacing.page - spacing.detail)
+  const gridWidth = contentWidth + 2 * spacing.detail
   const cardViewportWidth = gridWidth / sectionColumns - 2 * (spacing.detail + spacing.hairline)
   const cardWidth = cardViewportWidth - 2 * spacing.card
   const timeCard = {
@@ -59,7 +63,7 @@ export function homeLayout(width: number) {
       : Math.round(Math.min(144, Math.max(96, tileWidth))),
   }
   return {
-    stackedOverview,
+    sceneWidth, sceneHeight, stackedOverview,
     overviewColumns: width >= 1200 ? 5 : width >= 768 ? 4 : 2,
     sectionColumns,
     sectionInset,
