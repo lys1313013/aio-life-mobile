@@ -36,7 +36,15 @@ export function pushPage(options: PushOptions) {
   const attempt = { depth: getCurrentPages().length, url, entered: false }
   pending = attempt
   function failed(error: { errMsg: string }) {
-    if (pending === attempt) resetPagePush()
+    if (pending === attempt) {
+      resetPagePush()
+      // #ifdef MP-WEIXIN
+      // 微信偶尔在目标页已打开后才回报超时。仅向仍停留在来源页的用户提示重试。
+      if (!fail && error.errMsg === 'navigateTo:fail timeout' && !attempt.entered && getCurrentPages().length === attempt.depth) {
+        uni.showToast({ title: '页面打开超时，请重试', icon: 'none' })
+      }
+      // #endif
+    }
     fail?.(error)
   }
   try {

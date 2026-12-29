@@ -99,6 +99,26 @@ test('人物详情可以立即进入同路由不同参数，跳转失败和同�
   assert.deepEqual(h.pushes.map(p => p.url), ['1', '2', '2'].map(id => '/pages/relationship/person?id=' + id))
 })
 
+test('微信进入关系图谱超时可重试，已入栈、已取消或自行处理的跳转不重复提示', () => {
+  const h = fixture()
+  const url = '/pages/relationship/index'
+  const timeout = { errMsg: 'navigateTo:fail timeout' }
+  h.pushPage({ url })
+  h.pushes[0].fail(timeout)
+  assert.deepEqual(h.notices, ['页面打开超时，请重试'])
+  assert.equal(h.pushPage({ url }), true)
+  h.enter()
+  h.pushes[1].fail(timeout)
+  h.back()
+  h.pushPage({ url })
+  h.pushes[2].fail({ errMsg: 'navigateTo:fail 已取消解锁' })
+  let handled
+  h.pushPage({ url, fail: error => { handled = error } })
+  h.pushes[3].fail(timeout)
+  assert.equal(handled, timeout)
+  assert.equal(h.notices.length, 1)
+})
+
 test('权限检查被其他导航取代后忽略旧响应，绑定引导也只跳一次', async () => {
   const h = fixture()
   const binding = '/pages/profile-settings/bindings'
