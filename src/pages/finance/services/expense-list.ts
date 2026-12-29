@@ -6,7 +6,8 @@ import type { BillOption } from './import-preview.ts';
 type Expense = {
   id: string;
   tags?: Tag[];
-  expenseTime: string;
+  expenseDate: string;
+  expenseTime?: string;
   expenseTypeId: string;
   payTypeId: string;
   bookkeepingAmount: number;
@@ -34,7 +35,7 @@ function expenseItem(row: Expense, type: BillOption | undefined, payment: BillOp
   return {
     id: row.id, row, title, cents, category, payment, tail,
     subtitle: [category, tail].filter(Boolean).join(' · '),
-    time: row.expenseTime.slice(byDay ? 11 : 0, 16),
+    time: [byDay ? '' : row.expenseDate, row.expenseTime?.slice(0, 5)].filter(Boolean).join(' '),
     icon: type?.icon, color: type?.color || '#cf773e',
     amount: billMoney(row.bookkeepingAmount),
     transaction: different ? '交易金额 ' + billMoney(row.transactionAmount!) : '',
@@ -48,7 +49,7 @@ export function expenseGroups(rows: Expense[], types: BillOption[], payments: Bi
   const methods = new Map(payments.map(payment => [payment.id, payment]));
   const groups: { key: string; label: string; cents: number; items: ExpenseItem[] }[] = [];
   for (const row of rows) {
-    const key = byDay ? row.expenseTime.slice(0, 10) : 'amount';
+    const key = byDay ? row.expenseDate : 'amount';
     let group = groups[groups.length - 1];
     if (!group || key !== group.key) {
       group = { key, label: byDay ? calendarDayLabel(key) : '', cents: 0, items: [] };

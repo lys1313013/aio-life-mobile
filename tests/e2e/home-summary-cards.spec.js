@@ -253,7 +253,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
       return {
         id: String(21 - index), bookkeepingAmount: amount, grossAmount: amount,
         remark: `明细${index + 1}：很长的收支描述需要正常换行而且不能撑宽页面`,
-        incomeDate: date, expenseTime: date + ' 10:00:00', incomeTypeId: '1', expenseTypeId: '1',
+        incomeDate: date, expenseDate: date, expenseTime: '10:00:00', incomeTypeId: '1', expenseTypeId: '1',
       };
     });
     if (params.sort === 'DATE_ASC') rows.reverse();

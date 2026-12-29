@@ -23,7 +23,7 @@ const fields = {
   person: ['name'],
   relation: ['targetPersonId'],
   income: ['grossAmount', 'incomeDate', 'incomeTypeId'],
-  expense: ['bookkeepingAmount', 'expenseTypeId', 'payTypeId', 'expenseTime'],
+  expense: ['bookkeepingAmount', 'expenseTypeId', 'payTypeId', 'expenseDate'],
   importExpense: ['expenseTypeId', 'payTypeId'],
   cardTag: ['name'],
   apiKey: ['remark'],

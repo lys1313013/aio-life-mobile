@@ -19,7 +19,7 @@ async function openLedger(page, apiMock, kind) {
   const records = types.map(({ id }, index) => ({
     id: String(index + 1), [typeKey]: id, remark: '模拟账目 ' + (index + 1),
     ...(expense ? {
-      bookkeepingAmount: 18, expenseTime: '2026-01-12 10:20:00', payTypeId: payments[index].id,
+      bookkeepingAmount: 18, expenseDate: '2026-01-12', expenseTime: '10:20:00', payTypeId: payments[index].id,
       expenseDesc: '模拟公共交通出行 ' + (index + 1), counterparty: '模拟交通公司',
     } : { grossAmount: 18, incomeDate: '2026-01-12' }),
   }));

@@ -721,7 +721,7 @@ test('账单文件缺少交易时间时可原地补全并继续导入', async ({
   await expect(button(page, '编辑')).toHaveCount(3);
   await button(page, '确认导入').click();
   await expect(button(page, '选择文件')).toBeEnabled();
-  expect(writes[0]).toContainEqual(expect.objectContaining({ transactionId: 'fixture6', expenseTime: date + ' ' + hhmm.trim() + ':00' }));
+  expect(writes[0]).toContainEqual(expect.objectContaining({ transactionId: 'fixture6', expenseDate: date, expenseTime: hhmm.trim() + ':00' }));
 });
 
 test('账单文件窄屏大额和长商户名不截断金额，加载失败重试和下拉刷新保留预览', async ({ page, apiMock }, testInfo) => {

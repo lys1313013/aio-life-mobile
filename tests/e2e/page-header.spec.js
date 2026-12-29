@@ -84,7 +84,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     const year = new Date().getFullYear();
     const types = ['餐饮美食', '交通出行', '文体活动', '日用百货'].map((dictLabel, i) => ({ id: String(i + 1), dictLabel }));
     const items = [430, 640, 480, 870, 920, 620, 550, 740, 360, 680, 890, 620].map((bookkeepingAmount, i) => ({
-      id: String(i + 1), expenseTime: `${year}-${String(12 - i).padStart(2, '0')}-01 12:00:00`,
+      id: String(i + 1), expenseDate: `${year}-${String(12 - i).padStart(2, '0')}-01`, expenseTime: '12:00:00',
       expenseTypeId: types[i % types.length].id, payTypeId: '82', bookkeepingAmount, remark: '模拟账单',
     }));
     const refresh = Promise.withResolvers();

@@ -1,3 +1,4 @@
+const { selectCalendarDate } = require('./calendar');
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { test, expect } = require('./support/test');
@@ -20,7 +21,7 @@ async function setup(page, apiMock, handlers) {
 }
 
 test('支出类型和支付方式回显图标，改选纯文字支付方式后不保留图标', async ({ page, apiMock }) => {
-  const row = { id: '701', expenseTime: '2026-10-01 09:00:00', bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
+  const row = { id: '701', expenseDate: '2026-10-01', expenseTime: '09:00:00', bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
   await setup(page, apiMock, {
     'GET /api/userDictType/getByDictType': request => ok({
       dictDetailList: new URL(request.url()).searchParams.get('dictType') === 'pay_type'
@@ -76,7 +77,7 @@ test('支出更多可填写、回显和清空退款及交易信息，连续录�
     transactionStatus: '交易状态', counterparty: '交易对方', counterpartyAcct: '对方账号',
     transactionId: '交易单号', merchantOrderNo: '商家订单号', expenseDesc: '商品说明',
   };
-  const row = { id: '9007199254741099', expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐',
+  const row = { id: '9007199254741099', expenseDate: '2026-10-01', expenseTime: '09:00:00', remark: '模拟午餐',
     ...details,
     transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99' };
   await setup(page, apiMock, {
@@ -155,6 +156,13 @@ test('支出更多可填写、回显和清空退款及交易信息，连续录�
     await button(editor, label).click();
     await button(page.getByRole('dialog', { name: '选择' + label }), option).click();
   }
+  const clock = editor.locator('uni-picker[aria-label="时间"] .form-field-picker-value');
+  await expect(clock).toHaveText('选填');
+  await clock.click();
+  await page.locator('.uni-picker-action-confirm:visible').click();
+  await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
+  const enteredTime = (await clock.innerText()).trim();
+  const date = (await button(editor, '日期').innerText()).trim();
   await editor.getByLabel('连续录入', { exact: true }).click();
   const saved = page.waitForResponse(res => res.url().endsWith('/api/expense') && res.request().method() === 'POST');
   await button(editor, '保存').click();
@@ -162,6 +170,9 @@ test('支出更多可填写、回显和清空退款及交易信息，连续录�
   await visibility('visible');
   await expect(booked).toHaveValue('');
   expect(writes).toHaveLength(3);
+  expect(writes[2]).toMatchObject({ expenseDate: date, expenseTime: enteredTime + ':00' });
+  await expect(clock).toHaveText('选填');
+  await expect(button(editor, '日期')).toHaveText(date);
   await button(editor, '更多').click();
   await expect(refund).toHaveValue('');
   for (const label of Object.values(labels)) await expect(textField(label)).toHaveValue('');
@@ -204,6 +215,9 @@ test('直接新增支出时字典失败可重试，保存失败保留草稿，�
   await expect(page.locator('.ledger-money')).toHaveText('¥12.50');
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
+  expect(writes[1].expenseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(writes[1]).not.toHaveProperty('expenseTime');
+  await expect(page.locator('.expense-row .ledger-date')).toHaveCount(0);
   expect(writes[1]).toMatchObject({ bookkeepingAmount: 12.5, expenseTypeId: '81', payTypeId: '99' });
 });
 
@@ -218,12 +232,12 @@ test('部分退款的导入请求保留原额、退款和净额', async ({ page,
   await expectSingleRefundPreview(page);
   await button(page, '确认导入').click();
   await expect(button(page, '选择文件')).toBeVisible();
-  expect(writes[0][0]).toMatchObject({ transactionAmount: 99, refundAmount: 72.6, bookkeepingAmount: 26.4 });
+  expect(writes[0][0]).toMatchObject({ expenseDate: '2026-10-01', expenseTime: '01:00:00', transactionAmount: 99, refundAmount: 72.6, bookkeepingAmount: 26.4 });
 });
 
 test('支出第二页反复取消、返回和保存保留原位，不重复查账，触底继续下一页', async ({ page, apiMock }) => {
   const rows = Array.from({ length: 105 }, (_, index) => ({
-    id: String(1000 + index), expenseTime: '2026-10-01 09:00:00', remark: '模拟午餐' + index,
+    id: String(1000 + index), expenseDate: '2026-10-01', expenseTime: '09:00:00', remark: '模拟午餐' + index,
     transactionAmount: 30, bookkeepingAmount: 30, expenseTypeId: '81', payTypeId: '99',
   }));
   const expectedRemarks = rows.map(row => row.remark);
@@ -321,3 +335,71 @@ test('支出第二页反复取消、返回和保存保留原位，不重复查�
   await expectLedgerOrder(['新增午餐', ...expectedRemarks]);
   expect(pages).toEqual([1, 2, 3, 1, 2, 3]);
 });
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`支出只记日期，区分零点，取消、清空和补填时间 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
+    await page.addInitScript(mode => localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: mode })), theme);
+    const row = { id: '9007199254741101', expenseDate: '2026-10-01', expenseTime: '00:00:00',
+      bookkeepingAmount: 18, expenseTypeId: '81', payTypeId: '99', remark: '模拟早餐' };
+    const writes = [];
+    await setup(page, apiMock, {
+      'GET /api/expense/query': () => ok({ items: [row], total: 1, totalAmount: '18.00' }),
+      'GET /api/expense/statisticsByMonth': ok([]),
+      'PUT /api/expense': request => {
+        const body = request.postDataJSON();
+        writes.push(body);
+        Object.assign(row, body);
+        if (body.expenseTime === null) delete row.expenseTime;
+        return ok(true);
+      },
+    });
+    await page.goto('/#/pages/finance/expense');
+    const edit = page.getByRole('button', { name: /^编辑支出：模拟早餐/ });
+    const editor = page.getByRole('region', { name: '编辑支出', exact: true });
+    const time = editor.locator('uni-picker[aria-label="时间"]');
+    const displayedTime = time.locator('.form-field-picker-value');
+    const clear = button(editor, '清除时间');
+    const date = button(editor, '日期');
+    await expect(edit.locator('.ledger-date')).toHaveText('00:00');
+    await edit.click();
+    await expect(displayedTime).toHaveText('00:00');
+    await expect(time).not.toHaveAttribute('aria-required', 'true');
+    await waitForMotion(page);
+    const [dateBox, timeBox, clearBox] = await Promise.all([stableBox(date), stableBox(time), stableBox(clear)]);
+    expect(dateBox.y).toBeCloseTo(timeBox.y, 0);
+    expect(timeBox.x + timeBox.width).toBeLessThanOrEqual(clearBox.x);
+    expect(clearBox.width).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: info.outputPath('midnight.png') });
+    await clear.click();
+    await expect(displayedTime).toHaveText('选填');
+    await expect(date).toHaveText('2026-10-01');
+    await expect(clear).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('date-only.png') });
+    await button(editor, '取消').click();
+    await expect(edit.locator('.ledger-date')).toHaveText('00:00');
+    expect(writes).toHaveLength(0);
+    await edit.click();
+    await clear.click();
+    await button(editor, '保存').click();
+    await expect(edit).toBeVisible();
+    await expect(edit.locator('.ledger-date')).toHaveCount(0);
+    await expect(edit).not.toHaveAttribute('aria-description', /00:00/);
+    expect(writes[0]).toEqual({ id: row.id, expenseTime: null });
+    await edit.click();
+    await expect(displayedTime).toHaveText('选填');
+    await time.click();
+    await page.locator('.uni-picker-action-cancel:visible').click();
+    await expect(displayedTime).toHaveText('选填');
+    await selectCalendarDate(page, date, '2026-10-02');
+    await expect(displayedTime).toHaveText('选填');
+    await time.click();
+    await page.locator('.uni-picker-action-confirm:visible').click();
+    await expect(displayedTime).toHaveText(/^\d{2}:\d{2}$/);
+    const enteredTime = (await displayedTime.innerText()).trim();
+    await button(editor, '保存').click();
+    await expect(edit.locator('.ledger-date')).toHaveText(enteredTime);
+    await expect(page.locator('.expense-day .day-heading')).toContainText('10月2日');
+    expect(writes[1]).toMatchObject({ expenseDate: '2026-10-02', expenseTime: enteredTime + ':00' });
+  });
+}

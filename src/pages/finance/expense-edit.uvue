@@ -112,11 +112,9 @@ async function load() {
       types.value = typeDict.dictDetailList
       payments.value = payDict.dictDetailList
     }
-    draft.value = id.value ? {
-      ...record.item, expenseTime: record.item.expenseTime || '',
-    } : {
+    draft.value = id.value ? { ...record.item } : {
       transactionAmount: '', bookkeepingAmount: '',
-      expenseTypeId: '', payTypeId: '', expenseTime: calendarToday() + ' 00:00:00', remark: '',
+      expenseTypeId: '', payTypeId: '', expenseDate: calendarToday(), expenseTime: null, remark: '',
     }
     draft.value.tags = [...(draft.value.tags || [])]
     if (draft.value.deviceId) void loadDeviceOptions()
@@ -175,7 +173,7 @@ async function save() {
     const saved = await scope.waitWrite(saveExpense(draft.value, source?.record?.item ?? null))
     if (id.value) source?.saved(saved)
     if (!id.value && continuous.value) {
-      draft.value = { ...draft.value, tags: [], transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
+      draft.value = { ...draft.value, tags: [], expenseTime: null, transactionAmount: '', bookkeepingAmount: '', refundAmount: '' }
       for (const field of expenseDetailFields) draft.value[field.key] = ''
       stageDevice(null)
       moreOpen.value = false
@@ -216,10 +214,14 @@ async function remove() {
           :options="payments" :disabled="busy" v-model="draft.payTypeId" />
       </view>
       <view class="ui-field-row">
-        <FormField compact stretch label="日期" kind="date" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
-          :model-value="draft.expenseTime.slice(0, 10)" @update:model-value="draft.expenseTime = $event + ' ' + draft.expenseTime.slice(11, 19)" />
-        <FormField compact stretch label="时间" kind="time" :required="isRequired('expense', 'expenseTime')" :disabled="busy"
-          :model-value="draft.expenseTime.slice(11, 16)" @update:model-value="draft.expenseTime = draft.expenseTime.slice(0, 10) + ' ' + $event + ':00'" />
+        <FormField compact stretch label="日期" kind="date" :required="isRequired('expense', 'expenseDate')"
+          :disabled="busy" v-model="draft.expenseDate" />
+        <view class="ui-row ui-field-stretch entry-time">
+          <FormField compact stretch label="时间" kind="time" placeholder="选填" :disabled="busy"
+            :model-value="draft.expenseTime?.slice(0, 5) || ''" @update:model-value="draft.expenseTime = $event + ':00'" />
+          <MobileButton v-if="draft.expenseTime" label="清除时间" icon="lucide:x" variant="ghost"
+            :disabled="busy" @click="draft.expenseTime = null" />
+        </view>
       </view>
       <FormField label="标签">
         <view class="ui-row">
@@ -308,6 +310,7 @@ async function remove() {
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+.entry-time { align-items: flex-end; }
 .entry-device { @include form-control.filled; display: flex; flex-direction: row; align-items: center; }
 .entry-device-dark { background-color: form-control.$soft-dark; }
 .entry-device-action {

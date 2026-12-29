@@ -99,7 +99,8 @@ function applyExpenseEdit(change: Record<string, any>) {
   if (!row || !bucket.value || state.error || displayedKind.value !== 'expense') return
   const next = { ...row, ...change }
   const cents = Math.round(Number(next.bookkeepingAmount) * 100) - Math.round(Number(row.bookkeepingAmount) * 100)
-  if (next.expenseTime !== row.expenseTime || (cents && sortOptions[sortIndex.value].key.startsWith('AMOUNT'))) return
+  if (next.expenseDate !== row.expenseDate || next.expenseTime !== row.expenseTime
+    || (cents && sortOptions[sortIndex.value].key.startsWith('AMOUNT'))) return
   if (cents) {
     const updated = (value: number) => (Math.round(value * 100) + cents) / 100
     if (kind.value === 'finance') {
@@ -258,7 +259,7 @@ function switchSort(event: { detail: { value: number | string } }) {
                 <view class="details-main"><text class="details-description" :class="{ 'details-text-dark': isDark }">{{ description(row) }}</text><text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income' }">{{ rowAmount(row) == null ? '—' : '¥' + calendarMoney(rowAmount(row)) }}</text></view>
                 <text v-if="row.counterparty && row.counterparty !== description(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.counterparty }}</text>
                 <view class="details-metadata">
-                  <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ (displayedKind === 'expense' ? row.expenseTime?.replace('T', ' ').slice(0, 16) : row.incomeDate) || '未填日期' }}</text>
+                  <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ (displayedKind === 'expense' ? [row.expenseDate, row.expenseTime?.slice(0, 5)].filter(Boolean).join(' ') : row.incomeDate) || '未填日期' }}</text>
                   <view v-for="(option, optionIndex) in metadata(row)" :key="optionIndex" class="details-option">
                     <text class="details-caption" :class="{ 'details-muted-dark': isDark }"> · </text>
                     <CategoryIcon v-if="option.icon" optional :icon="option.icon" :color="option.color || '#1890ff'" :size="14" aria-hidden="true" />

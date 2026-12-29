@@ -6,7 +6,7 @@ async function ledger(page, kind, count) {
   await setup(page, test.info().project.use.baseURL);
   const state = { rows: Array.from({ length: count }, (_, i) => ({
     id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82',
-    expenseTime: '2026-10-01 12:00:00', incomeDate: '2026-10-01', remark: `模拟账单${i + 1}`,
+    expenseDate: '2026-10-01', expenseTime: '12:00:00', incomeDate: '2026-10-01', remark: `模拟账单${i + 1}`,
   })), requests: [], failStats: false };
   const amountKey = kind === 'income' ? 'grossAmount' : 'bookkeepingAmount';
   const totalAmount = () => state.rows.reduce((sum, row) => sum + Number(row[amountKey]), 0);
@@ -92,7 +92,7 @@ for (const kind of ['expense', 'income']) test(kind + ' 长列表回收前后保
   const ok = data => ({ json: { code: 0, message: null, data } });
   const items = Array.from({ length: 200 }, (_, i) => ({
     id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1,
-    expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82', expenseTime: '2026-10-01 12:00:00',
+    expenseTypeId: '81', incomeTypeId: '81', payTypeId: '82', expenseDate: '2026-10-01', expenseTime: '12:00:00',
     incomeDate: '2026-10-01', remark: '模拟账单' + (i + 1),
   }));
   const calls = [];

@@ -395,7 +395,8 @@ function applyExpenseEdit(change: Record<string, any>) {
   const next = { ...row, ...change };
   const amountChanged = Number(row.bookkeepingAmount) !== Number(next.bookkeepingAmount);
   // 可能移出筛选或改变排序时保留服务端的分页结果作为准绳。
-  if ((change.tags && tagMode.value) || row.expenseTime !== next.expenseTime || (amountChanged && sort.value !== '日期降序')
+  if ((change.tags && tagMode.value) || row.expenseDate !== next.expenseDate || row.expenseTime !== next.expenseTime
+    || (amountChanged && sort.value !== '日期降序')
     || (filters.value.remark && row.remark !== next.remark)
     || (filters.value.counterparty && row.counterparty !== next.counterparty)
     || (filters.value.expenseDesc && row.expenseDesc !== next.expenseDesc)

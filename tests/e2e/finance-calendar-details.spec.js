@@ -5,7 +5,7 @@ const { calendarFixture } = require('./fixtures-finance-calendar');
 const ok = data => ({ json: { code: 0, message: null, data } });
 const fail = message => ({ json: { code: 1, message, data: null } });
 const expenses = (first, count) => Array.from({ length: count }, (_, index) => ({
-  id: String(first + index), expenseTime: '2026-01-18 10:30:00', bookkeepingAmount: 12 + index,
+  id: String(first + index), expenseDate: '2026-01-18', expenseTime: '10:30:00', bookkeepingAmount: 12 + index,
   expenseTypeId: '1', payTypeId: '2', expenseDesc: '模拟交通支出 ' + (first + index),
 }));
 const sumExpenses = items => items.reduce((sum, row) => sum + row.bookkeepingAmount, 0);
@@ -43,6 +43,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
     const initial = Promise.withResolvers(), income = Promise.withResolvers();
     const items = expenses(1, 7);
+    items[0].expenseTime = '00:00:00';
+    delete items[1].expenseTime;
     items[1].remark = '模拟出行备注，先乘地铁到火车站，再换乘公交到目的地，费用包含两段车程和行李寄存。';
     let attempts = 0;
     try {
@@ -66,6 +68,9 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: info.outputPath('initial-error.png') });
       await details.getByRole('button', { name: '重试', exact: true }).click();
       await expect(rows).toHaveCount(items.length);
+      await expect(rows.nth(0).locator('.details-metadata')).toContainText('2026-01-18 00:00');
+      await expect(rows.nth(1).locator('.details-metadata')).toContainText('2026-01-18');
+      await expect(rows.nth(1).locator('.details-metadata')).not.toContainText('00:00');
       const loaded = await stableBox(list);
       expect(loaded.y).toBeCloseTo(placeholder.y, 0);
       expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

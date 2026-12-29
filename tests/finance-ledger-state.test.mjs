@@ -15,7 +15,7 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
   const id = ++fixtureNumber;
   const calls = [], hooks = {};
   const currentYear = new Date().getFullYear();
-  const server = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, incomeDate: currentYear + '-10-03', expenseTime: currentYear + '-10-03 12:00:00' }));
+  const server = Array.from({ length: count }, (_, i) => ({ id: String(i + 1), bookkeepingAmount: 1, grossAmount: 1, transactionAmount: 1, incomeDate: currentYear + '-10-03', expenseDate: currentYear + '-10-03', expenseTime: '12:00:00' }));
   const controls = { listFailure: false, statsFailure: false, mutationFailure: false, pendingList: null, pendingMutation: null, pendingStatistics: null };
   const api = {
     openRecordEditor: (route, options) => calls.push(['editor', route, options]),
@@ -25,7 +25,7 @@ async function fixture(kind = 'expense', count = 101, initialCreate = false) {
       const { page, pageSize, year } = params;
       calls.push(['list', page, params]);
       if (controls.listFailure) throw Error('模拟列表失败');
-      const dateKey = kind === 'expense' ? 'expenseTime' : 'incomeDate';
+      const dateKey = kind === 'expense' ? 'expenseDate' : 'incomeDate';
       const matched = year ? server.filter(row => row[dateKey].startsWith(year + '-')) : server;
       const snapshot = { items: matched.slice((page - 1) * pageSize, page * pageSize).map(x => ({ ...x })), total: matched.length, totalAmount: matched.reduce((sum, row) => sum + Number(row[kind === 'expense' ? 'bookkeepingAmount' : 'grossAmount']), 0).toFixed(2) };
       const pending = controls.pendingList; controls.pendingList = null;
@@ -79,7 +79,7 @@ const onMounted=fn=>{hooks.mount=fn},onUnmounted=fn=>{hooks.unmount=fn},definePr
 for (const kind of ['expense', 'income']) test(`${kind} 切年保留筛选与排序，旧年度分页晚到不覆盖新年度明细和合计`, async () => {
   const { state: s, server, controls, calls } = await fixture(kind);
   const year = String(new Date().getFullYear() - 1);
-  server.push({ ...server[0], id: '102', incomeDate: year + '-01-01', expenseTime: year + '-01-01 00:00:00', grossAmount: 12, bookkeepingAmount: 12 });
+  server.push({ ...server[0], id: '102', incomeDate: year + '-01-01', expenseDate: year + '-01-01', expenseTime: '00:00:00', grossAmount: 12, bookkeepingAmount: 12 });
   const typeKey = kind + 'TypeId';
   s.filters.value[typeKey] = 'type';
   s.sort.value = '金额降序';

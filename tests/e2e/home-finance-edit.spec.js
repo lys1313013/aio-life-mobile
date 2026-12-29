@@ -6,7 +6,7 @@ const { calendarFixture } = require('./fixtures-finance-calendar');
 const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 7) + '-01';
 async function setup(page, theme) {
   const state = { fail: false, writes: [], calls: [], rows: {
-    expense: { id: '9223372036854775806', bookkeepingAmount: 26, transactionAmount: 99, expenseTypeId: 'type', payTypeId: 'pay', expenseTime: day + ' 12:34:56', expenseDesc: '模拟地铁出行', counterparty: '模拟交通公司', transactionId: 'fixture-order', merchantOrderNo: 'fixture-merchant', remark: '原始备注' },
+    expense: { id: '9223372036854775806', bookkeepingAmount: 26, transactionAmount: 99, expenseTypeId: 'type', payTypeId: 'pay', expenseDate: day, expenseTime: '12:34:56', expenseDesc: '模拟地铁出行', counterparty: '模拟交通公司', transactionId: 'fixture-order', merchantOrderNo: 'fixture-merchant', remark: '原始备注' },
     income: { id: '9223372036854775807', grossAmount: 8000, incomeTypeId: 'type', incomeDate: day, taxAmount: 120, remark: '模拟工资收入' },
   } };
   await page.addInitScript(theme => {
@@ -32,15 +32,15 @@ async function setup(page, theme) {
       data = true;
     }
     if (pathname.endsWith('/query')) {
-      const row = state.rows[pathname.split('/')[1]], date = row?.expenseTime || row?.incomeDate;
+      const row = state.rows[pathname.split('/')[1]], date = row?.expenseDate || row?.incomeDate;
       const start = url.searchParams.get('startTime'), end = url.searchParams.get('endTimeBefore');
-      const items = row && (!start || date >= start) && (!end || date < end) ? [{ ...row }] : [];
+      const items = row && (!start || date >= start.slice(0, 10)) && (!end || date < end.slice(0, 10)) ? [{ ...row }] : [];
       data = { items, total: items.length };
     }
     if (pathname.endsWith('/calendar')) {
       const kind = pathname.split('/')[3]; data = calendarFixture(url, kind);
       const income = state.rows.income?.incomeDate === day ? state.rows.income.grossAmount : 0;
-      const expense = state.rows.expense?.expenseTime.startsWith(day) ? state.rows.expense.bookkeepingAmount : 0;
+      const expense = state.rows.expense?.expenseDate === day ? state.rows.expense.bookkeepingAmount : 0;
       const totals = { income, expense, balance: income - expense };
       data.amount = kind === 'finance' ? totals.balance : totals[kind];
       if (kind === 'finance') Object.assign(data, totals);
@@ -76,7 +76,7 @@ test('首页有其他请求未完成时查看支出明细，返回只续载未�
       requests.expense++;
       return ok(calendarFixture(new URL(request.url()), 'expense'));
     },
-    'GET /api/expense/query': ok({ items: [{ id: '1', expenseDesc: '模拟支出明细', expenseTime: day + ' 12:00:00', bookkeepingAmount: 2345.67 }], total: 1, totalAmount: '2345.67' }),
+    'GET /api/expense/query': ok({ items: [{ id: '1', expenseDesc: '模拟支出明细', expenseDate: day, expenseTime: '12:00:00', bookkeepingAmount: 2345.67 }], total: 1, totalAmount: '2345.67' }),
     'GET /api/userDictType/getByDictType': ok({ dictDetailList: [] }),
   });
   try {
@@ -141,7 +141,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) for
     if (kind === 'expense') {
       expect(state.writes[0].body).not.toHaveProperty('transactionId');
       expect(state.rows.expense.transactionId).toBe('fixture-order');
-      expect(state.writes[0].body.transactionAmount).toBe(99);
+      expect(state.writes[0].body).not.toHaveProperty('expenseDate');
+      expect(state.writes[0].body).not.toHaveProperty('expenseTime');
+      expect(state.rows.expense.expenseTime).toBe('12:34:56');
+      expect(state.writes[0].body).not.toHaveProperty('transactionAmount');
+      expect(state.rows.expense.transactionAmount).toBe(99);
     } else {
       expect(state.writes[0].body).not.toHaveProperty('taxAmount');
       expect(state.rows.income.taxAmount).toBe(120);

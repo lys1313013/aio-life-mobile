@@ -43,7 +43,9 @@ export function ledgerPayload(kind: string, draft: Record<string, any>) {
     data.incomeDate = draft.incomeDate
     data.incomeTypeId = draft.incomeTypeId
   } else {
-    data.expenseTime = draft.expenseTime
+    data.expenseDate = draft.expenseDate
+    if (draft.expenseTime) data.expenseTime = draft.expenseTime
+    else if (ledgerId(draft) && draft.expenseTime === null) data.expenseTime = null
     data.expenseTypeId = draft.expenseTypeId
     data.payTypeId = draft.payTypeId
     if (ledgerId(draft)) data.id = draft.id
@@ -58,7 +60,7 @@ export function ledgerPayload(kind: string, draft: Record<string, any>) {
       if (Number(refund) > 0 && !(data.transactionAmount >= Number(refund))) throw new Error('请填写交易金额，退款金额不能超过交易金额')
       data.refundAmount = refund ? Number(refund) : null
     }
-    if (missingRequired(kind, draft, 'expenseTypeId') || missingRequired(kind, draft, 'payTypeId') || missingRequired(kind, draft, 'expenseTime')) throw new Error('请选择支出类型、支付方式和日期')
+    if (missingRequired(kind, draft, 'expenseTypeId') || missingRequired(kind, draft, 'payTypeId') || missingRequired(kind, draft, 'expenseDate')) throw new Error('请选择支出类型、支付方式和日期')
   }
   return data
 }
@@ -78,18 +80,16 @@ export const expenseDetailFields = [
 // 支出写入只返回成功标志。用实际提交的字段回填列表，未改动的交易信息保留原值。
 export async function saveExpense(draft: Record<string, any>, original: Record<string, any> | null) {
   const data = ledgerPayload('expense', draft)
-  if (original && original.payTypeId === data.payTypeId) delete data.payTypeId
+  if (original) {
+    // 只提交本次变更，补填或清除时刻不覆盖其他字段。
+    for (const key of Object.keys(data)) {
+      if (key !== 'id' && String(data[key] ?? '') === String(original[key] ?? '')) delete data[key]
+    }
+  }
   if (Array.isArray(draft.tags)) {
     const ids = draft.tags.map(tag => tag.id)
     const previous = (original?.tags || []).map(tag => tag.id)
-    if (ids.length !== previous.length || ids.some(id => !previous.includes(id))) {
-      if (original) {
-        for (const key of Object.keys(data)) {
-          if (key !== 'id' && String(data[key] ?? '') === String(original[key] ?? '')) delete data[key]
-        }
-      }
-      data.tagIds = ids
-    }
+    if (ids.length !== previous.length || ids.some(id => !previous.includes(id))) data.tagIds = ids
   }
   for (const { key, label, limit } of expenseDetailFields) {
     const previous = original?.[key] ?? ''

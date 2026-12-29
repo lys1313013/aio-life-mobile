@@ -158,7 +158,7 @@ for (const width of [390, 768, 1440]) {
           expenseTypeId: '81',
           payTypeId: '82',
           incomeDate: `${index === 2 ? currentYear - 1 : currentYear}-10-0${3 - index}`,
-          expenseTime: `2026-10-0${3 - index} 12:30:00`,
+          expenseDate: `2026-10-0${3 - index}`, expenseTime: '12:30:00',
           remark: [
             '模拟早餐',
             '模拟家庭日常采购及交通报销记录',
@@ -256,7 +256,7 @@ for (const kind of ['income', 'expense']) {
     const ok = data => ({ json: { code: 0, message: null, data } });
     const records = Array.from({ length: 51 }, (_, index) => ({
       id: String(index + 1), grossAmount: index + 1, bookkeepingAmount: index + 1,
-      incomeDate: '2026-10-01', expenseTime: '2026-10-01 00:00:00', remark: '模拟账目',
+      incomeDate: '2026-10-01', expenseDate: '2026-10-01', expenseTime: '00:00:00', remark: '模拟账目',
     }));
     const requests = [];
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'ledger-fixture'));

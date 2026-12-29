@@ -49,7 +49,7 @@ const summary = computed(() => {
 const amount = computed(() => props.item?.amount || '¥' + (Number(props.row.grossAmount) || 0).toFixed(2));
 const description = computed(() => {
   const item = props.item;
-  return item ? [item.row.expenseTime, item.subtitle, item.row.deviceName, item.transaction].filter(Boolean).join('，') : '';
+  return item ? [item.row.expenseDate, item.row.expenseTime?.slice(0, 5), item.subtitle, item.row.deviceName, item.transaction].filter(Boolean).join('，') : '';
 });
 function start(event: any) {
   if (props.selecting || event.touches?.length !== 1) return;
@@ -130,7 +130,7 @@ function finishSlide() {
             </view>
             <view class="expense-line">
               <BillCaption class="expense-meta" :category="item.category" :payment="item.payment" :tail="item.tail" />
-              <text class="ledger-date" :class="themeClass('ledger-detail')">{{ item.time }}</text>
+              <text v-if="item.time" class="ledger-date" :class="themeClass('ledger-detail')">{{ item.time }}</text>
             </view>
             <ExpenseTagChips v-if="item.row.tags?.length" :tags="item.row.tags" compact />
             <view v-if="item.row.deviceName || item.transaction" class="expense-line">

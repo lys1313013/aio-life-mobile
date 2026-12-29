@@ -26,7 +26,7 @@ test('收入更新用路径 ID，保留零值，清空备注且不覆盖税额',
 })
 test('支出更新省略未编辑的导入信息，非法金额拒绝提交', async () => {
   const row = { id: '9', bookkeepingAmount: '26.4', transactionAmount: '99', expenseTypeId: '1', payTypeId: '2',
-    expenseTime: '2026-10-01 01:02:00', transactionId: 'fixture-order', successfulRefund: 72.6, remark: '' }
+    expenseDate: '2026-10-01', expenseTime: '01:02:00', transactionId: 'fixture-order', successfulRefund: 72.6, remark: '' }
   const args = await finance.saveLedger('expense', row)
   assert.equal(args[0], '/expense')
   assert.equal(args[2].id, row.id)
@@ -42,7 +42,7 @@ test('支出更新省略未编辑的导入信息，非法金额拒绝提交', as
 
 test('收支录入拒绝超精度，纠正后按分联动，保留手工负支出', async () => {
   const { updateExpenseAmount } = await import(entryUrl)
-  const row = { expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const row = { expenseTypeId: '1', payTypeId: '2', expenseDate: '2026-10-01', expenseTime: '12:00:00' }
   const income = { incomeTypeId: '1', incomeDate: '2026-10-01' }
   updateExpenseAmount(row, 'transactionAmount', '1.005')
   assert.equal(row.bookkeepingAmount, '')
@@ -59,7 +59,7 @@ test('收支录入拒绝超精度，纠正后按分联动，保留手工负支�
 
 test('支出更多保留单号和账号的前导零，修改只写差异，清空传 null', async () => {
   const { saveExpense } = await import(entryUrl)
-  const base = { bookkeepingAmount: 15, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const base = { bookkeepingAmount: 15, expenseTypeId: '1', payTypeId: '2', expenseDate: '2026-10-01', expenseTime: '12:00:00' }
   const details = {
     counterparty: '模拟商家', expenseDesc: '模拟商品', counterpartyAcct: '000123',
     transactionId: '0009007199254741099', merchantOrderNo: '00123-A', transactionStatus: '交易成功',
@@ -77,7 +77,7 @@ test('支出更多保留单号和账号的前导零，修改只写差异，清�
 
 test('退款按分联动，保留手工金额且清空提交 null', async () => {
   const { updateExpenseAmount } = await import(entryUrl)
-  const row = { transactionAmount: 0.3, bookkeepingAmount: 0.3, expenseTypeId: '1', payTypeId: '2', expenseTime: '2026-10-01 12:00:00' }
+  const row = { transactionAmount: 0.3, bookkeepingAmount: 0.3, expenseTypeId: '1', payTypeId: '2', expenseDate: '2026-10-01', expenseTime: '12:00:00' }
   const payload = () => finance.ledgerPayload('expense', row)
   updateExpenseAmount(row, 'refundAmount', '0.10')
   assert.equal(payload().bookkeepingAmount, 0.2)
@@ -93,21 +93,25 @@ test('退款按分联动，保留手工金额且清空提交 null', async () => 
   for (const amount of ['-1', '0.11', '0.001', 'bad']) {
     assert.throws(() => finance.ledgerPayload('expense', { ...row, refundAmount: amount }), /退款金额/)
   }
-  const batch = await finance.importExpenses([{ transactionAmount: 99, bookkeepingAmount: 26.4, successfulRefund: 72.6 }])
+  const batch = await finance.importExpenses([{ expenseTime: '2026-12-21 09:31:49', transactionAmount: 99, bookkeepingAmount: 26.4, successfulRefund: 72.6 }])
   assert.equal(batch[2][0].refundAmount, 72.6)
+  assert.equal(batch[2][0].expenseDate, '2026-12-21')
+  assert.equal(batch[2][0].expenseTime, '09:31:49')
 })
 
 test('账单导入请求白名单保留折叠和独立退款批次，过滤预览字段', async () => {
   const { minimalRequestPayload } = await import(payloadUrl)
+  const recorded = { expenseTime: '2026-01-01 00:00:00' }
+  const fields = { expenseDate: '2026-01-01', expenseTime: '00:00:00' }
   const [path, method, data] = await finance.importExpenses([
-    { transactionId: '123', successfulRefund: 3, alipayRefundIds: ['123_A', '123_B'] },
-    { transactionId: '456_C', successfulRefund: 0, alipayRefundIds: ['456_C'] },
-    { transactionId: '789', successfulRefund: 0 },
+    { ...recorded, transactionId: '123', successfulRefund: 3, alipayRefundIds: ['123_A', '123_B'] },
+    { ...recorded, transactionId: '456_C', successfulRefund: 0, alipayRefundIds: ['456_C'] },
+    { ...recorded, transactionId: '789', successfulRefund: 0 },
   ])
   assert.deepEqual(minimalRequestPayload(path, method, data), [
-    { transactionId: '123', refundAmount: 3, alipayRefundIds: ['123_A', '123_B'] },
-    { transactionId: '456_C', refundAmount: 0, alipayRefundIds: ['456_C'] },
-    { transactionId: '789', refundAmount: 0 },
+    { ...fields, transactionId: '123', refundAmount: 3, alipayRefundIds: ['123_A', '123_B'] },
+    { ...fields, transactionId: '456_C', refundAmount: 0, alipayRefundIds: ['456_C'] },
+    { ...fields, transactionId: '789', refundAmount: 0 },
   ])
 })
 
@@ -115,7 +119,7 @@ test('支出标签保留大 ID，集合未变省略，清空传空数组，筛�
   const { saveExpense } = await import(entryUrl)
   const first = { id: '9007199254741093' }, second = { id: '9007199254741094' }
   const row = { id: '9', bookkeepingAmount: 0, expenseTypeId: '1', payTypeId: '2',
-    expenseTime: '2026-12-23 00:00:00', tags: [first, second] }
+    expenseDate: '2026-12-23', expenseTime: '00:00:00', tags: [first, second] }
   assert.equal(Object.hasOwn(await saveExpense({ ...row, tags: [second, first] }, row), 'tagIds'), false)
   const cleared = await saveExpense({ ...row, tags: [] }, row)
   assert.deepEqual(cleared.tagIds, [])
@@ -128,10 +132,29 @@ test('支出标签保留大 ID，集合未变省略，清空传空数组，筛�
 test('支出支付方式必填，未改时省略，改选时保留字符串 ID', async () => {
   const { saveExpense } = await import(entryUrl)
   const row = { id: '9', bookkeepingAmount: 26, expenseTypeId: '1',
-    expenseTime: '2026-12-23 00:00:00', payTypeId: '9007199254741001' }
+    expenseDate: '2026-12-23', expenseTime: '00:00:00', payTypeId: '9007199254741001' }
   const saved = await saveExpense({ ...row, remark: '只改备注' }, row)
   assert.equal(Object.hasOwn(saved, 'payTypeId'), false)
   const changed = await saveExpense({ ...row, payTypeId: '9007199254741002' }, row)
   assert.equal(changed.payTypeId, '9007199254741002')
   await assert.rejects(saveExpense({ ...row, payTypeId: '' }, row), /支付方式/)
+})
+
+test('手记只要求日期，时间可选，未改动时不回写秒数，清除时传 null', async () => {
+  const { saveExpense } = await import(entryUrl)
+  const record = { bookkeepingAmount: 12, expenseDate: '2026-12-01', expenseTypeId: '1', payTypeId: '2' }
+  const created = await saveExpense({ ...record, expenseTime: null }, null)
+  assert.equal(created.expenseDate, record.expenseDate)
+  assert.equal(Object.hasOwn(created, 'expenseTime'), false)
+  await assert.rejects(saveExpense({ ...record, expenseDate: '', expenseTime: '00:00:00' }, null), /日期/)
+  const original = { ...record, id: '9007199254741002', expenseTime: '01:02:03' }
+  const changed = await saveExpense({ ...original, expenseDate: '2026-12-02' }, original)
+  assert.equal(changed.expenseDate, '2026-12-02')
+  assert.equal(Object.hasOwn(changed, 'expenseTime'), false)
+  const cleared = await saveExpense({ ...original, expenseTime: null }, original)
+  assert.deepEqual(cleared, { id: original.id, expenseTime: null })
+  const midnight = await saveExpense({ ...original, expenseTime: '00:00:00' }, original)
+  assert.equal(midnight.expenseTime, '00:00:00')
+  const empty = { ...record, id: original.id }
+  assert.equal(Object.hasOwn(await saveExpense({ ...empty, expenseTime: null }, empty), 'expenseTime'), false)
 })

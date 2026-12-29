@@ -11,8 +11,8 @@ test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 async function openExpense(page) {
   await setup(page);
   const rows = [
-    { id: '9007199254741001', bookkeepingAmount: 12, transactionAmount: 12, expenseTypeId: '81', payTypeId: '82', expenseTime: '2026-09-02 00:00:00', remark: '模拟午餐', transactionId: 'hidden-order', transactionStatus: '支付成功' },
-    { id: '9007199254741002', bookkeepingAmount: 20, transactionAmount: 25, expenseTypeId: '81', payTypeId: '82', expenseTime: '2026-09-01 12:30:00', expenseDesc: '模拟食堂(99999999999999999999)', counterparty: '模拟餐饮公司', deviceName: '模拟设备' },
+    { id: '9007199254741001', bookkeepingAmount: 12, transactionAmount: 12, expenseTypeId: '81', payTypeId: '82', expenseDate: '2026-09-02', expenseTime: '00:00:00', remark: '模拟午餐', transactionId: 'hidden-order', transactionStatus: '支付成功' },
+    { id: '9007199254741002', bookkeepingAmount: 20, transactionAmount: 25, expenseTypeId: '81', payTypeId: '82', expenseDate: '2026-09-01', expenseTime: '12:30:00', expenseDesc: '模拟食堂(99999999999999999999)', counterparty: '模拟餐饮公司', deviceName: '模拟设备' },
   ];
   const state = { rows, deleted: [], fail: true };
   await page.route('**/api/expense/query*', route => route.fulfill({ json: { code: 0, data: { items: state.rows, total: state.rows.length, totalAmount: state.rows.reduce((sum, row) => sum + row.bookkeepingAmount, 0).toFixed(2) } } }));
@@ -119,10 +119,10 @@ test('支出按年度查询，全部年份跨页合并、失败重试后可从�
   const requests = [];
   const currentYear = new Date().getFullYear();
   const rows = Array.from({ length: 50 }, (_, index) => ({
-    id: String(index + 1), bookkeepingAmount: 0.1, expenseTime: '2026-11-28 09:10:00',
+    id: String(index + 1), bookkeepingAmount: 0.1, expenseDate: '2026-11-28', expenseTime: '09:10:00',
     expenseTypeId: '81', payTypeId: '82', counterparty: '模拟早餐店', expenseDesc: '早餐套餐',
   }));
-  const previous = { ...rows[0], id: '52', expenseTime: '2025-11-28 18:00:00' };
+  const previous = { ...rows[0], id: '52', expenseDate: '2025-11-28', expenseTime: '18:00:00' };
   const records = [...rows, { ...rows[0], id: '51', bookkeepingAmount: -0.3 }, previous];
   const years = [];
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'ledger-fixture'));
@@ -144,7 +144,7 @@ test('支出按年度查询，全部年份跨页合并、失败重试后可从�
       if (params.has('year')) {
         const year = params.get('year');
         years.push([year, current]);
-        const items = records.filter(row => row.expenseTime.startsWith(year + '-'));
+        const items = records.filter(row => row.expenseDate.startsWith(year + '-'));
         return ok({ items: items.slice(0, 50), total: items.length, totalAmount: items.reduce((sum, row) => sum + row.bookkeepingAmount, 0).toFixed(2) });
       }
       requests.push(current);
@@ -198,7 +198,7 @@ const fail = message => ({ json: { code: 1, message, data: null } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
 async function openExpenseEntry(page, apiMock, handlers, create = false, tags = []) {
-  const row = { id: '701', expenseTime: '2026-12-01 12:00:00', expenseTypeId: '81', payTypeId: '82', expenseDesc: '模拟采购', bookkeepingAmount: 700, tags };
+  const row = { id: '701', expenseDate: '2026-12-01', expenseTime: '12:00:00', expenseTypeId: '81', payTypeId: '82', expenseDesc: '模拟采购', bookkeepingAmount: 700, tags };
   const dictionaries = {
     exp_type: [{ id: '81', dictLabel: '采购' }], pay_type: [{ id: '82', dictLabel: '银行卡' }],
     device_type: [
@@ -298,7 +298,7 @@ test('支出编辑和关联设备列表共享原图，缺图和加载失败才�
   const items = [laptop, { id: '903', name: '模拟键盘', type: '95' },
     { id: '904', name: '模拟键盘二', type: '95', fileId: attachmentKey(303) },
     { id: '905', name: '模拟键盘三', type: '95', fileId: attachmentKey(304) }];
-  const row = { id: '701', expenseTime: '2026-11-19 14:43:00', expenseTypeId: '81', payTypeId: '82',
+  const row = { id: '701', expenseDate: '2026-11-19', expenseTime: '14:43:00', expenseTypeId: '81', payTypeId: '82',
     transactionAmount: 700, bookkeepingAmount: 700, deviceId: tablet.id, deviceName: tablet.name, remark: '出差用平板' };
   let release, details = 0, downloads = 0;
   const gate = new Promise(resolve => { release = resolve; });
