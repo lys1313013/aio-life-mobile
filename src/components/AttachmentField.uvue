@@ -63,7 +63,9 @@ async function loadThumbnail(file) {
   releaseUrl(thumbnails.value[file.id]?.url || '');
   thumbnails.value[file.id] = { url: '', loaded: false, error: '', request };
   try {
-    const url = await authFileUrl(file.id, props.coverFallback);
+    const url = await authFileUrl(file.id, props.coverFallback, {
+      active: () => active && thumbnails.value[file.id]?.request === request,
+    });
     if (!active || token !== session.token || thumbnails.value[file.id]?.request !== request) {
       releaseUrl(url);
       return;

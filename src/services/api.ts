@@ -1,3 +1,4 @@
+import { getRetryDelay, isServerFailure, transportFailure } from './get-retry.ts'
 import { menuVisuals } from './menu-visuals.ts'
 import { isAccountBindingWrite, refreshBindingNavigation } from './binding-navigation.ts'
 import { minimalRequestPayload } from './api-payload.ts'
@@ -55,8 +56,8 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
     }
     // 仅 GET 遇到非超时网络故障或 HTTP 5xx 时退避重试。
     const retry = () => {
-      if (method !== 'GET' || retries >= 5) return false
-      const delay = 1000 * 2 ** retries
+      const delay = method === 'GET' ? getRetryDelay(retries) : 0
+      if (!delay) return false
       retries++
       setTimeout(send, delay)
       return true
@@ -81,7 +82,7 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
           timeout: timeoutMs,
           success: (response) => {
             if (rejectStaleSession()) return
-            if (response.statusCode >= 500 && response.statusCode < 600 && retry()) return
+            if (isServerFailure(response.statusCode) && retry()) return
             try {
               const result = readResponse(response.statusCode, response.data)
               if (token && token === session.token && path !== '/userbinds/verify') {
@@ -115,19 +116,14 @@ export function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELET
           },
           fail: (error) => {
             if (rejectStaleSession()) return
-            const message = error.errMsg || ''
-            if (/abort|cancel/i.test(message)) {
+            const failure = transportFailure(error.errMsg || '', error.errCode)
+            if (failure === 'cancelled') {
               const cancelled = new Error('请求已取消')
               cancelled.name = 'RequestCancelledError'
               reject(cancelled)
               return
             }
-            let timedOut = /timed?\s*out|超时/i.test(message)
-            // H5 的 XHR 网络错误和超时都可能返回 5，只有超时会带 timeout。
-            // #ifndef WEB
-            timedOut = timedOut || error.errCode === 5
-            // #endif
-            if (timedOut) {
+            if (failure === 'timeout') {
               reject(new Error('请求超时，请重试'))
               return
             }

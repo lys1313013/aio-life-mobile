@@ -27,6 +27,7 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
       await pendingCover;
       return route.abort();
     }
+    if (index === 3 && coverAttempts === 2) return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: 'image/svg+xml', body:
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 54 72"><rect width="54" height="72" fill="' + colors[index % colors.length] +
       '"/><circle cx="40" cy="63" r="23" fill="#fff" opacity=".16"/><text x="6" y="17" fill="white" font-size="8">' +
@@ -146,6 +147,7 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
     releaseCover();
     const retry = firstCompleted.getByRole('button', { name: '重试封面', exact: true });
     await expect(retry).toBeVisible();
+    expect(coverAttempts).toBe(2);
     await retry.click();
     await expect(pendingImage).toHaveCount(0);
     await expect(retry).toHaveCount(0);

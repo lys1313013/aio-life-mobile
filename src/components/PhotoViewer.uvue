@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicImage from './PublicImage.uvue';
 import { computed, getCurrentInstance, onUnmounted, ref } from 'vue';
 import AdaptiveModal from './AdaptiveModal.uvue';
 import { navigationLayout, readNavigationCapsule, weixinWindowBottom } from '../services/navigation-layout.ts';
@@ -11,6 +12,7 @@ import type { PhotoPreview } from '../services/photo/preview.ts';
 
 const props = defineProps<{ photo: PhotoPreview }>();
 const emit = defineEmits(['close', 'lift']);
+const remote = computed(() => /^(https?:\/\/|\/api\/)/.test(props.photo.source) && !/^http:\/\/(tmp|usr)\//.test(props.photo.source));
 const instance = getCurrentInstance();
 const enterMs = 310, returnMs = 250, settleMs = 220;
 let reduced = false;
@@ -154,7 +156,9 @@ onUnmounted(() => {
         @mousedown.prevent="begin" @mousemove="move" @mouseup="end" @mouseleave="end($event, true)">
         <view class="viewer-picture" :style="picture" :class="{ 'viewer-raised': shown, 'viewer-return': phase === 'returning' }"
           @transitionend.self="motionEnded">
-          <image class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.label"
+          <PublicImage v-if="remote" class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.label"
+            @load="loaded" @error="failed" />
+          <image v-else class="viewer-image" :src="photo.source" mode="aspectFit" :aria-label="photo.label"
             @load="loaded" @error="failed" />
         </view>
       </view>

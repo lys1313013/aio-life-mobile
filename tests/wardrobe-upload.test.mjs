@@ -69,6 +69,7 @@ async function fixture(t, editing = false, fields = {}) {
   load('services/item-rating.ts', env, 'itemRating');
   load('services/image-path.ts', env, 'privateImagePath, publicImageUrl, isSharedCoverPath');
   load('services/native-files.ts', env, 'fileSelectionError');
+  load('services/get-retry.ts', env, 'getRetryDelay, isServerFailure, transportFailure');
   load('services/attachments.ts', env, 'chooseAndUploadAttachment, uploadAttachment, authFileUrl');
   load('services/use-image-source.ts', env, 'useImageSource');
   load('services/records/page-scope.ts', env, 'createRecordScope');

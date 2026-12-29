@@ -1684,7 +1684,7 @@ test('关联卡片详情列表封面失败恢复与分页', async ({ page, waitF
   state.relatedDetailFailure = false;
   state.coverFailure = true;
   await editor.getByRole('button', { name: '重试关联详情' }).click();
-  await expect(editor.getByRole('button', { name: '重试封面' })).toBeVisible();
+  await waitForGetFailure(editor.getByRole('button', { name: '重试封面' }));
   state.coverFailure = false;
   await editor.getByRole('button', { name: '重试封面' }).click();
   await expect(editor.locator('.library-cover-image img')).toBeVisible();

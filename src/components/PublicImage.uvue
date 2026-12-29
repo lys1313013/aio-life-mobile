@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue';
+import { scheduleListImage } from '../services/list-image-queue.ts';
+import { useImageSource } from '../services/use-image-source.ts';
+
+// src 由调用方通过 publicImageUrl 或 apiUrl 生成，不能按私有附件解析。
+const props = defineProps<{ src: string; mode: 'aspectFill' | 'aspectFit'; lazyLoad?: boolean }>();
+const emit = defineEmits(['load', 'error']);
+const ready = ref(!props.lazyLoad);
+const { source, failed, imageLoad, imageError } = useImageSource(() => ({
+  publicSrc: ready.value ? props.src : '', schedule: scheduleListImage,
+}));
+watch(failed, value => { if (value) emit('error'); });
+const instance = getCurrentInstance();
+const root = ref(null);
+let disconnect: (() => void) | undefined;
+onMounted(() => {
+  if (ready.value) return;
+  // #ifdef WEB
+  // 弹窗可能挂到页面容器之外，直接观察当前图片，避免选到背后列表的同名节点。
+  const element = root.value?.$el || root.value;
+  if (!element || typeof IntersectionObserver === 'undefined') { ready.value = true; return; }
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      observer.disconnect();
+      ready.value = true;
+    }
+  });
+  observer.observe(element);
+  // #endif
+  // #ifndef WEB
+  const observer = uni.createIntersectionObserver(instance?.proxy);
+  observer.relativeToViewport().observe('.public-image', result => {
+    if (result.intersectionRatio > 0) {
+      observer?.disconnect();
+      ready.value = true;
+    }
+  });
+  // #endif
+  disconnect = () => observer.disconnect();
+});
+onUnmounted(() => disconnect?.());
+function loaded(event: any) {
+  if (!source.value) return;
+  imageLoad();
+  emit('load', event);
+}
+</script>
+
+<template>
+  <image ref="root" class="public-image" :src="source" :mode="mode" @load="loaded" @error="source && imageError()" />
+</template>

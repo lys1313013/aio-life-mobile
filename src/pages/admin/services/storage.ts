@@ -26,9 +26,9 @@ export function releaseStorageFile(path: string) {
 }
 
 // 下载和预览都走管理员鉴权接口；不生成公开地址或将 token 放入 URL。
-export function readStorageObject(key, download = false): Promise<string> {
+export function readStorageObject(key, download = false, active?: () => boolean): Promise<string> {
   const path = storageFilePath(key, download)
-  if (!download) return authStorageImageUrl(key)
+  if (!download) return authStorageImageUrl(key, { active })
   const token = session.token
   return new Promise((resolve, reject) => {
     uni.request({

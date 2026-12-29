@@ -1,6 +1,7 @@
 import { onUnmounted, ref, watch } from 'vue';
-import { authFileUrl } from './attachments.ts';
+import { authFileUrl, downloadPublicImage, type ImageRequest } from './attachments.ts';
 import { isSharedCoverPath, publicImageUrl } from './image-path.ts';
+import { unlockNavigationRevision } from './secondary-lock.ts';
 import { session } from './session.ts';
 
 function revoke(url: string) {
@@ -9,9 +10,19 @@ function revoke(url: string) {
   // #endif
 }
 
-// 只复用固定附件 ID。共享作品封面的地址不随内容变化，仍按原逻辑下载。
+type ImageInput = {
+  fileId?: string;
+  url?: string;
+  publicSrc?: string;
+  schedule?: ImageRequest['schedule'];
+  coverFiles?: Map<string, string> | null;
+  // 银行卡离开列表后释放，避免在页面外保留私有卡面。
+  cacheIdle?: boolean;
+};
+
 type ImageEntry = {
   id: string;
+  navigation: number;
   users: number;
   request: Promise<string>;
   url: string;
@@ -21,36 +32,33 @@ const active = new Map<string, ImageEntry>();
 const idle = new Map<string, ImageEntry>();
 const maxIdleImages = 32;
 
-type ImageSchedule = (request: () => Promise<string>) => Promise<string>;
-function createEntry(id: string, schedule?: ImageSchedule): ImageEntry {
-  const request = schedule ? Promise.resolve().then(() => schedule(async () => {
-    // 排队期间可能已换账号、离开列表或重新申请同一附件。
-    if (active.get(id) !== entry) throw new Error('图片请求已取消');
-    return authFileUrl(id);
-  })) : authFileUrl(id);
-  const entry = { id, users: 0, request, url: '', loaded: false };
-  entry.request.then(url => {
-    if (entry.users) entry.url = url;
-    else revoke(url);
-  }, () => {
-    if (active.get(id) === entry) active.delete(id);
-  });
-  return entry;
-}
-
-function acquire(id: string, schedule?: ImageSchedule) {
-  const entry = active.get(id) || idle.get(id) || createEntry(id, schedule);
+function acquire(id: string, url: string, schedule?: ImageRequest['schedule']) {
+  const navigation = unlockNavigationRevision();
+  let entry = active.get(id) || idle.get(id);
+  if (!entry || (!entry.url && entry.navigation !== navigation)) {
+    const item: ImageEntry = { id, navigation, users: 0, request: Promise.resolve(''), url: '', loaded: false };
+    active.set(id, item);
+    const options = { schedule, active: () => active.get(id) === item };
+    item.request = url ? downloadPublicImage(url, options) : authFileUrl(id, null, options);
+    item.request.then(source => {
+      if (item.users) item.url = source;
+      else revoke(source);
+    }, () => {
+      if (active.get(id) === item) active.delete(id);
+    });
+    entry = item;
+  }
   idle.delete(id);
   active.set(id, entry);
   entry.users++;
   return entry;
 }
 
-function release(entry: ImageEntry) {
+function release(entry: ImageEntry, cacheIdle: boolean) {
   if (--entry.users) return;
   const valid = active.get(entry.id) === entry;
   if (valid) active.delete(entry.id);
-  if (!valid || !entry.loaded) {
+  if (!valid || !entry.loaded || !cacheIdle) {
     revoke(entry.url);
     return;
   }
@@ -69,30 +77,35 @@ watch(() => session.token, () => {
   idle.clear();
 }, { flush: 'sync' });
 
-/** Shared authenticated-image lifecycle; business aspect ratios and server generation states stay in the caller. */
-export function useImageSource(input: () => { fileId?: string; url?: string; schedule?: ImageSchedule; coverFiles?: Map<string, string> | null }, reset?: () => void) {
-  const source = ref(''), loading = ref(false), failed = ref(false);
+export function useImageSource(input: () => ImageInput, reset?: () => void) {
+  const source = ref(''), loading = ref(false), failed = ref(false), error = ref('');
   let generation = 0;
   let entry: ImageEntry | undefined;
+  let cacheIdle = false;
   function clear() {
-    if (entry) release(entry);
+    if (entry) release(entry, cacheIdle);
     else revoke(source.value);
     entry = undefined;
     source.value = '';
   }
   async function load() {
     const revision = ++generation;
-    clear(); failed.value = false; reset?.();
-    const { fileId, url, schedule } = input();
+    clear(); failed.value = false; error.value = ''; reset?.();
+    const { fileId, url, publicSrc, schedule } = input();
     const sharedCover = isSharedCoverPath(url) ? url : undefined;
     const needsAuth = !!(fileId || sharedCover);
-    const publicUrl = needsAuth ? '' : publicImageUrl(url);
+    const publicUrl = needsAuth ? '' : publicSrc || publicImageUrl(url);
     loading.value = needsAuth ? !!session.token : !!publicUrl;
-    if (!loading.value) return;
+    if (!loading.value) {
+      if (!needsAuth && url) { failed.value = true; error.value = '图片地址无效'; }
+      return;
+    }
     try {
-      if (fileId && !sharedCover && !isSharedCoverPath(fileId)) {
-        const image = acquire(fileId, schedule);
+      // 公共地址只合并同时在用的请求，地址不变也可能换图。
+      if (publicUrl || (fileId && !sharedCover && !isSharedCoverPath(fileId))) {
+        const image = acquire(publicUrl ? 'public:' + publicUrl : fileId!, publicUrl, schedule);
         entry = image;
+        cacheIdle = !publicUrl && input().cacheIdle !== false;
         const resolved = image.url || await image.request;
         if (revision !== generation) return;
         source.value = resolved;
@@ -107,14 +120,15 @@ export function useImageSource(input: () => { fileId?: string; url?: string; sch
         return;
       }
       // #endif
-      const download = async () => {
-        if (revision !== generation) return '';
-        return authFileUrl(fileId, sharedCover);
-      };
-      const resolved = needsAuth ? await (schedule ? schedule(download) : download()) : publicUrl;
+      const resolved = await authFileUrl(fileId, sharedCover, { schedule, active: () => revision === generation });
       if (revision !== generation) { revoke(resolved); return; }
       source.value = resolved;
-    } catch { if (revision === generation) { loading.value = false; failed.value = true; } }
+    } catch (reason) {
+      if (revision !== generation) return;
+      loading.value = false;
+      failed.value = true;
+      error.value = reason.message || '图片加载失败';
+    }
   }
   function imageLoad() {
     if (entry && source.value) entry.loaded = true;
@@ -130,10 +144,12 @@ export function useImageSource(input: () => { fileId?: string; url?: string; sch
     const { coverFiles, url } = input();
     if (url && coverFiles?.get(url) === source.value) coverFiles.delete(url);
     // #endif
+    clear();
     loading.value = false;
     failed.value = true;
+    error.value = '封面加载失败';
   }
-  watch([() => input().fileId, () => input().url, () => session.token], load, { immediate: true });
+  watch([() => input().fileId, () => input().url, () => input().publicSrc, () => session.token], load, { immediate: true });
   onUnmounted(() => { generation++; clear(); });
-  return { source, loading, failed, load, imageLoad, imageError };
+  return { source, loading, failed, error, load, imageLoad, imageError };
 }

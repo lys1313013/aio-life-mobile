@@ -404,10 +404,11 @@ for (const kind of ['movie', 'read'])
     await expect(filter).not.toHaveAttribute('aria-description', '已启用筛选');
     await expectNavigationIcon(filter, palette.light.navigationIconColor);
   });
-test('封面失败可局部重试，不误打开编辑', async ({ page }) => {
+test('封面失败可局部重试，不误打开编辑', async ({ page, waitForGetFailure }) => {
   const state = await library(page, 'movie');
   state.coverFail = true;
   await page.reload();
+  await waitForGetFailure(page.getByRole('button', { name: '重试封面' }).nth(5));
   await expect(page.getByRole('button', { name: '重试封面' })).toHaveCount(6);
   state.coverFail = false;
   await page.getByRole('button', { name: '重试封面' }).first().click();

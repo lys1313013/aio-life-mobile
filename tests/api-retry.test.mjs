@@ -14,7 +14,8 @@ async function sourceModule(path) {
 }
 const contractUrl = await sourceModule('../src/services/contract.ts')
 const payloadUrl = await sourceModule('../src/services/api-payload.ts')
-const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8')
+const source = (await readFile(new URL('../src/services/get-retry.ts', import.meta.url), 'utf8')) + '\n' +
+  (await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8')).replace(/^import .*get-retry.*$/m, '')
 const prelude = `
 import { isAttachmentKey, readResponse as parseResponse, readUser } from '${contractUrl}';
 import { minimalRequestPayload } from '${payloadUrl}';

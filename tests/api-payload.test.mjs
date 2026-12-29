@@ -87,7 +87,8 @@ test('视频封面批量查询保留完整字符串 ID 并拒绝用户归属参�
 for (const platform of ['h5', 'app-ios']) test(platform + ' uni.request 边界筛选参数，只在 iOS 将 GET 布尔值编码为文本', async () => {
   const ios = platform === 'app-ios'
   const context = initScopedPreContext(ios ? 'app' : platform, {}, ios ? platform : undefined, true).preUVueContext
-  const apiSource = preprocess(await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8'), context, { type: 'js' })
+  const apiSource = preprocess((await readFile(new URL('../src/services/get-retry.ts', import.meta.url), 'utf8')) + '\n' +
+  (await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8')).replace(/^import .*get-retry.*$/m, ''), context, { type: 'js' })
   const refreshSource = await readFile(new URL('../src/services/home-refresh.ts', import.meta.url), 'utf8')
   const refreshCode = (await transform(refreshSource, { loader: 'ts', format: 'esm' })).code
   const refreshUrl = 'data:text/javascript;base64,' + Buffer.from(refreshCode).toString('base64')

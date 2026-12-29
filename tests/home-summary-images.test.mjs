@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { transform } from 'esbuild'
 
+const retryPolicy = await readFile(new URL('../src/services/get-retry.ts', import.meta.url), 'utf8')
 const attachments = await readFile(new URL('../src/services/attachments.ts', import.meta.url), 'utf8')
 const paths = await readFile(new URL('../src/services/image-path.ts', import.meta.url), 'utf8')
 const contract = await readFile(new URL('../src/services/contract.ts', import.meta.url), 'utf8')
@@ -11,7 +12,7 @@ async function compile(native) {
   const code = [
     contract.match(/export function isAttachmentKey[^]*?\n}/)[0],
     stripImports(paths),
-    stripImports(attachments).replace(native
+    (retryPolicy + '\n' + stripImports(attachments)).replace(native
       ? /\/\/ #ifdef WEB[^]*?\/\/ #endif/g
       : /\/\/ #ifndef WEB[^]*?\/\/ #endif/g, ''),
   ].join('\n').replace(/\bexport /g, '')
@@ -80,11 +81,14 @@ function fixture(platform = web) {
   const session = { token: 'old-user' }, requests = []
   const fetch = (url, options) => new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }))
   const uni = { downloadFile: options => requests.push({ url: options.url, options }), reLaunch: () => {} }
-  const init = new Function('session', 'clearSession', 'apiUrl', 'fetch', 'uni',
-    platform + '\nreturn { authFileUrl, authStorageImageUrl, publicImageUrl };')
+  const timers = [], delays = []
+  let revision = 0
+  const init = new Function('window', 'unlockNavigationRevision', 'setTimeout', 'session', 'clearSession', 'apiUrl', 'fetch', 'uni',
+    platform + '\nreturn { authFileUrl, authStorageImageUrl, publicImageUrl, downloadPublicImage, authDocumentUrl };')
   return {
-    ...init(session, () => { session.token = '' }, path => '/api' + path, fetch, uni),
-    requests, session,
+    ...init({ location: { origin: 'https://mobile.example' } }, () => revision, (run, delay) => { timers.push(run); delays.push(delay) }, session, () => { session.token = '' }, path => '/api' + path, fetch, uni),
+    requests, session, delays, navigate() { revision++ },
+    async advance() { await tick(); assert.equal(timers.length, 1); timers.shift()(); await tick() },
   }
 }
 
@@ -158,4 +162,116 @@ test('原生端只通过当前 API 下载图片，账号已切换时拒绝旧结
   f.session.token = 'new-user'
   options.success({ statusCode: 200, tempFilePath: 'old-user-photo' })
   await assert.rejects(task, /登录状态已变化/)
+})
+
+for (const platform of [web, native]) {
+  const label = platform === web ? 'H5' : '原生端'
+  const network = request => platform === web
+    ? request.reject(new TypeError('Failed to fetch'))
+    : request.options.fail({ errMsg: 'downloadFile:fail network error' })
+  const respond = (request, status) => platform === web
+    ? request.resolve(status === 200 ? png() : new Response(null, { status }))
+    : request.options.success({ statusCode: status, tempFilePath: 'wxfile://image' })
+
+  test(label + ' 图片网络异常及 5xx 共用五次退避，耗尽后手动重试重置预算', async () => {
+    const f = fixture(platform)
+    const task = f.authFileUrl(id)
+    for (let i = 0; i < 5; i++) {
+      if (i % 2) respond(f.requests[i], 503)
+      else network(f.requests[i])
+      await f.advance()
+    }
+    respond(f.requests[5], 500)
+    await assert.rejects(task, /附件加载失败/)
+    assert.deepEqual(f.delays, [1000, 2000, 4000, 8000, 16000])
+    assert.equal(f.requests.length, 6)
+    assert.ok(f.requests.every(r => (r.options.headers || r.options.header).Authorization === 'Bearer old-user'))
+    const manual = f.authFileUrl(id)
+    respond(f.requests[6], 502)
+    await f.advance()
+    assert.equal(f.delays.at(-1), 1000)
+    respond(f.requests[7], 200)
+    URL.revokeObjectURL(await manual)
+  })
+
+  test(label + ' 公共图片失败后自动恢复，不带凭据，退避期间释放队列名额', async () => {
+    const f = fixture(platform)
+    let running = 0
+    const task = f.downloadPublicImage('/api/f/example.png', { schedule: async send => {
+      running++
+      try { return await send() } finally { running-- }
+    } })
+    respond(f.requests[0], 503)
+    await tick()
+    assert.equal(running, 0)
+    await f.advance()
+    assert.equal(running, 1)
+    respond(f.requests[1], 200)
+    URL.revokeObjectURL(await task)
+    assert.equal(running, 0)
+    for (const { options } of f.requests) {
+      assert.deepEqual(options.headers || options.header, {})
+      if (platform === web) assert.equal(options.referrerPolicy, 'no-referrer')
+      else assert.equal(options.timeout, 60000)
+    }
+  })
+
+  test(label + ' 4xx、取消、重试中超时及普通文档失败不继续下载', async () => {
+    for (const fault of [403, 404, 429, 'abort', 'timeout', 'document']) {
+      const f = fixture(platform)
+      const task = fault === 'document' ? f.authDocumentUrl(id) : f.authStorageImageUrl('a.png')
+      if (fault === 'timeout') { network(f.requests[0]); await f.advance() }
+      const last = f.requests.at(-1)
+      if (typeof fault === 'number') respond(last, fault)
+      else if (fault === 'document') network(last)
+      else if (platform === web) last.reject(new DOMException('stop', fault === 'abort' ? 'AbortError' : 'TimeoutError'))
+      else last.options.fail(fault === 'abort' ? { errMsg: 'downloadFile:fail abort' } : { errCode: 5 })
+      await assert.rejects(task)
+      assert.deepEqual(f.delays, fault === 'timeout' ? [1000] : [])
+    }
+  })
+
+  test(label + ' 导航、换账号或组件卸载后取消重试', async () => {
+    for (const change of ['navigate', 'account', 'unmount']) {
+      let active = true
+      const f = fixture(platform)
+      const task = f.authFileUrl(id, null, { active: () => active })
+      const cancelled = assert.rejects(task, /取消/)
+      network(f.requests[0])
+      await tick()
+      if (change === 'navigate') f.navigate()
+      if (change === 'account') f.session.token = 'different'
+      if (change === 'unmount') active = false
+      await f.advance()
+      await cancelled
+      assert.equal(f.requests.length, 1)
+    }
+  })
+}
+
+test('H5 仅公开外链跨域读取失败后允许浏览器直接显示，不泄露凭据', async () => {
+  const f = fixture()
+  const url = 'https://images.example/book.jpg'
+  const task = f.downloadPublicImage(url)
+  assert.equal(f.requests[0].options.mode, 'cors')
+  f.requests[0].reject(new TypeError('Failed to fetch'))
+  await f.advance()
+  const retry = f.requests[1]
+  assert.equal(retry.options.mode, 'no-cors')
+  assert.equal(retry.options.credentials, 'omit')
+  assert.deepEqual(retry.options.headers, {})
+  retry.resolve({ type: 'opaque' })
+  assert.equal(await task, url)
+  assert.deepEqual(f.delays, [1000])
+})
+
+test('H5 公共图片的 401 不清理业务会话，静态资源无需发起下载', async () => {
+  const f = fixture()
+  const task = f.downloadPublicImage('/api/f/missing.png')
+  f.requests[0].resolve(new Response(null, { status: 401 }))
+  await assert.rejects(task)
+  assert.equal(f.session.token, 'old-user')
+  assert.equal(await f.downloadPublicImage('/static/book.png'), '/static/book.png')
+  assert.equal(f.requests.length, 1)
+  assert.deepEqual(f.delays, [])
 })

@@ -9,8 +9,15 @@ const policy = (await readFile(new URL('../src/services/image-path.ts', import.m
 const policyScript = transformSync(policy, { loader: 'ts' }).code;
 function harness(input = { fileId: 'first' }) {
   const pending = [], revoked = [], cleanup = [], session = reactive({ token: 'image-owner' }), props = reactive(input);
-  const authFileUrl = (id, fallback) => new Promise((resolve, reject) => pending.push({ id, fallback, resolve, reject }));
-  const create = new Function('ref', 'watch', 'onUnmounted', 'authFileUrl', 'session', 'URL', policyScript + script + '\nreturn useImageSource;')(ref, watch, fn => cleanup.push(fn), authFileUrl, session, { revokeObjectURL: url => revoked.push(url) });
+  const authFileUrl = (id, fallback, { schedule, active }) => {
+    const task = async () => {
+      if (!active()) return '';
+      return new Promise((resolve, reject) => pending.push({ id, fallback, resolve, reject }));
+    };
+    return schedule ? schedule(task) : task();
+  };
+  const downloadPublicImage = async url => 'blob:' + url;
+  const create = new Function('unlockNavigationRevision', 'downloadPublicImage', 'ref', 'watch', 'onUnmounted', 'authFileUrl', 'session', 'URL', policyScript + script + '\nreturn useImageSource;')(() => 0, downloadPublicImage, ref, watch, fn => cleanup.push(fn), authFileUrl, session, { revokeObjectURL: url => revoked.push(url) });
   function mount(props) {
     const scope = effectScope();
     const image = scope.run(() => create(() => props));
@@ -44,10 +51,11 @@ test('退出账号立即清空私有封面，不带空令牌再次下载', async
   assert.equal(h.source.value, ''); assert.equal(h.loading.value, false);
   assert.equal(h.pending.length, 1); assert.deepEqual(h.revoked, ['blob:private']); h.close();
 });
-test('共享封面交给鉴权入口，公共外链直接交给图片组件', async () => {
+test('共享封面交给鉴权入口，公共外链不带鉴权下载', async () => {
   const external = 'https://example.test/cover.png';
   const h = harness({ fileId: '', url: external });
-  assert.equal(h.source.value, external);
+  await tick();
+  assert.equal(h.source.value, 'blob:' + external);
   assert.equal(h.pending.length, 0);
   h.props.url = '/creative-works/9007199254740993/cover'; await tick();
   assert.equal(h.source.value, '');
