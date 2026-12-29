@@ -181,7 +181,7 @@ test('活动不足一屏自动补页，保留失败页并在重试后补到空�
   await expect(page.getByRole('button', { name: /^编辑活动：/ })).toHaveCount(2);
 });
 
-test('活动触底分页去重、仅重试失败页并在空页停止', async ({ page, apiMock }) => {
+test('活动触底分页去重、仅重试失败页并在空页停止', { tag: '@core' }, async ({ page, apiMock }) => {
   const first = Array.from({ length: 30 }, (_, index) => activity(index + 1));
   const second = [first[29], activity(31), activity(32)];
   const calls = [];

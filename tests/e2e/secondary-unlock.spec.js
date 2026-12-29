@@ -49,7 +49,7 @@ async function setup(page, initial = {}) {
   return state;
 }
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`跳转前验证、取消、错误恢复与数字键盘 ${width} ${theme}`, async ({ page }) => {
+  test(`跳转前验证、取消、错误恢复与数字键盘 ${width} ${theme}`, { tag: '@core' }, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
     const state = await setup(page);
@@ -185,7 +185,7 @@ test('无锁结果缓存，重复进入不再检查；服务端2001仍触发解�
   expect(state.trees).toBe(1);
 });
 
-test('冷启动慢检查复用预取请求，无全局遮罩且解锁前不读取业务数据', async ({ page }) => {
+test('冷启动慢检查复用预取请求，无全局遮罩且解锁前不读取业务数据', { tag: '@core' }, async ({ page }) => {
   let release;
   const delayCheck = new Promise((resolve) => { release = resolve; });
   let state;

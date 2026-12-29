@@ -122,7 +122,7 @@ test('所属项目可搜索重名项目，关闭保留草稿，清空再选按 I
   await expect(editor).toHaveCount(0)
   expect(writes[0]).toMatchObject({ title: '测试草稿', projectId: '9' })
 })
-test('任务状态按行乐观更新，阻止重复点击，失败只回退本行', async ({ page, apiMock }) => {
+test('任务状态按行乐观更新，阻止重复点击，失败只回退本行', { tag: '@core' }, async ({ page, apiMock }) => {
   let release
   const delay = new Promise(resolve => { release = resolve })
   const first = task(), second = task({ id: '9', title: '其他任务' })
@@ -363,7 +363,7 @@ test('任务项目跨页加载并按阶段触底展示，末页停止，移动�
   expect(pages).toEqual([1, 2])
 })
 
-test('任务分页刷新晚到时不覆盖已保存的关注和筛选', async ({ page, apiMock }) => {
+test('任务分页刷新晚到时不覆盖已保存的关注和筛选', { tag: '@core' }, async ({ page, apiMock }) => {
   let release
   const delay = new Promise(resolve => { release = resolve })
   const row = task()
@@ -443,7 +443,7 @@ test('封面分类、随机切换、清除与渐变保存回填', async ({ page,
   expect(writes[1].coverKey).toBeNull()
 })
 
-test('任务编辑页独立加载，详情失败禁止保存，重试只读当前任务', async ({ page, apiMock }) => {
+test('任务编辑页独立加载，详情失败禁止保存，重试只读当前任务', { tag: '@core' }, async ({ page, apiMock }) => {
   let options = 0, details = 0, release
   const delay = new Promise(resolve => { release = resolve })
   await page.setViewportSize({ width: 390, height: 844 })

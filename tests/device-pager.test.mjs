@@ -202,7 +202,9 @@ test('隐藏列表回写时不以零宽切换分类栏布局，重新可见后�
   const fits = []
   let width = 320
   const props = { variant: 'glass', trackText: true, current: 0, items: [{ label: '未开始' }], scrollable: false }
+  let exposed
   const tabs = scope.run(() => setup('components/CategoryTabs', {
+    defineExpose: api => { exposed = api },
     spacing: require('../src/styles/spacing.json'), defineProps: () => props, withDefaults: value => value,
     defineEmits: () => (event, fitsWidth) => { if (event === 'fit') fits.push(fitsWidth) },
     onResize: noop, getCurrentInstance: () => ({ proxy: {} }),
@@ -211,16 +213,16 @@ test('隐藏列表回写时不以零宽切换分类栏布局，重新可见后�
       in() { return this }, select() { return this }, selectAll() { return this }, boundingClientRect() { return this },
       exec(callback) { callback([{ width }, [{ left: 0, width: width ? 100 : 0, right: width ? 100 : 0 }]]) },
     }) },
-  }, '{ measure, tabRects }', 'h5'))
-  await tabs.measure()
+  }, '{ tabRects }', 'h5'))
+  await exposed.measure()
   width = 0
-  await tabs.measure()
+  await exposed.measure()
   props.scrollable = true
-  await tabs.measure()
+  await exposed.measure()
   assert.deepEqual(fits, [true])
   assert.equal(tabs.tabRects.value[0].width, 100)
   width = 80
-  await tabs.measure()
+  await exposed.measure()
   assert.deepEqual(fits, [true, false])
 })
 
@@ -241,6 +243,7 @@ test('微信设备标签给相邻项留位置，手动浏览后再次翻页会�
   })
   let mount
   const tabs = scope.run(() => setup('components/CategoryTabs', {
+    defineExpose: api => assert.equal(typeof api.measure, 'function'),
     spacing, defineProps: () => props, withDefaults: value => value, defineEmits: () => noop,
     onMounted: fn => { mount = fn }, onResize: noop, getCurrentInstance: () => ({ proxy: {} }),
     useTabScrollMotion: () => ({ offset: ref(0) }),

@@ -2,6 +2,8 @@ const { wardrobePage } = require('./support/wardrobe-page');
 const { chooseCategory } = require('./support/category-field');
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
+const { waitForMotion } = require('./support/motion');
+const spacing = require('../../src/styles/spacing.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const paged = items => ok({ items, total: items.length });
@@ -57,8 +59,8 @@ async function prepare(page, apiMock, extra = {}) {
     'GET /api/membership/provider-icons': ok([]),
     'GET /api/timeTrackerCategory/all': ok(categories),
     'GET /api/timeRecord/queryByDateRange': ok([
-      { id: '11', categoryId: '11', date, startTime: 540, endTime: 599 },
-      { id: '12', categoryId: '12', date, startTime: 600, endTime: 659 },
+      { id: '11', categoryId: '11', date, startMinute: 540, endMinute: 599 },
+      { id: '12', categoryId: '12', date, startMinute: 600, endMinute: 659 },
     ]),
     ...extra,
   });
@@ -213,8 +215,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       if (entry.ready) await expect(page.getByText(entry.ready, { exact: true }).first()).toBeVisible();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       const position = await stableBox(trigger);
-      expect(position.width).toBeGreaterThanOrEqual(44);
-      expect(position.height).toBeGreaterThanOrEqual(44);
+      expect(position.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(position.height).toBeGreaterThanOrEqual(spacing.controlMin);
       if (entry.before || entry.search) {
         const before = await page.getByRole('button', { name: entry.before || '展开搜索', exact: true }).boundingBox();
         expect(before.x + before.width).toBeLessThanOrEqual(position.x);
@@ -228,10 +230,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       }
       if (entry.field) await expect(sheet.locator(`[aria-label="${entry.field}"]`)).toBeVisible();
       if (entry.choice) await expect(sheet.getByRole('button', { name: entry.choice, exact: true })).toBeVisible();
+      // 两次读数都可能在滑入前的第一帧。先等入场完成，再检查面板确实贴底。
+      await waitForMotion(page);
       const panel = await stableBox(sheet);
       expect(panel.width).toBeLessThanOrEqual(Math.min(width, 480));
       expect(panel.height).toBeLessThanOrEqual(720);
-      expect(panel.y + panel.height).toBeCloseTo(900, 0);
+      expect(panel.y + panel.height).toBeCloseTo(page.viewportSize().height, 0);
       await page.screenshot({ path: info.outputPath(entry.route.replace(/[^a-z0-9-]/g, '-') + '.png') });
       await sheet.getByRole('button', { name: '关闭筛选', exact: true }).click();
       await expect(sheet).toBeHidden();

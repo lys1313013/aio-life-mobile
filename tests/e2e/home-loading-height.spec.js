@@ -2,6 +2,7 @@ const { task: mockTask } = require('./task-fixture');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 const { pullDown } = require('./gestures');
+const spacing = require('../../src/styles/spacing.json');
 const pendingRequests = new WeakMap();
 
 function gate() {
@@ -51,7 +52,10 @@ function expectLoadedHeights(before, after, width) {
     expect(after['快捷导航']).toBeLessThan(190);
     expect(Math.abs(after['闪念'] - before['闪念'])).toBeLessThanOrEqual(12);
     expect(after['闪念']).toBeLessThan(180);
-    expect(after['运动']).toBeLessThan(190);
+    // 单列运动卡为每个趋势图留足触控高度，初载骨架和实测内容仍须等高。
+    const exerciseRows = dashboardFixture('/api/exerciseRecord/dashboardSummary').days.flatMap(day => day.items);
+    const inset = spacing.controlMin + spacing.card + 2 * spacing.hairline;
+    expect(after['运动']).toBe(inset + exerciseRows.length * spacing.controlMin);
     expect(after['最近提交']).toBeLessThan(210);
   } else {
     expect(after).toEqual(before);
@@ -151,8 +155,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.locator('.task-row')).toHaveCount(1);
     await expect(page.locator('.dashboard-section').getByRole('status', { name: /^正在加载/ })).toHaveCount(0);
     await expect(page.locator('.overview-card .card-progress')).toHaveCount(0);
-    // 等初次加载的卡片全部完成，再模拟离开首页后的时效检查。
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.stat-value')).toHaveCount(dashboardFixture('/api/dashboard/tasks').length);
+    await expect(page.locator('.quick-link')).toHaveCount(2);
     const before = await heights(page);
     const values = await page.locator('.stat-value').allTextContents();
     await page.locator('uni-tabbar').getByText('我', { exact: true }).click();

@@ -111,7 +111,7 @@ test('登录失败不保存错误的账号密码', async ({ page }) => {
   expect(await readLogin(page)).toBeUndefined();
 });
 
-test('空表单不请求，业务错误可见，重复点击不重复提交', async ({ page }) => {
+test('空表单不请求，业务错误可见，重复点击不重复提交', { tag: '@core' }, async ({ page }) => {
   const requests = await mockApi(page, { rejectLogin: true });
   await page.goto('/');
   await page.getByRole('button', { name: '登录', exact: true }).click();
@@ -125,7 +125,7 @@ test('空表单不请求，业务错误可见，重复点击不重复提交', as
   expect(requests.login).toBe(1);
 });
 
-test('登录后携带 Bearer，刷新恢复会话，退出后不能访问首页', async ({ page }) => {
+test('登录后携带 Bearer，刷新恢复会话，退出后不能访问首页', { tag: '@core' }, async ({ page }) => {
   const requests = await mockApi(page);
   await signIn(page);
   await expect(page.locator('.dashboard-scroll')).toBeVisible();
@@ -144,7 +144,7 @@ test('登录后携带 Bearer，刷新恢复会话，退出后不能访问首页'
   await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
 });
 
-test('401 清理会话并返回登录，不循环请求', async ({ page }) => {
+test('401 清理会话并返回登录，不循环请求', { tag: '@core' }, async ({ page }) => {
   const requests = await mockApi(page, { expire: true });
   await signIn(page);
   await expect(page.locator('.dashboard-scroll')).toBeVisible();
@@ -157,7 +157,7 @@ test('401 清理会话并返回登录，不循环请求', async ({ page }) => {
   expect(requests.info).toBe(2);
 });
 
-test('暂时断网保留会话，重试成功，注销断网也清理本机会话', async ({ page, waitForGetFailure }) => {
+test('暂时断网保留会话，重试成功，注销断网也清理本机会话', { tag: '@core' }, async ({ page, waitForGetFailure }) => {
   const requests = await mockApi(page, { failInfo: true, failLogout: true });
   await signIn(page);
   await waitForGetFailure(page.getByText('连接失败，请检查网络后重试'));

@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 仅做完整验证和镜像检查，跳过推送 ACR
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,8 +35,6 @@ jobs:
     name: H5 build
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      playwright_version: ${{ steps.playwright.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,10 +43,6 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline
       - run: npm run build
-      - name: Read locked Playwright version
-        id: playwright
-        run: |
-          echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: h5-${{ github.sha }}
@@ -72,55 +71,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # 每次推送跑核心流程。PR 和手动验证同时跑完整回归，始终使用当前 H5 产物。
   e2e:
-    name: Browser regression (${{ matrix.suite }} ${{ matrix.shard }}/10)
     needs: build
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v${{ needs.build.outputs.playwright_version }}-noble
-      options: --ipc=host
-    timeout-minutes: 45
-    env:
-      AIO_E2E_PREBUILT: '1'
-      PLAYWRIGHT_WORKERS: '2'
-      # 多页巡检和时迹用例耗时较长。两组共用同一表达式，新增用例自动落入其中一组。
-      AUDIT_SPECS: '(^|[ /])(qa-|time[.-]|ui-fix-|web-parity-|spacing-|tab-bar[.]|life-footprints[.])'
-    strategy:
-      fail-fast: false
-      # 保留一个并发位置给镜像任务，避免 20 个分片占满标准运行器。
-      max-parallel: 19
-      matrix:
-        suite: [audit, regular]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.23.4
-          cache: npm
-      - run: npm ci --prefer-offline
-      - uses: actions/download-artifact@v4
-        with:
-          name: h5-${{ github.sha }}
-          path: dist/build/h5/
-      - name: Run browser regression
-        id: regression
-        env:
-          FILTER: ${{ matrix.suite == 'audit' && '--grep' || '--grep-invert' }}
-        run: npm run test:e2e -- "$FILTER" "$AUDIT_SPECS" --shard=${{ matrix.shard }}/10
-      - name: Report failed browser shard
-        if: failure() && steps.regression.outcome == 'failure'
-        run: |
-          echo '浏览器回归失败，详见 playwright-${{ matrix.suite }}-${{ matrix.shard }}。镜像发布结果请查看 H5 runtime image。' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: playwright-${{ matrix.suite }}-${{ matrix.shard }}
-          path: |
-            playwright-report/
-            test-results/
-            artifacts/e2e-diagnostics/
-          retention-days: 7
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/browser.yml
 
   image:
     name: H5 runtime image
@@ -158,7 +115,7 @@ jobs:
           curl -fsS "$url/static/logo.png" -o /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/assets/missing.js")" = 404
       - name: Publish main to Alibaba Cloud ACR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.fork
+        if: github.event_name != 'pull_request' && !inputs.verify_only && github.ref == 'refs/heads/main' && !github.event.repository.fork
         env:
           GH_TOKEN: ${{ github.token }}
           ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}

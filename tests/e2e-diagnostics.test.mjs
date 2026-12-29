@@ -104,3 +104,54 @@ test('新运行先清除旧摘要，服务启动失败也留下独立的本次�
     rmSync(outputDir, { recursive: true, force: true });
   }
 });
+
+test('跨分片汇总合并同一断言，保留原分片和不同用例数量', () => {
+  const jobs = [1, 2].map(shard => ({ suite: 'audit', shard, total: 2 }));
+  const summaries = jobs.map(({ shard }) => Reporter.summaryFor({
+    allTests: () => [{ ...fakeTest('主题 ' + shard), id: 'case-' + shard }],
+  }, '/repo', { status: 'failed' }, [], { current: shard, total: 2 }));
+  const result = Reporter.combine(jobs, { audit: 2 }, label => summaries[label === 'audit-1' ? 0 : 1]);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.counts.unexpected, 2);
+  assert.equal(result.groups.length, 1);
+  assert.deepEqual(result.groups[0].cases.map(c => c.title), ['[audit-1] 主题 1', '[audit-2] 主题 2']);
+});
+
+test('汇总只核对本轮计划，缺报告、错片、重复、跳过或数量不足都不能报通过', () => {
+  const jobs = [{ suite: 'core', shard: 1, total: 1 }];
+  const report = {
+    status: 'passed', counts: { expected: 1, unexpected: 0, flaky: 0, skipped: 0 },
+    testIds: ['test-id'], groups: [], globalErrors: [],
+  };
+  const check = result => Reporter.combine(jobs, { core: 1, regular: 10 }, () => result);
+  assert.equal(check(report).status, 'passed');
+  assert.match(Reporter.markdown(check(null)), /缺少摘要/);
+  assert.match(Reporter.markdown(check({ ...report, shard: { current: 1, total: 2 } })), /编号与计划不符/);
+  assert.match(Reporter.markdown(check({ ...report, testIds: ['x', 'x'] })), /用例重复/);
+  assert.match(Reporter.markdown(check({ ...report, testIds: [] })), /计划 1 条，发现 0 条/);
+  assert.match(Reporter.markdown(check({ ...report, counts: { ...report.counts, expected: 0 } })), /结果数量/);
+  assert.equal(check({ ...report, counts: { ...report.counts, expected: 0, skipped: 1 } }).status, 'failed');
+});
+
+test('相邻推送按用例对比，缩小选测范围不能把没再执行的用例记为恢复', () => {
+  const suite = { allTests: () => [
+    { ...fakeTest('仍然失败'), id: 'same' },
+    { ...fakeTest('已修正', { outcome: 'expected', results: [] }), id: 'fixed' },
+    { ...fakeTest('新增失败'), id: 'new' },
+    { ...fakeTest('本轮加入'), id: 'added' },
+  ] };
+  const shard = Reporter.summaryFor(suite, '/repo', { status: 'failed' }, [], null);
+  const summary = Reporter.combine([{ suite: 'core', shard: 1, total: 1 }], { core: 4 }, () => shard);
+  const current = Reporter.outcomeIndex(summary, 4);
+  assert.equal(current.fixed, 'passed');
+  assert.equal(current.same, 'tests/e2e/example.spec.js:20:3');
+  assert.equal(Reporter.outcomeIndex(summary, 5), null, '缺少分片不能当成完整基线');
+  const previous = { same: 'old.js:1', fixed: 'old.js:2', new: 'passed', absent: 'old.js:3' };
+  const report = Reporter.changesMarkdown(previous, current, 'a'.repeat(40));
+  assert.match(report, /恢复通过 \| old.js:2 \| 1/);
+  assert.match(report, /上次失败，本次未覆盖 \| old.js:3 \| 1/);
+  for (const text of ['持续失败', '新增失败', '上次未覆盖，本次失败']) {
+    assert.ok(report.includes(text + ' | tests/e2e/example.spec.js:20:3 | 1'));
+  }
+  assert.equal(Reporter.changesMarkdown({ ok: 'passed' }, { ok: 'passed' }, 'a'.repeat(40)), '');
+});

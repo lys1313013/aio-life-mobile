@@ -1,10 +1,11 @@
 const { exerciseTypes: exerciseDirectory } = require('./support/exercise-types');
 const { attachmentKey } = require('./fixtures.js');
 const { waitForMotion } = require('./support/motion');
+const { selectOption } = require('./support/select-option');
 const { dismissModal } = require('./modal');
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures.js');
-const { pullDown } = require('./gestures.js');
+const { pullDown, withScrollSettled } = require('./gestures.js');
 const spacing = require('../../src/styles/spacing.json');
 const typography = require('../../src/styles/typography.json');
 const palettes = require('../../src/theme.json');
@@ -149,27 +150,27 @@ async function moveTimeWheel(page, columnIndex, delta, beforeRelease) {
   const target = await column.boundingBox();
   const rowHeight = (await column.locator('.time-end-item').first().boundingBox()).height;
   const x = target.x + target.width / 2, y = target.y + target.height / 2;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  // 移动与停留时长用于真实手势速度；释放后由选中项回到滚轮中心判断吸附完成。
-  for (let step = 1; step <= 6; step++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - delta * rowHeight * step / 6 }] });
-    await page.waitForTimeout(50);
-  }
-  await page.waitForTimeout(200);
+  // 以事件时间戳模拟慢拨后停住再松手，避免运行器调度速度改变惯性。
+  const start = Date.now() / 1000 - 0.5;
   try {
-    if (beforeRelease) await beforeRelease();
-  } catch (error) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: start });
+    try {
+      for (let step = 1; step <= 6; step++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', timestamp: start + step * 0.05,
+          touchPoints: [{ x, y: y - delta * rowHeight * step / 6 }] });
+      }
+      if (beforeRelease) await beforeRelease();
+    } finally {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: start + 0.5 });
+    }
+    await expect.poll(async () => {
+      const selected = await column.locator('[aria-selected="true"]').boundingBox();
+      const viewport = await column.boundingBox();
+      return Math.abs(selected.y + selected.height / 2 - viewport.y - viewport.height / 2);
+    }).toBeLessThan(1);
+  } finally {
     await cdp.detach();
-    throw error;
   }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect.poll(async () => {
-    const selected = await column.locator('[aria-selected="true"]').boundingBox();
-    const viewport = await column.boundingBox();
-    return Math.abs(selected.y + selected.height / 2 - viewport.y - viewport.height / 2);
-  }).toBeLessThan(1);
-  await cdp.detach();
 }
 
 async function openWheelEditor(page, apiMock, recommend, records = []) {
@@ -589,7 +590,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
   });
 }
 
-test('时迹新增、失败保留、重复提交、编辑保留附属字段、删除失败恢复', async ({ page }) => {
+test('时迹新增、失败保留、重复提交、编辑保留附属字段、删除失败恢复', { tag: '@core' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await setup(page);
   await page.getByRole('button', { name: '新增时迹' }).click();
@@ -851,9 +852,10 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width - 20, y: box.y + 90 }] });
     for (let step = 1; step <= 6; step++) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width - 20 - (box.width - 45) * step / 6, y: box.y + 90 }] });
-      await page.waitForTimeout(30);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
     await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
     expect((await timeline.boundingBox()).width).toBeLessThanOrEqual(width);
   });
@@ -1562,30 +1564,9 @@ async function setupRelated(page, type, options = {}) {
     records: [{ id: '9223372036854775807', date: today, categoryId: type === 1 ? '9' : '13', startMinute: 540, endMinute: 599, title: '晨间运动', description: '保留备注', relateId: relatedRecords[0].id, relateType: type, exercises: [] }], ...options });
 }
 async function completeRelatedStatus(page, type) {
-  if (page.viewportSize().width >= 500) {
-    await page.locator(`uni-picker[aria-label="修改${type === 1 ? '阅读' : '观影'}状态"]`).click();
-    await page.locator('.uni-picker-select:visible').getByText(type === 1 ? '读完' : '看过', { exact: true }).click();
-    await expect(page.locator('.related-status-editable')).toHaveText(type === 1 ? '读完' : '看过');
-    return;
-  }
-  await waitForMotion(page);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await page.locator(`uni-picker[aria-label="修改${type === 1 ? '阅读' : '观影'}状态"]`).click();
-  await page.waitForTimeout(400);
-  const box = await page.locator('uni-picker-view-column:visible .uni-picker-view-indicator').boundingBox();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  for (let step = 1; step <= 6; step++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - box.height * step / 6 }] });
-    await page.waitForTimeout(50);
-  }
-  await page.waitForTimeout(200);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitForTimeout(350);
-  await page.locator('.uni-picker-action-confirm:visible').click();
-  await cdp.detach();
-  await expect(page.locator('.related-status-editable')).toHaveText(type === 1 ? '读完' : '看过');
+  const value = type === 1 ? '读完' : '看过';
+  await selectOption(page, page, type === 1 ? '修改阅读状态' : '修改观影状态', value);
+  await expect(page.locator('.related-status-editable')).toHaveText(value);
 }
 for (const type of [1, 2]) {
   test(`时迹保存关联完成状态 ${type}，取消不写入，保留日期及其他字段`, async ({ page }) => {
@@ -1749,8 +1730,7 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let step = 1; step <= 6; step++) {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y: y + dy * step / 6 }] });
-        // 控制手势持续时间，覆盖完整跟手而非一次性位移。
-        await page.waitForTimeout(20);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
       }
       if (dy === 0 && await page.getByRole('button', { name: '日视图', exact: true }).getAttribute('aria-pressed') === 'true') {
         await expect.poll(async () => Math.abs((await surface.boundingBox()).x - surfaceX)).toBeGreaterThan(90);
@@ -1796,21 +1776,9 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
     await swipe(page.locator(view === '时间轴视图' ? '.day-track' : '.record-groups'), 120);
     await expect(page.locator('.date-value')).toHaveText(today);
     await expect(record).toBeVisible();
-    const scrolling = await page.locator('.tab-scroll').evaluateHandle(container => {
-      const pending = new Set();
-      const listeners = new AbortController();
-      const options = { capture: true, signal: listeners.signal };
-      container.addEventListener('scroll', event => pending.add(event.target), options);
-      container.addEventListener('scrollend', event => pending.delete(event.target), options);
-      return { pending, listeners };
-    });
-    await swipe(record, 5, -70);
+    await withScrollSettled(page.locator('.time-scroll'), () => swipe(record, 5, -70));
     await expect(page.locator('.date-value')).toHaveText(today);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    // 元素位置短暂稳定时，Chromium 仍可能用下一次触摸停止惯性滚动。
-    await expect.poll(() => scrolling.evaluate(({ pending }) => pending.size), { message: '等待纵向滚动结束后再轻触记录' }).toBe(0);
-    await scrolling.evaluate(({ listeners }) => listeners.abort());
-    await scrolling.dispose();
     await record.tap();
     await expect(page.getByRole('dialog', { name: '编辑时迹', exact: true })).toBeVisible();
     await closeEditor(page);
@@ -1827,21 +1795,20 @@ for (const view of ['时间轴视图', '卡片视图']) for (const width of [390
 
 // 真实触摸事件覆盖周期切换，以及月内滚动与翻月之间的边界。
 async function periodSwipe(page, cdp, dx, dy = 0) {
-  const surface = page.locator('.day-swipe-surface').first();
   await expect(page.locator('.time-period-pager')).toHaveAttribute('data-phase', 'idle');
   const target = page.locator('.timeline-scroll, .record-groups').first();
-  await target.scrollIntoViewIfNeeded();
-  // 纵向触摸滚动有惯性，待其结束后再开始下一次独立横滑。
-  await page.waitForTimeout(300);
-  const box = await target.boundingBox();
-  const x = box.x + (dx < 0 ? box.width * 0.8 : box.width * 0.2);
-  const y = box.y + Math.min(box.height / 2, 180);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  for (let step = 1; step <= 6; step++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y: y + dy * step / 6 }] });
-    await page.waitForTimeout(20);
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await withScrollSettled(page.locator('.time-scroll'), async () => {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    const x = box.x + (dx < 0 ? box.width * 0.8 : box.width * 0.2);
+    const y = box.y + Math.min(box.height / 2, 180);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 6; step++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y: y + dy * step / 6 }] });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  });
   await expect(page.locator('.time-period-pager')).toHaveAttribute('data-phase', 'idle');
 }
 
@@ -1873,15 +1840,11 @@ for (const view of ['时间轴视图', '卡片视图']) for (const period of ['�
       await periodSwipe(page, cdp, -120);
       await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(20);
       await expect(page.locator('.date-value')).toHaveText('2026-03-01');
-      // 月内原生横向滚动也有惯性，结束后再定位到距月末 70px。
-      await page.waitForTimeout(600);
-      await scroll.evaluate(el => { el.scrollLeft = el.scrollWidth - el.clientWidth - 70; });
-      await page.waitForTimeout(150);
+      await withScrollSettled(scroll, () => scroll.evaluate(el => { el.scrollLeft = el.scrollWidth - el.clientWidth - 70; }));
       await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBe(70);
       await periodSwipe(page, cdp, -120);
       await expect.poll(() => scroll.evaluate(el => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft))).toBeLessThan(2);
       await expect(page.locator('.date-value')).toHaveText('2026-03-01');
-      await page.waitForTimeout(150);
     }
     await periodSwipe(page, cdp, -120);
     await expect(page.locator('.date-value')).toHaveText(period === '周' ? '2026-03-31' : monthTimeline ? '2026-04-01' : '2026-03-28');

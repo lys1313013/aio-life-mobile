@@ -10,6 +10,7 @@ const { chooseCategory } = require('./support/category-field');
 const { stableBox } = require('./support/geometry');
 const { pullDown } = require('./gestures');
 const spacing = require('../../src/styles/spacing.json');
+const palettes = require('../../src/theme.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -119,6 +120,23 @@ async function cancelPreview(page) {
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+  test(`账单选择文件与确认导入共用主题主色和反色文字 ${width} ${theme}`, async ({ page, apiMock }) => {
+    const writes = await openImport(page, apiMock, { width, theme });
+    const rgb = hex => 'rgb(' + hex.match(/[\da-f]{2}/gi).map(pair => parseInt(pair, 16)).join(', ') + ')';
+    const background = rgb(palettes[theme].accentColor);
+    const text = rgb(palettes[theme].onAccentColor);
+    const choose = button(page, '选择文件');
+    await expect(choose).toBeEnabled();
+    await expect(choose.locator('.file-cta')).toHaveCSS('background-color', background);
+    await expect(choose.locator('.file-title')).toHaveCSS('color', text);
+    await selectBillFile(page);
+    const submit = button(page, '确认导入');
+    await expect(submit).toBeEnabled();
+    await expect(submit.locator('.mobile-button-compact-surface')).toHaveCSS('background-color', background);
+    await expect(submit.locator('.mobile-button-label')).toHaveCSS('color', text);
+    expect(writes).toHaveLength(0);
+  });
+
   test(`支付宝 GBK 账单文件 105 笔，整页预览、统计、编辑、滚动后顶部导入 ${width} ${theme}`, async ({ page, apiMock }, testInfo) => {
     const { utils } = await import('xlsx/dist/cpexcel.full.mjs');
     const dictionary = deferred(), save = deferred();
@@ -166,7 +184,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(choose).toBeEnabled();
     await expect(type).toBeEnabled();
     await expect(value).toHaveCSS('color', color);
-    const actionColor = await choose.locator('.file-cta').evaluate(node => getComputedStyle(node).backgroundColor);
     expect(writes).toHaveLength(0);
     await button(page, '默认类型').click();
     const picker = dialog(page, '选择默认类型');
@@ -209,7 +226,6 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       expect(box.y + box.height).toBeLessThanOrEqual(scrollArea.y);
     }
     expect(headerPosition.height).toBeGreaterThanOrEqual(spacing.controlMin);
-    await expect(submit.locator('.mobile-button-compact-surface')).toHaveCSS('background-color', actionColor);
     expect(headerPosition.y).toBeLessThan((await page.locator('.bill-summary').boundingBox()).y);
     const stats = button(page, '统计');
     const statsPosition = await stableBox(stats);
@@ -490,7 +506,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('账单取消导入后可重选，空账单和错误金额不恢复旧预览，千分位金额可正确提交', async ({ page, apiMock }) => {
+test('账单取消导入后可重选，空账单和错误金额不恢复旧预览，千分位金额可正确提交', { tag: '@core' }, async ({ page, apiMock }) => {
   const writes = await openImport(page, apiMock);
   const original = smallBill.replace('12.3', '"1,234.56"').replace('6.5,余额', '￥52.00,余额');
   await selectBillFile(page, Buffer.from(original));

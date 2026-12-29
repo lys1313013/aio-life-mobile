@@ -1,6 +1,27 @@
 const { expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
 
+// 触摸结束后内外层容器都可能继续惯性滚动。先监听再操作，无滚动的手势也能结束。
+async function withScrollSettled(container, action) {
+  const state = await container.evaluateHandle(node => {
+    const pending = new Set();
+    const listeners = new AbortController();
+    const options = { capture: true, signal: listeners.signal };
+    node.addEventListener('scroll', event => pending.add(event.target), options);
+    node.addEventListener('scrollend', event => pending.delete(event.target), options);
+    return { pending, listeners };
+  });
+  try {
+    await action();
+    await container.page().evaluate(() => new Promise(requestAnimationFrame));
+    await expect.poll(() => state.evaluate(({ pending }) => [...pending].some(el => el.isConnected)),
+      { message: '等待触摸和惯性滚动结束' }).toBe(false);
+  } finally {
+    await state.evaluate(({ listeners }) => listeners.abort());
+    await state.dispose();
+  }
+}
+
 async function pullDown(page, selector) {
   const scroller = page.locator(selector).last().locator('.uni-scroll-view[style]').first();
   await scroller.evaluate(el => {
@@ -28,4 +49,4 @@ async function scrollPageToBottom(page) {
     Math.min(previous, el.scrollHeight - el.clientHeight) - el.scrollTop, bottomBeforeLoad,
   )).toBeLessThan(1);
 }
-module.exports = { pullDown, scrollPageToBottom };
+module.exports = { pullDown, scrollPageToBottom, withScrollSettled };

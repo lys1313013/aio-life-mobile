@@ -60,30 +60,37 @@ test('Android Vapor rejects nullish results in compiled dynamic style bindings',
   `));
 });
 
-test('MobileButton 在 Android Vapor 的表面、加载图标和文字样式始终传递对象', () => {
+test('MobileButton 在 Android Vapor 的动态样式只传递对象，主操作使用主题前景和底色', () => {
   const source = readFileSync(new URL('../src/components/MobileButton.uvue', import.meta.url), 'utf8');
   const bindings = new Map();
   function visit(node) {
-    const style = node.props?.find(prop => prop.name === 'bind' && prop.arg?.content === 'style');
-    if (style) {
-      const name = node.props.find(prop => prop.name === 'class').value.content;
-      bindings.set(name, new Function('quietPill', 'primaryPill', 'ghostDanger', 'backgroundColor',
-        'pillBorderColor', 'foregroundColor', 'contrast', 'return (' + style.exp.content + ')'));
+    const name = node.props?.find(prop => prop.name === 'class')?.value.content.split(' ')[0];
+    if (name) {
+      const style = node.props.find(prop => prop.name === 'bind' && prop.arg?.content === 'style');
+      // 只有 class 的节点不会向 Vapor 传动态样式。若恢复绑定，仍须校验实际结果。
+      bindings.set(name, style && new Function('quietPill', 'primaryPill', 'ghostDanger',
+        'backgroundColor', 'foregroundColor', 'filled', 'isCompact', 'return (' + style.exp.content + ')'));
     }
     for (const child of node.children || []) visit(child);
   }
   visit(parse(source.split('<template>')[1].split('</template>')[0]));
-  const render = (quiet, primary, danger, contrast = false) => {
-    const style = name => bindings.get('mobile-button-' + name)(quiet, primary, danger, 'bg', 'border', 'text', contrast);
-    return [style('compact-surface'), style('spinner'), style('label')];
+  const render = (quiet, primary, danger, filled = false) => {
+    const styles = new Map();
+    for (const [name, evaluate] of bindings) {
+      if (!evaluate) continue;
+      const value = evaluate(quiet, primary, danger, 'bg', 'text', primary || filled, true);
+      assert.ok(value && typeof value === 'object', name + ' 的动态样式须为对象');
+      styles.set(name, value);
+    }
+    return [styles.get('mobile-button-compact-surface'), styles.get('mobile-button-label')];
   };
-  assert.deepEqual(render(false, false, false), [{ backgroundColor: 'bg' }, {}, {}]);
-  assert.deepEqual(render(false, false, false, true), [{ backgroundColor: 'bg' }, {}, { color: 'text' }]);
-  assert.deepEqual(render(true, false, false), [{}, {}, { color: 'text' }]);
+  assert.ok(bindings.has('mobile-button-spinner'));
+  assert.deepEqual(render(false, false, false), [{ backgroundColor: 'bg' }, {}]);
+  assert.deepEqual(render(false, false, false, true), [{ backgroundColor: 'bg' }, { color: 'text' }]);
+  assert.deepEqual(render(true, false, false), [{}, { color: 'text' }]);
   assert.deepEqual(render(false, true, false), [
-    { backgroundColor: 'bg', borderColor: 'border' },
-    { borderColor: 'border', borderTopColor: 'text' },
+    { backgroundColor: 'bg', borderColor: 'bg' },
     { color: 'text' },
   ]);
-  assert.deepEqual(render(false, false, true), [{ backgroundColor: 'bg' }, {}, { color: 'text' }]);
+  assert.deepEqual(render(false, false, true), [{ backgroundColor: 'bg' }, { color: 'text' }]);
 });

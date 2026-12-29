@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/test');
 const { homeCardFixture } = require('./home-card-fixture');
-const { pullDown } = require('./gestures');
+const { pullDown, withScrollSettled } = require('./gestures');
 const { chooseCategory } = require('./support/category-field');
 const { selectCalendarDate } = require('./calendar');
 
@@ -161,8 +161,10 @@ test('首页卡片保留分页失败数据，实际滚动触发、重试同页�
   await expect(read.locator('.reading-status-group').first()).toHaveAttribute('aria-label', '在读');
   await expect(read.locator('.reading-status-group').last()).toHaveAttribute('aria-label', '想读');
   await expect(read).not.toContainText('阅读条目');
-  await scroll.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-  await page.waitForTimeout(200);
+  // 新增的三本书在另一个分组。先离开在读书架末尾，再真正触底验证不会请求第三页。
+  await withScrollSettled(scroll, () => scroll.evaluate(el => { el.scrollLeft = 0; }));
+  await withScrollSettled(scroll, () => scroll.evaluate(el => { el.scrollLeft = el.scrollWidth; }));
+  await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThan(1);
   expect(calls).toEqual([1, 2, 2]);
   expect(await read.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(280);
   expect(await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(280);
@@ -705,6 +707,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await expect(card.getByRole('button', { name: '重试纪念日：模拟纪念日排序失败', exact: true })).toBeVisible();
     await expect(card.locator('.record-title').first()).toHaveText('模拟纪念日 1');
     fail = false;
+    const dropTime = await page.evaluate(() => Date.now());
+    await page.clock.setFixedTime(dropTime);
     await dragPinned(page, card, 1, 0);
     await expect(card.locator('.record-title').first()).toHaveText('模拟纪念日 2');
     await expect.poll(() => orders.length).toBe(2);
@@ -717,10 +721,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     expect(geometry[1].y - geometry[0].y).toBe(64);
     expect((await card.boundingBox()).height).toBe(initialHeight);
     await page.screenshot({ path: info.outputPath('anniversary-sorted.png') });
-    // 拖动的误点抑制结束后仍可正常轻点编辑。
-    await page.waitForTimeout(460);
+    // 截图、写入耗时不会挤占拖动结束后的误点保护窗口。
+    const edit = card.getByRole('button', { name: '编辑模拟纪念日 2', exact: true });
+    await edit.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.clock.setFixedTime(dropTime + 450);
     await page.route('**/api/anniversaryRecords/9223372036854775701', route => route.fulfill({ json: { code: 0, data: { id: '9223372036854775701', title: '模拟纪念日 2', isPinned: 1, targetDate: '2027-01-01', icon: '🎉' } } }));
-    await card.getByRole('button', { name: '编辑模拟纪念日 2', exact: true }).click();
+    await edit.click();
     await expect(page.getByRole('dialog', { name: '编辑纪念日', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '取消', exact: true }).click();
   });

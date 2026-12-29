@@ -2,10 +2,10 @@ const { defineConfig } = require('@playwright/test');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 
-// CI 分片只复用同次工作流构建的产物；本地默认仍构建最终代码。
+// CI 分片只复用对应 Validate 运行构建的产物，本地默认构建当前代码。
 const prebuilt = process.env.AIO_E2E_PREBUILT === '1';
 if (prebuilt && !existsSync(path.join(__dirname, 'dist/build/h5/index.html'))) {
-  throw new Error('缺少本次 H5 构建产物，请先构建或下载同次工作流的 h5 artifact。');
+  throw new Error('缺少本次 H5 构建产物，请检查对应 Validate 运行的 h5 artifact。');
 }
 const workers = Number(process.env.PLAYWRIGHT_WORKERS || 1);
 const { baseURL } = require('./tests/support/base-url.cjs');

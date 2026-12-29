@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/test');
 const { stableBox } = require('./support/geometry');
 const { dashboardFixture } = require('./fixtures');
+const { scrollPageToBottom } = require('./gestures');
 const heldGates = new Set();
 // Drop held route handlers before the browser context teardown.
 test.afterEach(async ({ page }) => {
@@ -12,13 +13,7 @@ async function scrollCommitsToBottom(page) {
   await page.getByRole('button', { name: '最近提交', exact: true }).click();
   // 等待首屏各分区完成，避免触底事件被初始化中的分页保护拒绝。
   await expect(page.locator('.content-skeleton')).toHaveCount(0);
-  const scroller = page.locator('.mobile-page-scroll .uni-scroll-view[style]').first();
-  await page.locator('.mobile-page-scroll').hover();
-  // uni-h5 的触底通知有 200ms 节流，初始布局完成后再发起真实滚动。
-  await page.waitForTimeout(220);
-  const bottom = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
-  await page.mouse.wheel(0, 10000);
-  await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(bottom - 1);
+  await scrollPageToBottom(page);
 }
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); heldGates.add(release); return { promise, release }; }
 async function fixture(page, hold = {}, commitPageSize = 20) {
@@ -415,8 +410,10 @@ for (const width of [390, 768, 1440]) test(`loading matches page grids and cover
   for (const [route, card, cover, columns, ratio] of entries) {
     await page.goto('/#/pages/' + route); await page.reload();
     await expect(page.locator(card).first()).toBeVisible();
-    const boxes = await page.locator(card).evaluateAll(els => els.map(el => { const b = el.getBoundingClientRect(); return { top: b.top, width: b.width }; }));
-    expect(boxes.filter(b => Math.abs(b.top - boxes[0].top) < 1)).toHaveLength(columns);
+    await expect.poll(() => page.locator(card).evaluateAll(els => {
+      const tops = els.map(el => el.getBoundingClientRect().top);
+      return tops.filter(top => Math.abs(top - tops[0]) < 1).length;
+    }), { message: route + ' 骨架首行列数' }).toBe(columns);
     if (cover) {
       const b = await page.locator(cover).first().boundingBox();
       expect(b.height).toBeGreaterThan(0);

@@ -7,6 +7,7 @@ const { setup: platformSetup, admin } = require('./qa-platform-fixtures');
 const { userDictionaryURL } = require('./profile-navigation');
 const { setupMapFixture } = require('./footprint-map-fixture.cjs');
 const { waitForMotion } = require('./support/motion');
+const { waitForAuditContent } = require('./support/audit');
 async function dismissModal(page) {
   const dialog = page.locator('[role=dialog]').last();
   const label = await dialog.getAttribute('aria-label');
@@ -164,11 +165,11 @@ async function safeEditors(page, audit) {
     const button = scope.getByRole('button', { name: label, exact: true }).first();
     if (!await button.isVisible() || !await button.isEnabled()) continue;
     await button.click();
-    await page.waitForLoadState('networkidle');
     const editor = page.locator('.record-edit-page');
     const surface = editor.or(page.locator('[role=dialog]').last());
     const openedDialog = await surface.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
     if (openedDialog) {
+      await waitForAuditContent(page);
       const editingPage = await editor.isVisible();
       await audit.panel(label, editingPage ? editor : undefined);
       if (editingPage) {
@@ -189,7 +190,7 @@ async function openRecords(page, item) {
   await page.locator('uni-tabbar').getByText('全部', { exact: true }).click();
   await page.getByRole('button', { name: item[2], exact: true }).click();
   await expect(page).toHaveURL(new RegExp(item[3].split('?')[0]));
-  await page.waitForLoadState('networkidle');
+  await waitForAuditContent(page);
   return state;
 }
 

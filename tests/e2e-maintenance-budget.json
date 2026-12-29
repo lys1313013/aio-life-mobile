@@ -2,14 +2,7 @@
   "bank-card-balance.spec.js": {
     "fixedWait": 4
   },
-  "dashboard.spec.js": {
-    "fixedWait": 1,
-    "networkIdle": 1
-  },
   "exercise-loading.spec.js": {
-    "fixedWait": 2
-  },
-  "home-business-cards.spec.js": {
     "fixedWait": 2
   },
   "home-card-preferences.spec.js": {
@@ -18,21 +11,11 @@
   "home-card-sort.spec.js": {
     "fixedWait": 1
   },
-  "home-loading-height.spec.js": {
-    "networkIdle": 1
-  },
   "home-refresh-parity.spec.js": {
     "networkIdle": 1
   },
   "life.spec.js": {
     "fixedWait": 3
-  },
-  "loading-states.spec.js": {
-    "fixedWait": 1
-  },
-  "page-refresh.spec.js": {
-    "fixedWait": 4,
-    "networkIdle": 1
   },
   "picker-theme.spec.js": {
     "fixedWait": 2
@@ -46,12 +29,6 @@
   "qa-domains-ui.js": {
     "fixedWait": 6,
     "networkIdle": 1
-  },
-  "qa-platform-all-pages.spec.js": {
-    "fixedWait": 8
-  },
-  "qa-records-all-pages.spec.js": {
-    "fixedWait": 7
   },
   "scroll-pagination.spec.js": {
     "fixedWait": 1
@@ -75,15 +52,6 @@
   },
   "spacing-11.spec.js": {
     "fixedWait": 1
-  },
-  "storage-admin.spec.js": {
-    "fixedWait": 1
-  },
-  "time.spec.js": {
-    "fixedWait": 13
-  },
-  "ui-fix-audit-matrix.spec.js": {
-    "networkIdle": 2
   },
   "user-dict.spec.js": {
     "fixedWait": 1

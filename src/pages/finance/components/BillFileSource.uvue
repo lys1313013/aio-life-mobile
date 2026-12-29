@@ -71,12 +71,12 @@ function choose() {
 .receipts { width: 96px; height: 96px; }
 .file-cta {
   position: relative; align-items: center; justify-content: center; min-height: $space-controlMin;
-  padding: 0 ($space-overlayBlock + $space-card); border-radius: 24px; background-color: #24262a;
+  padding: 0 ($space-overlayBlock + $space-card); border-radius: 24px; background-color: $theme-accent-light;
 }
-.file-cta-dark { background-color: #e8ebee; }
+.file-cta-dark { background-color: $theme-accent-dark; }
 .file-progress { position: absolute; left: $space-card; top: 0; bottom: 0; justify-content: center; }
-.file-title { @include type-style('card-title'); color: #ffffff; }
-.file-title-dark { color: #1e2023; }
+.file-title { @include type-style('card-title'); color: $theme-on-accent-light; }
+.file-title-dark { color: $theme-on-accent-dark; }
 .default-type {
   display: flex; flex-direction: row; align-items: center; gap: $space-card;
   padding: $space-modal 0; border-top: $space-hairline solid $theme-skeleton-light;

@@ -15,14 +15,15 @@ async function setup(page, override) {
   await page.locator('[aria-label="账号"] input').fill('test');
   await page.locator('[aria-label="密码"] input').fill('fixture-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  // 首页分区并行加载会调整卡片位置；坐标手势必须在首屏布局稳定后开始。
-  await page.waitForLoadState('networkidle');
 }
 async function swipeCardUp(page, selector) {
   const card = page.locator(selector);
+  // 首屏分区并行加载时卡片还会移动。分页中的局部等待不影响手势。
+  await expect(card).toBeVisible();
+  await expect(page.locator('.dashboard-section').getByRole('status', { name: /^正在加载(?!更多)/ })).toHaveCount(0);
   await card.evaluate(el => el.scrollIntoView({block:'center'}));
   const scroller = card.locator('.uni-scroll-view[style]').first();
-  const box = await scroller.boundingBox();
+  const box = await stableBox(scroller);
   const before = await scroller.evaluate(el => el.scrollTop);
   const bottom = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
   const client = await page.context().newCDPSession(page);
@@ -34,7 +35,7 @@ async function swipeCardUp(page, selector) {
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     for (let step = 1; step <= 8; step++) {
       await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - (box.height - 40) * step / 8 }] });
-      await page.waitForTimeout(30);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
     }
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     if (bottom > before + 1) {
@@ -44,14 +45,14 @@ async function swipeCardUp(page, selector) {
     await client.detach();
   }
 }
-test('统计卡和内容卡独立失败、重试恢复，隐藏闪念不暴露原文', async ({ page }) => {
+test('统计卡和内容卡独立失败、重试恢复，隐藏闪念不暴露原文', { tag: '@core' }, async ({ page }) => {
   let cards = 0, thoughts = 0;
   await setup(page, async (route, path) => {
     if ((path === '/api/dashboard/card/GITHUB' && ++cards === 1) || (path === '/api/thought/dashboard' && ++thoughts === 1)) {
       await route.fulfill({ json: { code: 1, message: '模拟分区加载失败' } }); return true;
     }
   });
-  await expect(page.locator('.time-date-active').getByText('1h30m', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^今日已记录 1h\s*30m$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: '重试GitHub', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '重试GitHub', exact: true }).click();
   await expect(page.getByRole('button', { name: '刷新GitHub', exact: true })).toBeEnabled();
@@ -61,12 +62,15 @@ test('统计卡和内容卡独立失败、重试恢复，隐藏闪念不暴露�
   await expect(page.getByText('PRIVATE HIDDEN CONTENT')).toHaveCount(0);
   expect(cards).toBe(2); expect(thoughts).toBe(2);
 });
-test('首页并行接口的 401 清理登录态，只跳转一次', async ({ page }) => {
+test('首页并行接口的 401 清理登录态，只跳转一次', { tag: '@core' }, async ({ page }) => {
+  const rejected = page.waitForResponse(response => response.status() === 401
+    && ['/api/dashboard/card/GITHUB', '/api/thought/dashboard'].includes(new URL(response.url()).pathname));
   await setup(page, async (route, path) => {
     if (path === '/api/dashboard/card/GITHUB' || path === '/api/thought/dashboard') {
       await route.fulfill({ status: 401, body: '未授权' }); return true;
     }
   });
+  await rejected;
   await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible();
@@ -88,7 +92,7 @@ test('空账号不伪造统计和记录，不请求未绑定 GitHub，手机可�
   await expect(page.getByText('运动', { exact: true })).toHaveCount(0);
   expect(github).toBe(0);
 });
-test('运动分页失败保留已有记录，重试使用同一游标', async ({ page }) => {
+test('运动分页失败保留已有记录，重试使用同一游标', { tag: '@core' }, async ({ page }) => {
   let next = 0;
   await setup(page, async (route, path) => {
     if (path !== '/api/exerciseRecord/dashboardSummary') return false;

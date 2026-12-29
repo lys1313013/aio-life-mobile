@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
 const { waitForMotion } = require('./support/motion');
+const { scrollPageToBottom } = require('./gestures');
 const fs = require('node:fs');
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const file = (key, extra={}) => ({key,directory:false,size:'10240',lastModified:'2026-10-03T02:30:00Z',previewable:false,...extra});
@@ -12,12 +13,6 @@ async function setup(page,theme='light',admin=true) {
   await page.route('**/api/auth/secondary-lock/menus',route=>route.fulfill({json:{code:0,data:[]}}));
   await page.route('**/api/menu/visuals?client=mobile', route => route.fulfill({ json: { code: 0, data: { menus: [], cards: {}, bindingRequiredPaths: [] } } }));
   await page.route('**/api/system/storage/preview?**',route=>route.fulfill({contentType:'image/png',body:image}));
-}
-async function scrollBottom(page) {
-  const scroll=page.locator('.mobile-page-scroll .uni-scroll-view[style]').first();
-  await page.locator('.mobile-page-scroll').hover();await page.waitForTimeout(220);
-  const bottom=await scroll.evaluate(el=>el.scrollHeight-el.clientHeight);
-  await page.mouse.wheel(0,100000);await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBeGreaterThanOrEqual(bottom-1);
 }
 async function away(page) {
   await page.locator('.mobile-page-scroll').hover();await page.mouse.wheel(0,-600);
@@ -35,11 +30,11 @@ test('对象存储实际滚动加载、游标去重、失败恢复和空末页�
     await pending.promise;await route.fulfill({json:result([], 'erroneous-next')});
   });
   await page.goto('/#/pages/admin/storage');await expect(page.locator('.storage-card')).toHaveCount(24);
-  await scrollBottom(page);await expect(page.locator('.load-more-error')).toContainText('模拟分页失败');
-  await expect(page.locator('.storage-card')).toHaveCount(24);await away(page);await scrollBottom(page);expect(requests).toEqual([null,'next&cursor']);
+  await scrollPageToBottom(page);await expect(page.locator('.load-more-error')).toContainText('模拟分页失败');
+  await expect(page.locator('.storage-card')).toHaveCount(24);await away(page);await scrollPageToBottom(page);expect(requests).toEqual([null,'next&cursor']);
   fail=false;await page.getByRole('button',{name:'重试加载',exact:true}).click();await expect(page.getByRole('status',{name:'正在加载更多',exact:true})).toBeVisible();
-  await away(page);await scrollBottom(page);expect(requests).toEqual([null,'next&cursor','next&cursor']);
-  pending.release();await expect(page.locator('.load-more')).toHaveCount(0);await away(page);await scrollBottom(page);expect(requests).toHaveLength(3);
+  await away(page);await scrollPageToBottom(page);expect(requests).toEqual([null,'next&cursor','next&cursor']);
+  pending.release();await expect(page.locator('.load-more')).toHaveCount(0);await away(page);await scrollPageToBottom(page);expect(requests).toHaveLength(3);
   await expect(page.getByRole('button',{name:/继续加载|加载更多|下一页/})).toHaveCount(0);
 });
 
@@ -52,7 +47,7 @@ test('对象存储切目录忽略旧分页，面包屑恢复根路径',async({pa
     if(url.searchParams.get('cursor')){oldRequested=true;await pending.promise;return route.fulfill({json:result([file('old-page.txt')])});}
     await route.fulfill({json:result([directory('images/'),...Array.from({length:23},(_,i)=>file('文件-'+i+'.txt'))],'next')});
   });
-  await page.goto('/#/pages/admin/storage');await expect(page.locator('.storage-card')).toHaveCount(24);await scrollBottom(page);await expect.poll(()=>oldRequested).toBe(true);
+  await page.goto('/#/pages/admin/storage');await expect(page.locator('.storage-card')).toHaveCount(24);await scrollPageToBottom(page);await expect.poll(()=>oldRequested).toBe(true);
   await page.getByRole('button',{name:'打开目录 images/',exact:true}).first().click();await expect(page.locator('.storage-card')).toHaveCount(1);
   pending.release();await expect(page.getByText('new.png',{exact:true})).toBeVisible();await expect(page.getByText('old-page.txt',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'根目录',exact:true}).click();await expect(page.locator('.storage-card')).toHaveCount(24);

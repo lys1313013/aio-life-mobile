@@ -44,9 +44,9 @@ H5 生产部署默认使用同源 `/api`，LeetCode 页面也通过业务后端�
 
 ## H5 镜像发布
 
-[CI](.github/workflows/ci.yml) 在单元测试、H5 构建和微信包体检查通过后，用 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)。容器健康、首页、图标和缺失资源检查通过后，直接发布 `aio-life-mobile:latest`。向 `main` 推送或在 GitHub Actions 的 `Validate` 中选择 `main` 手动运行时发布。重跑旧提交、PR、其他分支和 fork 均不发布。服务器更新单独执行。
+[CI](.github/workflows/ci.yml) 在单元测试、H5 构建和微信包体检查通过后，用 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)。容器健康、首页、图标和缺失资源检查通过后，向 `main` 推送或在 GitHub Actions 的 `Validate` 中手动运行 `main` 默认会发布 `aio-life-mobile:latest`。发布前只做完整验证时勾选 `verify_only`，仍会检查本地镜像。旧提交、PR、其他分支和 fork 均不发布。服务器更新单独执行。
 
-浏览器回归复用同一份 H5 产物并行运行。失败分片单独报告并保留诊断产物，会使整体工作流标红，不阻塞发布，也不会回退镜像。确认发布结果时查看 `H5 runtime image` 的运行摘要。
+每次推送的 `Validate` 都跑核心浏览器用例。结束后，[Browser regression](.github/workflows/browser.yml) 按改动范围独立报告扩展回归。PR 和手动运行在 `Validate` 内跑完整回归。所有分片复用对应提交的同一次 H5 构建。浏览器测试与镜像任务没有发布依赖，失败不会回退镜像。确认发布结果时查看 `H5 runtime image` 的运行摘要。
 
 在 **Mobile 仓库** 的 GitHub Actions Secrets 配置 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME` 和 `ALIYUN_ACR_PASSWORD`。确认地址和命名空间与主仓库 Compose 一致，账号可推送和读取 `aio-life-mobile`。缺少任一项时发布失败。ACR 只推送 `latest`，推送回执与远端摘要一致后记录提交号和镜像摘要。
 
@@ -114,6 +114,7 @@ iPhone 和 iPad 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程�
 | `npm run preview` | 在 5180 端口预览已有 H5 产物，不重新构建 |
 | `npm test` | 单元、接口契约与静态规范检查，包含间距、排版和底栏生成物检查 |
 | `npm run test:e2e` | 构建当前 H5，使用模拟 API 验证业务与布局 |
+| `npm run test:e2e -- --grep '@core\b'` | 只运行每次推送都会执行的核心浏览器流程 |
 | `npm run e2e:check` | E2E 统一入口、诊断与历史脆弱写法预算检查 |
 | `npm run test:commit` | 手动执行本地完整验证，依次运行单元与规范检查、完整 H5 E2E、微信构建与包体检查 |
 | `node tests/wechat-ui/run.mjs` | 在独立测试副本模拟微信登录分支，不调用真实微信 |
@@ -125,7 +126,7 @@ iPhone 和 iPad 本地开发包使用 `npm run prepare:ios` 生成 Xcode 工程�
 
 本地完整验证遇到失败立即停止，完整日志保存在 `artifacts/commit-validation/` 的独立运行目录中。修复后只重跑受影响阶段，相同代码与环境不重复已通过检查。提交前检查生成物差异，不能漏交需要同步的资源。
 
-E2E 的 `failure-context`、HTML、trace 和截图用于定位失败，分组摘要在 `artifacts/e2e-diagnostics/`。本地默认 1 个 worker，可用 `PLAYWRIGHT_WORKERS=4 npm run test:commit` 调整；CI 复用同次工作流的 H5 产物并分片回归，配置以 [ci.yml](.github/workflows/ci.yml) 与 [playwright.config.js](playwright.config.js) 为准。用例维护与失败分类见 [E2E 测试维护与故障定位](docs/E2E测试维护与故障定位.md)。这些检查不替代真实后端联调、微信 / App 真机或发布验证。
+E2E 的 `failure-context`、HTML、trace 和截图用于定位失败，分组摘要在 `artifacts/e2e-diagnostics/`。本地默认 1 个 worker，可用 `PLAYWRIGHT_WORKERS=4 npm run test:commit` 调整。CI 选测、完整回归和失败分类见 [E2E 测试维护与故障定位](docs/E2E测试维护与故障定位.md#ci-分片)。这些检查不替代真实后端联调、微信 / App 真机或发布验证。
 
 ## 目录与维护入口
 

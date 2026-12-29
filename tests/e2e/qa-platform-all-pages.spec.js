@@ -1,11 +1,45 @@
 const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { dismissModal } = require('./modal');
-const {test,expect}=require('./support/test');const fs=require('node:fs');const {setup,admin,clickUserRowAction}=require('./qa-platform-fixtures');
+const { test, expect } = require('./support/test');
+const { setup, admin, clickUserRowAction } = require('./qa-platform-fixtures');
+const { withScrollSettled } = require('./gestures');
+const { waitForAuditContent, auditEvidence } = require('./support/audit');
+const { backup, writeEvidence } = auditEvidence('platform');
 // 整页巡检包含多次导航与截图，按实际工作量声明超时，避免 CI 略慢时撞上默认 30s。
 test.describe.configure({ timeout: 120000 });
-const out='test-results/page-audit/platform';fs.mkdirSync(out,{recursive:true});fs.mkdirSync('/tmp/qa-platform-evidence',{recursive:true});
-async function shot(page,name){await page.waitForTimeout(300);fs.mkdirSync(out,{recursive:true});await page.screenshot({path:`${out}/${name}.png`,fullPage:true});fs.copyFileSync(`${out}/${name}.png`,`/tmp/qa-platform-evidence/${name}.png`);const geom=await page.locator('.navigation-button,.icon-button,.dashboard-action,.life-action,.task-check,.delete-button,.category-option').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect(),child=n.querySelector('svg,img,.category-icon,.navigation-back-surface,.action-content,.delete-icon');const c=child?.getBoundingClientRect();return{class:n.className,label:n.getAttribute('aria-label'),width:b.width,height:b.height,display:getComputedStyle(n).display,dx:c?c.x+c.width/2-b.x-b.width/2:null,dy:c?c.y+c.height/2-b.y-b.height/2:null}}));fs.writeFileSync(`${out}/${name}-geometry.json`,JSON.stringify(geom,null,2));fs.writeFileSync(`/tmp/qa-platform-evidence/${name}-geometry.json`,JSON.stringify(geom,null,2));expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);const modal=page.getByRole('dialog').last();if(await modal.count()){const b=await modal.boundingBox();if(b&&b.height>650){await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.wheel(0,1800);await page.waitForTimeout(100);await page.screenshot({path:`${out}/${name}-bottom.png`,fullPage:true});fs.copyFileSync(`${out}/${name}-bottom.png`,`/tmp/qa-platform-evidence/${name}-bottom.png`);}}}
+const out = 'test-results/page-audit/platform';
+async function shot(page, name) {
+  await waitForAuditContent(page);
+  async function capture(suffix) {
+    const path = `${out}/${name}${suffix}.png`;
+    await page.screenshot({ path, fullPage: true });
+    backup(path);
+  }
+  await capture('');
+  const geom = await page.locator('.navigation-button,.icon-button,.dashboard-action,.life-action,.task-check,.delete-button,.category-option')
+    .evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      const child = node.querySelector('svg,img,.category-icon,.navigation-back-surface,.action-content,.delete-icon')?.getBoundingClientRect();
+      return {
+        class: node.className, label: node.getAttribute('aria-label'), width: box.width, height: box.height,
+        display: getComputedStyle(node).display,
+        dx: child ? child.x + child.width / 2 - box.x - box.width / 2 : null,
+        dy: child ? child.y + child.height / 2 - box.y - box.height / 2 : null,
+      };
+    }));
+  writeEvidence(`${out}/${name}-geometry.json`, JSON.stringify(geom, null, 2));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const modal = page.getByRole('dialog').last();
+  if (await modal.count()) {
+    const box = await modal.boundingBox();
+    if (box && box.height > 650) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await withScrollSettled(modal, () => page.mouse.wheel(0, 1800));
+      await capture('-bottom');
+    }
+  }
+}
 async function click(page,name){
  // 独立字典页仍用于检查完整类型切换，按分类直达另由 category-menu-navigation 覆盖。
  if (name === '用户字典管理' && page.url().endsWith('/pages/admin/directory')) return page.goto(userDictionaryURL);
@@ -33,11 +67,26 @@ async function click(page,name){
 }
 const { retainedProfilePages, createProfileNavigation, settingsProfileEntries, userDictionaryURL } = require('./profile-navigation');
 const { openProfileEntry, back } = createProfileNavigation(click);
-async function profileEntries(page,width,theme,entries){
-for(const [entry,action] of entries){
-await openProfileEntry(page,entry);await page.waitForTimeout(250);await shot(page,`${width}-${theme}-${entry}-page`);if(action){await click(page,action);await page.waitForTimeout(150);await shot(page,`${width}-${theme}-${entry}-dialog`);const panel=page.getByRole('dialog');if(await panel.count()){const box=await panel.last().boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(901);await dismissModal(page);}else if(await page.getByRole('button',{name:'取消',exact:true}).count())await click(page,'取消');}
-await back(page);
-}
+async function profileEntries(page, width, theme, entries) {
+  for (const [entry, action] of entries) {
+    await openProfileEntry(page, entry);
+    await shot(page, `${width}-${theme}-${entry}-page`);
+    if (action) {
+      await click(page, action);
+      await shot(page, `${width}-${theme}-${entry}-dialog`);
+      const panel = page.getByRole('dialog');
+      if (await panel.count()) {
+        const box = await stableBox(panel.last());
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height + 1);
+        await dismissModal(page);
+      } else if (await page.getByRole('button', { name: '取消', exact: true }).count()) {
+        await click(page, '取消');
+      }
+    }
+    await back(page);
+  }
 }
 
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`我的菜单隐藏与设置页面弹窗 ${width} ${theme}`,async({page})=>{
@@ -53,7 +102,7 @@ await profileEntries(page,width,theme,[['API Key','新增'],['消息通知',null
 expect(errors).toEqual([]);
 });
 async function adminKindClicks(page,width,theme,kinds){
-for(const [kind,path,title] of admin.filter(([kind])=>kinds.includes(kind))){await click(page,title);await page.waitForTimeout(200);await shot(page,`${width}-${theme}-admin-${kind}`);if(!['config','feedback','operation','access'].includes(kind)){await click(page,'新增');await shot(page,`${width}-${theme}-admin-${kind}-new`);const modal=page.getByRole('dialog');await expect(modal).toBeVisible();await modal.getByRole('button',{name:'保存',exact:true}).click();await expect(modal.getByRole('alert')).toBeVisible();await dismissModal(page);}await back(page);}
+for(const [kind,path,title] of admin.filter(([kind])=>kinds.includes(kind))){await click(page,title);await shot(page,`${width}-${theme}-admin-${kind}`);if(!['config','feedback','operation','access'].includes(kind)){await click(page,'新增');await shot(page,`${width}-${theme}-admin-${kind}-new`);const modal=page.getByRole('dialog');await expect(modal).toBeVisible();await modal.getByRole('button',{name:'保存',exact:true}).click();await expect(modal.getByRole('alert')).toBeVisible();await dismissModal(page);}await back(page);}
 }
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`真实管理目录逐kind点击 用户与字典 ${width} ${theme}`,async({page})=>{
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await openProfileEntry(page,'管理与配置');await shot(page,`${width}-${theme}-admin-directory`);
@@ -69,7 +118,7 @@ await click(page,'新增时迹');await page.getByRole('dialog').waitFor();await 
 await page.locator('uni-tabbar').getByText('时迹',{exact:true}).click();await shot(page,`${width}-${theme}-time-page`);await click(page,'筛选分类');await shot(page,`${width}-${theme}-time-filter`);await dismissModal(page);await click(page,'新增时迹');await shot(page,`${width}-${theme}-time-new`);await dismissModal(page);
 await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await shot(page,`${width}-${theme}-life`);await page.locator('uni-tabbar').getByText('首页',{exact:true}).click();await click(page,'管理快捷导航');await shot(page,`${width}-${theme}-life-edit`);await click(page,'取消编辑');
 await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();
-for(const entry of ['个人分类','时间看板']){if(entry==='个人分类'){await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'分类管理');await click(page,'时迹分类');}else{await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await click(page,entry);}await page.waitForTimeout(200);await shot(page,`${width}-${theme}-${entry}`);if(entry!=='时间看板'){await click(page,'编辑分类：学习');await shot(page,`${width}-${theme}-${entry}-edit`);await dismissModal(page);}await back(page);}
+for(const entry of ['个人分类','时间看板']){if(entry==='个人分类'){await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'分类管理');await click(page,'时迹分类');}else{await page.locator('uni-tabbar').getByText('全部',{exact:true}).click();await click(page,entry);}await shot(page,`${width}-${theme}-${entry}`);if(entry!=='时间看板'){await click(page,'编辑分类：学习');await shot(page,`${width}-${theme}-${entry}-edit`);await dismissModal(page);}await back(page);}
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`登录真实点击注册与重置密码页面 ${width} ${theme}`,async({page})=>{
 await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await setup(page);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'退出登录');await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();await shot(page,`${width}-${theme}-login`);
@@ -268,7 +317,7 @@ await page.setViewportSize({width:390,height:900});const errors=[];page.on('page
 await expect(page.getByRole('switch',{name:'模拟通知邮件',exact:true})).toBeChecked();
 await shot(page,'390-light-deep-notification-preferences');
 await back(page);
-await openProfileEntry(page,'管理与配置');await click(page,'反馈管理');await click(page,'详情');const detail=page.getByRole('dialog',{name:'反馈详情',exact:true});await nativePicker(page,detail.locator('[aria-label="状态"]'),'feedback-status');await detail.locator('[aria-label="回复"] textarea').fill('仅模拟回复');state.fail=true;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.getByRole('alert')).toContainText('模拟保存失败');await shot(page,'390-light-deep-feedback-reply-fail');await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('仅模拟回复');state.fail=false;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('');await shot(page,'390-light-deep-feedback-reply-success');await detail.getByRole('button',{name:'更新状态',exact:true}).click();await shot(page,'390-light-deep-feedback-status-update');await dismissModal(page);await page.waitForTimeout(400);expect(errors).toEqual([]);
+await openProfileEntry(page,'管理与配置');await click(page,'反馈管理');await click(page,'详情');const detail=page.getByRole('dialog',{name:'反馈详情',exact:true});await nativePicker(page,detail.locator('[aria-label="状态"]'),'feedback-status');await detail.locator('[aria-label="回复"] textarea').fill('仅模拟回复');state.fail=true;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.getByRole('alert')).toContainText('模拟保存失败');await shot(page,'390-light-deep-feedback-reply-fail');await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('仅模拟回复');state.fail=false;await detail.getByRole('button',{name:'回复',exact:true}).click();await expect(detail.locator('[aria-label="回复"] textarea')).toHaveValue('');await shot(page,'390-light-deep-feedback-reply-success');await detail.getByRole('button',{name:'更新状态',exact:true}).click();await shot(page,'390-light-deep-feedback-status-update');await dismissModal(page);expect(errors).toEqual([]);
 });
 test('390补漏：资料与设置深层picker逐个开关',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
@@ -318,5 +367,5 @@ test('390最终补齐：绑定说明与时迹周期视图日期时间picker',asy
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();await click(page,'账号绑定');await click(page,'新增绑定');await click(page,'填写说明');await expect(page.locator('.binding-hint')).toBeVisible();await shot(page,'390-light-final-binding-help-open');await click(page,'填写说明');await expect(page.locator('.binding-hint')).toHaveCount(0);await shot(page,'390-light-final-binding-help-closed');await click(page,'取消');await back(page);
 await page.locator('uni-tabbar').getByText('时迹',{exact:true}).click();for(const mode of ['日','周','月']){await click(page,mode+'视图');await expect(page.getByRole('button',{name:mode+'视图',exact:true})).toHaveAttribute('aria-pressed','true');await shot(page,'390-light-final-time-'+mode);}
 await click(page,'卡片视图');await expect(page.getByRole('button',{name:'卡片视图',exact:true})).toHaveAttribute('aria-pressed','true');await shot(page,'390-light-final-time-card');await expect(page.locator('.time-statistics')).toBeVisible();await shot(page,'390-light-final-time-statistics');await click(page,'时间轴视图');await nativePicker(page,page.locator('.date-switch .calendar-trigger'),'final-time-date');
-await click(page,'新增时迹');await nativePicker(page,page.getByRole('dialog').locator('.calendar-trigger[aria-label="记录日期"]'),'final-editor-date');for(const [label,name] of [['开始时间','start'],['结束时间','end']])await nativePicker(page,page.getByRole('dialog').getByRole('button',{name:label,exact:true}),'final-editor-'+name);await dismissModal(page);await expect(page.getByRole('button',{name:'新增时迹',exact:true})).toBeVisible();await page.waitForTimeout(400);expect(errors).toEqual([]);
+await click(page,'新增时迹');await nativePicker(page,page.getByRole('dialog').locator('.calendar-trigger[aria-label="记录日期"]'),'final-editor-date');for(const [label,name] of [['开始时间','start'],['结束时间','end']])await nativePicker(page,page.getByRole('dialog').getByRole('button',{name:label,exact:true}),'final-editor-'+name);await dismissModal(page);await expect(page.getByRole('button',{name:'新增时迹',exact:true})).toBeVisible();expect(errors).toEqual([]);
 });

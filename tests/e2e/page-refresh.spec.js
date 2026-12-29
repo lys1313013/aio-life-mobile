@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/test');
-const { pullDown } = require('./gestures');
+const { pullDown, scrollPageToBottom } = require('./gestures');
+const { stableBox } = require('./support/geometry');
 
 async function fixtures(page) {
   const calls = {};
@@ -42,10 +43,17 @@ async function fixtures(page) {
   return { calls, timeQueries, errors };
 }
 async function visibility(page, value) {
+  // 恢复前台一定会复核绑定。等这次复核结束后再检查业务请求，避免空等或过早断言。
+  const checked = value === 'visible' && page.waitForResponse('**/api/menu/visuals?client=mobile');
   await page.evaluate(value => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
     document.dispatchEvent(new Event('visibilitychange'));
   }, value);
+  if (checked) {
+    const response = await checked;
+    expect((await response.json()).code).toBe(0);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
 }
 for (const width of [390, 820]) {
   test(`时迹页空态返回浏览器保留当前数据，仅重新预取相邻周 ${width}`, async ({ page }) => {
@@ -81,25 +89,22 @@ for (const width of [390, 820]) {
   test(`目标页返回浏览器不刷新；59 分钟保留，60 分钟自动更新 ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const start = new Date('2026-10-05T04:00:00Z');
-    await page.clock.install({ time: start });
+    await page.clock.setFixedTime(start);
     const { calls, errors } = await fixtures(page);
     await page.goto('/#/pages/tasks/goals');
     await expect(page.locator('.goal-grid')).toContainText('模拟目标');
     await expect(page.getByText('正在更新内容', { exact: true })).toHaveCount(0);
-    const before = await page.locator('.goal-grid').boundingBox();
+    const before = await stableBox(page.locator('.goal-grid'));
     const count = calls['/goals'];
-    await page.waitForLoadState('networkidle');
-    const loadedAt = await page.evaluate(() => Date.now());
     for (let i = 0; i < 3; i++) { await visibility(page, 'hidden'); await visibility(page, 'visible'); }
-    await page.waitForTimeout(100);
     expect(calls['/goals']).toBe(count);
     expect(await page.locator('.goal-grid').boundingBox()).toEqual(before);
     await visibility(page, 'hidden');
-    await page.clock.setFixedTime(new Date(loadedAt + 59 * 60 * 1000));
-    await visibility(page, 'visible'); await page.waitForTimeout(100);
+    await page.clock.setFixedTime(new Date(start.getTime() + 59 * 60 * 1000));
+    await visibility(page, 'visible');
     expect(calls['/goals']).toBe(count);
     await visibility(page, 'hidden');
-    await page.clock.setFixedTime(new Date(loadedAt + 60 * 60 * 1000 + 1000));
+    await page.clock.setFixedTime(new Date(start.getTime() + 60 * 60 * 1000));
     await visibility(page, 'visible');
     await expect.poll(() => calls['/goals']).toBe(count + 1);
     await page.getByRole('button', { name: '展开搜索', exact: true }).click();
@@ -118,12 +123,10 @@ for (const width of [390, 820]) {
     await expect(page).toHaveURL(/shelf=in_progress/);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(30);
     const scroll = page.locator('.mobile-page-scroll .uni-scroll-view').last();
-    await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(250);
-    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await scrollPageToBottom(page);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(35);
     const count = calls['/read-record/page'];
     await visibility(page, 'hidden'); await visibility(page, 'visible');
-    await page.waitForTimeout(100);
     expect(calls['/read-record/page']).toBe(count);
     await expect(page.locator('.shelf-cover[role=button]:visible')).toHaveCount(35);
     await scroll.evaluate(el => { el.scrollTop = 0; });
@@ -139,7 +142,6 @@ for (const width of [390, 820]) {
     await expect(page.locator('.ledger-row')).toContainText('模拟支出');
     const counts = { ...calls };
     for (let i = 0; i < 3; i++) { await visibility(page, 'hidden'); await visibility(page, 'visible'); }
-    await page.waitForTimeout(100);
     expect(calls).toEqual(counts);
     await expect(page.locator('.ledger-row')).toContainText('模拟支出');
     expect(errors).toEqual([]);
