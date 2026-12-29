@@ -31,6 +31,7 @@ function harness(props = { recordId: detail.id, initialDate: day }, platform = '
     getRelateTypes: async () => [],
     validateRecord: () => '', freeTimeRanges: () => [], endBounds: () => ({ max: 1439 }),
     createRecord: body => request('create', body), deleteRecord: id => request('delete', id),
+    invalidateHomeMovieOrder: () => calls.push(['movie']),
     updateRecord: body => request('update', body), recordChanged() {},
   }
   const component = setupModalComponent('TimeRecordEditor', platform, fixture,
@@ -476,4 +477,27 @@ test('删除时迹和保存互斥，成功关闭后不再写入', async () => {
   await h.submit()
   assert.deepEqual(h.calls, [['delete', detail.id]])
   assert.deepEqual(h.events, ['close'])
+})
+
+test('删除或解除观影时迹关联成功后更新首页观影排序', async () => {
+  for (const remove of [true, false]) {
+    const h = harness()
+    const initial = h.initialize()
+    h.pending[0].resolve([])
+    h.pending[1].resolve({ ...detail, relateType: 2 })
+    h.pending[2].resolve([detail])
+    await initial
+    h.form.value.relateType = null
+    h.form.value.relateId = null
+    const saving = remove ? h.remove() : h.submit()
+    if (!remove) {
+      h.pending[3].resolve([detail])
+      await new Promise(setImmediate)
+    }
+    assert.equal(h.calls.at(-1)[0], remove ? 'delete' : 'update')
+    h.pending.at(-1).resolve(null)
+    await saving
+    assert.deepEqual(h.calls.at(-1), ['movie'])
+    assert.deepEqual(h.events, ['close'])
+  }
 })

@@ -82,6 +82,7 @@ import { takeRecordChange } from '../../services/time-changes.ts'
 import { shiftDate } from '../../services/time-format.ts'
 import { freeMinutesBefore, freeTimeRanges } from '../../services/time-selection.ts'
 import { homeLayout, timeCardRows } from './services/home-layout.ts'
+import { wereadShelfMetrics } from './services/weread-shelf.ts'
 import { todayDate } from '../../services/dashboard.ts'
 import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
 import { openBusinessLink } from '../../services/navigation.ts'
@@ -276,6 +277,9 @@ const time = ref(timeSummary([], []))
 // 常规卡片多列等高，单列按首屏内容量收缩。
 const cardHeightLimit = computed(() => overviewLayout.value.cardHeightLimit)
 const multiColumnCardHeight = computed(() => overviewLayout.value.sectionColumns > 1 ? cardHeightLimit.value : undefined)
+const movieCoverHeight = computed(() => wereadShelfMetrics(
+  multiColumnCardHeight.value, cardHeightLimit.value, mergeWeread.value, overviewLayout.value.cardViewportWidth,
+).coverHeight)
 const thoughtRowHeight = spacing.compactRowMin
 const commitRowHeight = computed(() => Math.max(spacing.controlMin,
   (viewportWidth.value >= 768 ? typography.roles.body.lineHeight + typography.roles.label.lineHeight
@@ -292,6 +296,7 @@ function sectionHeight(section: string) {
   if (multiColumnCardHeight.value != null) return multiColumnCardHeight.value
   const limit = cardHeightLimit.value
   const inset = sectionInset(section)
+  if (section === 'movie') return inset + spacing.inline + movieCoverHeight.value
   if (section === 'device' || section === 'wardrobe') return inset + spacing.inline + overviewLayout.value.goodsShelf.height
   if (section === 'links') {
     const body = links.value.length ? Math.ceil(links.value.length / 5) * quickRowHeight.value
@@ -416,7 +421,7 @@ const timeUnrecordedText = computed(() => {
   if (timeDate.value !== todayDate() || timeFreeRanges.value === null) return ''
   return durationLabel(freeMinutesBefore(timeFreeRanges.value, nowMinutes.value))
 })
-const timeEditor = ref<{ recordId: string; initialDate: string } | null>(null)
+const timeEditor = ref<{ recordId: string; initialDate: string; movieRevision: number } | null>(null)
 const recordCreateKind = ref<'think' | 'exercise' | null>(null)
 const thoughtEditId = ref('')
 const watchedEditor = ref<WatchedTask | null>(null)
@@ -424,12 +429,14 @@ const editVersions = { thoughts: 0, watched: 0 }
 function openTimeRecord(id = '') {
   // 加号和快捷入口不在滑动内容区内，只拦截拖动后的记录点击。
   if (states.time.loading || (id && timeSwipe.ignoreClick())) return
-  timeEditor.value = { recordId: id, initialDate: timeDate.value || todayDate() }
+  timeEditor.value = { recordId: id, initialDate: timeDate.value || todayDate(), movieRevision: homeDataRevision('movie') }
 }
 function closeTimeEditor() {
+  const movieRevision = timeEditor.value?.movieRevision
   timeEditor.value = null
   if (takeRecordChange()) {
     loadSection('time', true); loadSection('exercise', true)
+    if (movieRevision !== homeDataRevision('movie')) void businessCardRefs.value['section.movie']?.refresh()
     const card = cards.value.find(item => item.type === 'EXERCISE')
     if (card) loadCard(card, true)
   }
@@ -1529,7 +1536,7 @@ function showTrend(points: ExerciseTrendPoints, touch: { x: number; y: number })
             :preparing="loading && !businessActive" :refresh-disabled="interactionDisabled" @visibility="businessVisibility[section.cardKey] = $event" />
         </view>
         <view v-if="['section.finance', 'section.income', 'section.expense'].includes(section.cardKey) && (profileReady || !profileError)" class="section-content ui-pad-xs"><FinanceCalendarCard :kind="section.cardKey.slice(8)" :height="multiColumnCardHeight" :ref="el => { businessCardRefs[section.cardKey] = el }" :active="businessActive && profileReady" :preparing="(loading && !businessActive) || !profileReady" :refresh-disabled="interactionDisabled || !profileReady" @visibility="businessVisibility[section.cardKey] = $event" /></view>
-        <BusinessCards v-if="['section.goal', 'section.anniversary', 'section.reading', 'section.membership', 'section.movie'].includes(section.cardKey)" :height="multiColumnCardHeight" :max-height="cardHeightLimit" :ref="el => { businessCardRefs[section.cardKey] = el }" :only="section.cardKey.slice(8)" :refresh-disabled="interactionDisabled" embedded @visibility="businessVisibility[section.cardKey] = $event" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @sorting="businessSorting = $event" />
+        <BusinessCards v-if="['section.goal', 'section.anniversary', 'section.reading', 'section.membership', 'section.movie'].includes(section.cardKey)" :height="multiColumnCardHeight" :movie-cover-height="movieCoverHeight" :max-height="cardHeightLimit" :ref="el => { businessCardRefs[section.cardKey] = el }" :only="section.cardKey.slice(8)" :refresh-disabled="interactionDisabled" embedded @visibility="businessVisibility[section.cardKey] = $event" :active="businessActive" :preparing="loading && !businessActive" :layout-visible="businessLayoutVisible" @sorting="businessSorting = $event" />
         </HomeCardSortCell></view>
       </view></scroll-view
     >

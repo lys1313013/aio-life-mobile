@@ -361,6 +361,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     ...deps, ...load('pages/home/services/weixin-home-startup.ts', deps, 'useWeixinHomeStartup'),
     ...load('services/navigation.ts', { ...deps, ...catalog, webLink }, 'openBusinessLink'),
     ...load('pages/home/services/home-layout.ts', deps, 'homeLayout, timeCardRows'),
+    ...load('pages/home/services/weread-shelf.ts', deps, 'wereadShelfMetrics'),
     useTabPanel: () => tab, useTabBarScroll: () => ({ tabBarInset: () => 0, onTabScroll() {} }),
     useHomeCardOrder: () => ({ cancel() {}, scrolled() {}, dragging: ref(''), scrollTop: ref(0), ordered: (_, rows) => rows }),
     createHomeRefreshScheduler: () => ({ pause() {}, set() {}, resume() {}, settled() {}, clear() {}, due: () => false }),

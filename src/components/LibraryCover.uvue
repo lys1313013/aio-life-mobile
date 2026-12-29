@@ -69,14 +69,17 @@ function imageError() {
     />
     <ImagePlaceholder v-if="loading || !source || failed" :loading="loading" :failed="failed" :retryable="!tiny" @retry="load">
       <template #failed><text v-if="!compact" class="library-cover-title">{{ title }}</text></template>
-      <view class="library-cover-fallback" :class="{ 'library-cover-compact': compact }">
-        <AppIcon :name="kind === 'movie' ? 'lucide:clapperboard' : 'lucide:book-open'" :size="28" color="#8b8f99" />
-        <text v-if="!compact" class="library-cover-title">{{ title }}</text>
+      <view class="library-cover-fallback" :class="{ 'library-cover-compact': compact, 'library-cover-small': tiny && !compact }">
+        <AppIcon :name="kind === 'movie' ? 'lucide:clapperboard' : 'lucide:book-open'" :size="tiny && !compact ? 20 : 28" color="#8b8f99" />
+        <text v-if="tiny && !compact" class="library-cover-small-title" :class="{ 'library-cover-small-title-dark': isDark }" :max-lines="2">{{ title }}</text>
+        <text v-else-if="!compact" class="library-cover-title">{{ title }}</text>
       </view>
     </ImagePlaceholder>
   </view>
 </template>
 <style scoped lang="scss">
+@use '../styles/platform' as *;
+@use '../styles/theme-tokens' as *;
 @use '../styles/typography' as *;
 @use '../styles/spacing-tokens' as *;
 .library-cover {
@@ -108,6 +111,16 @@ function imageError() {
   gap: $space-inline;
 }
 .library-cover-compact { padding: 0; gap: 0; }
+.library-cover-small { padding: 0 $space-detail; gap: $space-detail; }
+.library-cover-small-title {
+  @include type-style('badge');
+  @include clamp-text(2);
+  @include wrap-long-text;
+  width: 100%;
+  text-align: center;
+  color: $theme-text-secondary-light;
+}
+.library-cover-small-title-dark { color: $theme-text-secondary-dark; }
 .library-cover-title {
   @include type-style('badge');
 

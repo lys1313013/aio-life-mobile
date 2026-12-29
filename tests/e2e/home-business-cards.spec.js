@@ -448,6 +448,7 @@ for (const kind of ['read', 'movie', 'member']) {
       ? { id: '9223372036854775807', name: '首页编辑会员', isPinned: 1, provider: '测试平台', category: 'other', startDate: '2026-01-01', expiryDate: '2026-10-28', status: 'expired', autoRenew: 1, billingCycle: 'month', monthlyAmount: 20, price: 20, remark: '保留会员备注', color: '#722ed1' }
       : { id: '9223372036854775807', title: '首页编辑作品', type: 1, status: 'in_progress', totalProgress: 100, currentProgress: 30, author: '原作者', director: '原导演', remark: '保留完整详情备注', url: '', fileId: '', coverImgUrl: '' };
     let written;
+    let reloadedCompleted = false;
     if (kind === 'member') {
       await page.route('**/api/membership/list', route => route.fulfill({ json: { code: 0, data: [row] } }));
       await page.route('**/api/membership/' + row.id, route => route.fulfill({ json: { code: 0, data: row } }));
@@ -456,6 +457,7 @@ for (const kind of ['read', 'movie', 'member']) {
     } else {
       await page.route('**/api' + base + '/page?*', route => {
         const selectedStatuses = new URL(route.request().url()).searchParams.getAll('statuses');
+        if (row.status === 'completed' && selectedStatuses.includes('completed')) reloadedCompleted = true;
         const items = !selectedStatuses.length || selectedStatuses.includes(row.status) ? [row] : [];
         return route.fulfill({ json: { code: 0, data: { items, total: items.length } } });
       });
@@ -501,7 +503,10 @@ for (const kind of ['read', 'movie', 'member']) {
     } else {
       expect(written).toEqual({ id: row.id, status: 'completed' });
       expect(row).toMatchObject({ status: 'completed', remark: '保留完整详情备注' });
-      await expect(card).toHaveCount(0);
+      if (kind === 'movie') {
+        await expect.poll(() => reloadedCompleted).toBe(true);
+        await expect(card.getByRole('button', { name: '编辑首页编辑作品', exact: true })).toBeVisible();
+      } else await expect(card).toHaveCount(0);
     }
   });
 }

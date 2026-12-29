@@ -18,7 +18,7 @@ import { recordId } from '../../services/records/contracts.ts'
 import { useBusinessOrder } from './services/use-business-order.ts'
 import { useHomeActivation } from './services/home-activation.ts'
 import BusinessCardRow from './BusinessCardRow.uvue'
-import { isDark } from '../../services/theme.ts'
+import { isDark, themePalette } from '../../services/theme.ts'
 import { request } from '../../services/api.ts'
 import { session } from '../../services/session.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
@@ -30,7 +30,7 @@ import { unlockHomeCard } from './services/card-unlock.ts'
 import spacing from '../../styles/spacing.json'
 import { businessCards as allBusinessCards, businessCardMaxHeight, businessCardRowHeight, cardState, failBusinessAccess, loadBusinessCard } from './services/business-cards.ts'
 const emit = defineEmits(['sorting', 'visibility'])
-const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; only?: string; embedded?: boolean; height?: number; maxHeight?: number; refreshDisabled?: boolean }>()
+const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; only?: string; embedded?: boolean; height?: number; movieCoverHeight: number; maxHeight?: number; refreshDisabled?: boolean }>()
 const cardMaxHeight = computed(() => props.maxHeight || businessCardMaxHeight)
 const businessCards = allBusinessCards.filter(card => !props.only || ({ read: 'reading', member: 'membership' }[card.key] || card.key) === props.only)
 const states = reactive(Object.fromEntries(businessCards.map(card => [card.key, cardState()])))
@@ -312,7 +312,7 @@ function listHeight(card) {
   return Math.min(maxHeight(card) - inset, rows + status)
 }
 function placeholderHeight(card) {
-  if (card.key === 'movie') return cardMaxHeight.value - spacing.controlMin - spacing.card - spacing.hairline * 2
+  if (card.key === 'movie') return props.movieCoverHeight + spacing.inline
   return card.key === 'read' ? 99 : rowHeight(card) * skeletonRows(card)
 }
 </script>
@@ -326,19 +326,19 @@ function placeholderHeight(card) {
             <text class="heading-text" :class="{ 'text-dark': isDark }">{{ card.title }}</text>
           </button>
           <HomeCardRefreshDots v-if="!states[card.key].locked && states[card.key].rows.length > 0 && (states[card.key].loading || states[card.key].busy)" :before-action="canCreate(card)" :centered="card.key === 'member'" :label="'正在加载' + card.title" />
-          <button hover-class="none" v-if="states[card.key].rows.length && states[card.key].error && !states[card.key].moreError" role="button" class="icon-action" :aria-label="'重试' + card.title + '：' + states[card.key].error" @click.stop="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button>
+          <button hover-class="none" v-if="states[card.key].rows.length && states[card.key].error && !states[card.key].moreError" role="button" class="icon-action" :aria-label="'重试' + card.title + '：' + states[card.key].error" @click.stop="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" /></button>
           <DashboardAction v-if="canCreate(card)" :label="'新增' + card.title" @click="open(card, null, true)" />
         </HomeCardHeader>
         <view v-if="states[card.key].locked" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><button hover-class="none" role="button" class="lock-action" :aria-label="'解锁' + card.title" :disabled="refreshDisabled" @click.stop="unlockCard(card)"><AppIcon name="ant-design:lock-outlined" :size="18" color="#8b8f99" /><text class="caption">解锁</text></button></view>
         <ReadingShelf v-else-if="card.key === 'read' && (states[card.key].rows.length || cardLoading(card))" :max-height="props.height ? Math.min(props.height, maxHeight(card)) : maxHeight(card)" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError || states[card.key].error" @edit="open(card, $event)" @more="nextPage(card)" @retry="states[card.key].moreError ? load(card, true) : load(card)" />
-        <MovieList v-else-if="card.key === 'movie' && (states[card.key].rows.length || cardLoading(card))" :max-height="cardMaxHeight" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError" @edit="open(card, $event)" @more="nextPage(card)" @retry="load(card, true)" />
+        <MovieList v-else-if="card.key === 'movie' && (states[card.key].rows.length || cardLoading(card))" :cover-height="props.movieCoverHeight" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError" @edit="open(card, $event)" @more="nextPage(card)" @retry="load(card, true)" />
         <view v-else-if="!states[card.key].rows.length && cardLoading(card)"><BusinessCardSkeleton v-for="row in skeletonRows(card)" :row-height="rowHeight(card)" :key="row" :kind="card.key" :label="'正在加载' + card.title" /></view>
-        <view v-else-if="!states[card.key].rows.length && states[card.key].error" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><text class="error-text">{{ states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button></view>
+        <view v-else-if="!states[card.key].rows.length && states[card.key].error" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><text class="error-text">{{ states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" /></button></view>
         <scroll-view v-else-if="states[card.key].rows.length" :scroll-y="card.key === 'member' ? memberScrollLimit > 0 : !recordOrders[card.key] || recordOrders[card.key].scrollEnabled()" :scroll-top="recordScrollTop(card.key)" enhanced :show-scrollbar="false" :lower-threshold="40" class="business-scroll" :class="card.pinned ? ['business-order-scroll', 'business-order-scroll-' + card.key] : []" @scroll="onListScroll(card.key, $event)" :style="{ height: listHeight(card) + 'px' }" @scrolltolower="nextPage(card)">
           <view class="business-list">
             <BusinessCardRow v-for="item in states[card.key].rows" :key="item.id" :card="card" :item="item" :row-height="rowHeight(card)" @edit="open(card, item)"  />
           </view>
-          <view v-if="states[card.key].moreLoading || states[card.key].moreError" class="list-status"><LoadingIndicator v-if="states[card.key].moreLoading" compact label="正在加载更多" /><template v-else><text class="error-text status-error">{{ states[card.key].moreError || states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="states[card.key].moreError ? load(card, true) : load(card)"><AppIcon name="lucide:rotate-cw" :size="18" color="#5879ce" /></button></template></view>
+          <view v-if="states[card.key].moreLoading || states[card.key].moreError" class="list-status"><LoadingIndicator v-if="states[card.key].moreLoading" compact label="正在加载更多" /><template v-else><text class="error-text status-error">{{ states[card.key].moreError || states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="states[card.key].moreError ? load(card, true) : load(card)"><AppIcon name="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" /></button></template></view>
         </scroll-view>
         <template v-if="card.key === 'member'">
           <view v-if="fadeTop" class="member-fade member-fade-top" :class="{ 'member-fade-top-dark': isDark }" aria-hidden="true" />

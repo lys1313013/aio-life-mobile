@@ -100,11 +100,10 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       const firstLoaded = await geometry(page);
       if (width >= 768) expect(firstLoaded).toEqual(before);
       else {
-        // 目标和观影按三行、会员按四行占位；单条结果收缩，其余业务按一行占位。
+        // 目标按三行、会员按四行占位；单条结果收缩，其余业务按一行占位。
         expect(before['目标首页卡片'].height - firstLoaded['目标首页卡片'].height).toBeCloseTo(goalSkeleton.height * 2, 0);
         expect(before['会员首页卡片'].height - firstLoaded['会员首页卡片'].height).toBeCloseTo(memberRowHeight * 3, 0);
-        for (const title of titles.filter(title => !['目标', '会员', '观影'].includes(title))) expect(firstLoaded[title + '首页卡片'].height).toBe(before[title + '首页卡片'].height);
-        expect(firstLoaded['观影首页卡片'].height).toBeLessThan(before['观影首页卡片'].height);
+        for (const title of titles.filter(title => !['目标', '会员'].includes(title))) expect(firstLoaded[title + '首页卡片'].height).toBe(before[title + '首页卡片'].height);
       }
       await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.scrollIntoView({ block: 'start' }));
       await page.screenshot({ path: info.outputPath('single-row.png'), fullPage: true });
@@ -126,6 +125,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.movie-cell')).toHaveCount(8);
       await expect(page.locator('.reading-book')).toHaveCount(8);
       const many = await geometry(page);
+      expect(many['观影首页卡片'].height).toBe(before['观影首页卡片'].height);
       await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.scrollIntoView({ block: 'start' }));
       await page.screenshot({ path: info.outputPath('many.png'), fullPage: true });
       for (const title of titles) expect(many[title + '首页卡片'].height).toBeLessThanOrEqual(width >= 1024 ? 280 : width >= 640 || title === '目标' ? 250 : 240);

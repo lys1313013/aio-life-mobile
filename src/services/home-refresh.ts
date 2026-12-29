@@ -6,6 +6,9 @@ export function onHomeDataChange(listener: (keys: string[]) => void) {
   return () => { listeners.delete(listener) }
 }
 export function homeDataRevision(key: string) { return revisions[key] || 0 }
+export function invalidateHomeMovieOrder() {
+  publish(['movie'])
+}
 export function invalidateHomeBindingNavigation() {
   publish(['access', 'links', 'overview', 'weread', 'commits'])
 }

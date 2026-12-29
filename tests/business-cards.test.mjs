@@ -16,8 +16,9 @@ test('首页分页数字总数保留长ID，拒绝字符串与无效计数', () 
   assert.deepEqual(cardRows(read, page([item], 1)), [item])
   assert.deepEqual(cardRows(read, page([], 0)), [])
   assert.throws(() => cardRows(read, page([item], '1')), /卡片读取失败，请重试/)
-  for (const total of [null, '', ' ', true, -1, 1.5, NaN, Infinity, 9007199254740992, '9007199254740992']) {
-    assert.throws(() => cardRows(read, page([], total)), /卡片读取失败，请重试/)
+  assert.deepEqual(cardRows(read, page([item], null)), [item])
+  for (const total of [undefined, '', ' ', true, -1, 1.5, NaN, Infinity, 9007199254740992, '9007199254740992']) {
+    assert.throws(() => cardRows(read, { items: [], total }), /卡片读取失败，请重试/)
   }
 })
 
@@ -59,7 +60,7 @@ test('刷新使旧分页响应失效，旧 finally 不清除新请求 loading', 
 })
 
 test('末页、空页、整页重复均停止继续分页', async () => {
-  for (const data of [page([row(2)], 21), page([], 100), page([row(1)], 100)]) {
+  for (const data of [page([row(2)], 2), page([], 100), page([row(1)], 100)]) {
     const state = cardState()
     await loadBusinessCard(read, state, async () => page([row(1)], 100))
     await loadBusinessCard(read, state, async () => data, true)
@@ -116,4 +117,35 @@ test('菜单依赖请求失败保留列表和页码，明确二级锁才清除�
   const lock = Error('需要解锁'); lock.name = 'SecondaryLockRequiredError'
   failBusinessAccess(state, lock)
   assert.deepEqual(state.rows, []); assert.equal(state.locked, true); assert.equal(state.more, false)
+})
+
+test('观影保留服务端的在看、想看和已看顺序，搁置不进入首页', async () => {
+  const movie = businessCards.find(card => card.key === 'movie')
+  const items = ['in_progress', 'not_started', 'completed'].map((status, i) => ({ ...row(i + 1), status }))
+  const state = cardState()
+  let query
+  await loadBusinessCard(movie, state, async path => {
+    query = new URLSearchParams(path.split('?')[1])
+    return page(items, items.length)
+  })
+  assert.deepEqual(query.getAll('statuses'), items.map(item => item.status))
+  assert.equal(query.get('inProgressFirst'), 'true')
+  assert.deepEqual(state.rows, items)
+  assert.equal(state.more, false)
+  assert.throws(() => cardRows(movie, page([{ ...row(4), status: 'on_hold' }])), /卡片读取失败/)
+})
+
+test('观影短页仍能继续加载看过的影片，总数未知时遇到空页停止', async () => {
+  const movie = businessCards.find(card => card.key === 'movie')
+  for (const total of [2, null]) {
+    const state = cardState()
+    await loadBusinessCard(movie, state, async () => page([row(1)], total))
+    assert.equal(state.more, true)
+    const watched = { ...row(2), status: 'completed' }
+    await loadBusinessCard(movie, state, async () => page([watched], total), true)
+    assert.deepEqual(state.rows, [row(1), watched])
+    assert.equal(state.more, total === null)
+    if (total === null) await loadBusinessCard(movie, state, async () => page([], null), true)
+    assert.equal(state.more, false)
+  }
 })

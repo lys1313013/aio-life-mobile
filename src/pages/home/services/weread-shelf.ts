@@ -50,6 +50,17 @@ export function wereadShelfLayout(height: number | undefined, maxHeight: number,
   return { bodyHeight, rows, itemHeight, previewWidth: preview.width, coverHeight, coverWidth: coverHeight * 2 / 3 }
 }
 
+// 微信读书与观影共用实际封面尺寸。独立书架还要给列内的左右留白留出空间。
+export function wereadShelfMetrics(height: number | undefined, maxHeight: number, withStats: boolean, viewportWidth: number) {
+  const layout = wereadShelfLayout(height, maxHeight, withStats, viewportWidth)
+  if (withStats) {
+    return { ...layout, columnWidth: layout.coverWidth, visibleColumns: Math.ceil((viewportWidth || 360) / layout.coverWidth) }
+  }
+  const columns = wereadShelfWidth(viewportWidth || 300)
+  const coverWidth = Math.min(layout.coverWidth, Math.max(0, columns.columnWidth - spacing.detail * 2))
+  return { ...layout, ...columns, coverWidth, coverHeight: coverWidth * 3 / 2 }
+}
+
 export function wereadShelfColumns<T>(books: T[], rows: number): T[][] {
   const columns: T[][] = []
   for (let index = 0; index < books.length; index += rows) columns.push(books.slice(index, index + rows))

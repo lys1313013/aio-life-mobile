@@ -5,7 +5,8 @@ import CalendarPicker from './CalendarPicker.uvue';
 import { buttonLabelClasses } from '../services/button-label.ts'
 import spacing from '../styles/spacing.json'
 import AppIcon from './AppIcon.uvue'
-import { themeClass } from '../services/theme.ts'
+import { themeClass, themePalette } from '../services/theme.ts'
+import { invalidateHomeMovieOrder } from '../services/home-refresh.ts'
 import { recordChanged } from '../services/time-changes.ts'
 import { computed, getCurrentInstance, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useWindowResize } from '../services/window-resize.ts'
@@ -517,6 +518,7 @@ async function submit() {
       form.value.id = payload.id
     }
     if (!active || token !== session.token) return
+    if (originalRecord?.relateType === 2 || payload.relateType === 2) invalidateHomeMovieOrder()
     originalRecord = { ...payload, exerciseVersion }
     recordChanged(payload)
     if (relatedStatus.value && payload.relateId && payload.relateType) {
@@ -546,6 +548,7 @@ async function remove() {
     await deleteRecord(id.value)
     if (!active || token !== session.token) return
     submitted = true
+    if (originalRecord?.relateType === 2) invalidateHomeMovieOrder()
     recordChanged(null, id.value)
     uni.showToast({ title: '已删除', icon: 'success' })
     emit('close')
@@ -695,7 +698,7 @@ function closeSelection() {
       </view>
       <view v-if="!ready && errorText" class="state-card"
          :class="themeClass('state-card')"><text class="error-text" role="alert" :class="themeClass('error-text')">{{ errorText }}</text
-        ><button hover-class="none" role="button" class="text-action" @click="initialize()"><text :class="buttonLabelClasses(['text-action'])">重试加载</text></button></view
+        ><button hover-class="none" role="button" class="text-action" @click="initialize()"><text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">重试加载</text></button></view
       >
       <view v-if="ready" class="editor-form">
         <view v-if="compact" class="compact-fields">
@@ -918,7 +921,7 @@ function closeSelection() {
             <text class="exercise-heading-label" :class="themeClass('exercise-heading-label')">运动明细</text>
             <button hover-class="none" role="button" class="exercise-add ui-type-body" aria-label="添加运动"
               :disabled="saving || deleting" @click="openExerciseSelection(true)">
-              <AppIcon name="ant-design:plus-outlined" :size="20" color="#4e7ee3" />
+              <AppIcon name="ant-design:plus-outlined" :size="20" :color="themePalette().accentColor" />
             </button>
           </view>
           <PagerTabs v-if="exerciseGroups.length" inline class="exercise-tab-scroll" label="运动分组"
@@ -937,7 +940,7 @@ function closeSelection() {
             <button v-if="canAddSet(activeExerciseGroup.typeId)" hover-class="none" role="button" class="exercise-set-tile exercise-set-add" :class="themeClass('exercise-set-tile')"
               :aria-label="'为' + exerciseName(activeExerciseGroup.typeId) + '加一组'"
               :disabled="saving || deleting || exerciseLoading" @click="openExerciseEditor(-1, activeExerciseGroup.typeId)">
-              <AppIcon name="ant-design:plus-outlined" :size="18" color="#4e7ee3" />
+              <AppIcon name="ant-design:plus-outlined" :size="18" :color="themePalette().accentColor" />
             </button>
           </view>
         </view>
@@ -999,14 +1002,14 @@ function closeSelection() {
             role="button"
             v-if="ready"
             class="save-button"
-            :class="{ 'compact-save': compact }"
+            :class="[{ 'compact-save': compact }, themeClass('save-button')]"
             :disabled="saving || deleting"
             :aria-disabled="saving || deleting"
             :loading="saving"
             :aria-busy="saving"
             @click="submit"
           >
-            <text class="action-label">保存</text>
+            <text class="action-label" :class="themeClass('action-label')">保存</text>
           </button>
         </FormActions>
     </template>
@@ -1070,7 +1073,7 @@ function closeSelection() {
             <AppIcon name="ant-design:delete-outlined" :size="18" color="#df5661" />
           </button>
         </template>
-        <button hover-class="none" role="button" class="save-button exercise-edit-save" @click="saveExerciseSet"><text class="action-label">保存</text></button>
+        <button hover-class="none" role="button" class="save-button exercise-edit-save" :class="themeClass('save-button')" @click="saveExerciseSet"><text class="action-label" :class="themeClass('action-label')">保存</text></button>
       </FormActions>
     </template>
   </AdaptiveModal></ModalMotion>
@@ -1246,7 +1249,7 @@ function closeSelection() {
   border: 0;
   background-color: transparent;
   @include type-style('label');
-  color: #4e7ee3;
+  color: $theme-accent-light;
 }
 .duration-input {
   flex: 1;
@@ -1348,16 +1351,18 @@ function closeSelection() {
   margin: 0;
   border-radius: 10px;
   // 覆盖平台 disabled 默认配色，保存期间只显示 loading，不改变按钮颜色。
-  @include button-background(#4e7ee3);
-  color: #ffffff !important;
+  @include button-background($theme-accent-light);
+  color: $theme-on-accent-light !important;
   @include type-style('body');
 }
+.save-button-dark { @include button-background($theme-accent-dark); color: $theme-on-accent-dark !important; }
 .compact-save { flex: 1; width: auto; }
 .action-label {
   @include type-style('body');
   letter-spacing: type-tracking('normal');
-  color: #ffffff;
+  color: $theme-on-accent-light;
 }
+.action-label-dark { color: $theme-on-accent-dark; }
 .action-label-cancel { color: #71717a; }
 .action-label-cancel-dark { color: #b4b4bd; }
 .state-cancel {
@@ -1454,7 +1459,7 @@ function closeSelection() {
     color: #b4b4bd;
   }
   .small-action-dark {
-    color: #8eb1fb;
+    color: $theme-accent-dark;
   }
   .delete-button-dark {
     color: #ed9191;
@@ -1480,9 +1485,9 @@ function closeSelection() {
 // 时迹编辑器专用，和下方文案配套。例外范围见 docs/页面动效.md。
 .editor-loading-indicator { width: $space-controlMin + $space-detail; padding: $space-inline 0; }
 .editor-loading-track { height: $space-tight; width: 100%; border-radius: $space-tight; overflow: hidden; background-color: #e8edf5; }
-.editor-loading-runner { height: $space-tight; width: 35%; border-radius: $space-tight; background-color: #7198df; animation: editor-loading-slide 1.35s ease-in-out infinite; }
+.editor-loading-runner { height: $space-tight; width: 35%; border-radius: $space-tight; background-color: $theme-accent-light; animation: editor-loading-slide 1.35s ease-in-out infinite; }
 .editor-loading-track-dark { background-color: #2a303a; }
-.editor-loading-runner-dark { background-color: #7395ce; }
+.editor-loading-runner-dark { background-color: $theme-accent-dark; }
 @keyframes editor-loading-slide { from { transform: translateX(-100%); } to { transform: translateX(386%); } }
 /* #ifdef WEB */
 @media (prefers-reduced-motion: reduce) { .editor-loading-runner { animation: none; transform: translateX(90%); } }
@@ -1796,10 +1801,11 @@ function closeSelection() {
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
-.text-action-label { @include type-style('body'); color: #5b8ff9; }
-.small-action-label { @include type-style('label'); color: #4e7ee3; }
+.text-action-label { @include type-style('body'); color: $theme-accent-light; }
+.text-action-dark-label { color: $theme-accent-dark; }
+.small-action-label { @include type-style('label'); color: $theme-accent-light; }
 .delete-button-label { color: #c65353; @include type-style('body'); }
-.small-action-dark-label { color: #8eb1fb; }
+.small-action-dark-label { color: $theme-accent-dark; }
 .delete-button-dark-label { color: #ed9191; }
 </style>
 

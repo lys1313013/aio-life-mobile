@@ -179,6 +179,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(confirm).toHaveCount(0);
     await page.screenshot({ path: `${prefix}-disabled-date.png` });
     const saveButton = existing.getByRole('button', { name: '保存', exact: true });
+    await expect(saveButton).toHaveCSS('background-color', theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+    await expect(saveButton.locator('.action-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
     try {
       await saveButton.click();
       await expect(saveButton).toHaveAttribute('aria-busy', 'true');

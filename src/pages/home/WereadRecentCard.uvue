@@ -19,9 +19,9 @@ import { unlockHomeCard } from './services/card-unlock.ts'
 import { useHomeActivation } from './services/home-activation.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { businessCardMaxHeight } from './services/business-cards.ts'
-import { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfWidth, wereadShelfLayout, wereadShelfColumns } from './services/weread-shelf.ts'
+import { wereadMonthSnapProgress, wereadMonthSnapTarget, wereadShelfMetrics, wereadShelfColumns } from './services/weread-shelf.ts'
 import spacing from '../../styles/spacing.json'
-import { isDark } from '../../services/theme.ts'
+import { isDark, themePalette } from '../../services/theme.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import { wereadWebLink } from '../../services/weread-links.ts'
 import { tryOpenWereadApp, prepareWereadWebTarget } from '../../services/weread-navigation.ts'
@@ -30,20 +30,12 @@ const props = defineProps<{
   withStats?: boolean; refreshDisabled?: boolean
 }>()
 const viewportWidth = ref(0)
-const layout = computed(() => wereadShelfLayout(props.height, props.maxHeight || businessCardMaxHeight, props.withStats, viewportWidth.value))
-const shelfWidth = computed(() => {
-  if (!props.withStats) return wereadShelfWidth(viewportWidth.value || 300)
-  const columnWidth = layout.value.coverWidth
-  return { columnWidth, visibleColumns: Math.ceil((viewportWidth.value || 360) / columnWidth) }
-})
+const layout = computed(() => wereadShelfMetrics(props.height, props.maxHeight || businessCardMaxHeight, !!props.withStats, viewportWidth.value))
 const bodyStyle = computed(() => ({ height: layout.value.bodyHeight + 'px' }))
 // 横向视口包含卡片底部留白，轨道和封面只占正文高度。
 const scrollStyle = computed(() => ({ height: (layout.value.bodyHeight + spacing.card) + 'px' }))
-const itemStyle = computed(() => ({ width: shelfWidth.value.columnWidth + 'px', height: layout.value.itemHeight + 'px' }))
-const coverStyle = computed(() => {
-  const width = Math.min(layout.value.coverWidth, Math.max(0, shelfWidth.value.columnWidth - (props.withStats ? 0 : spacing.detail * 2)))
-  return { width: width + 'px', height: width * 3 / 2 + 'px' }
-})
+const itemStyle = computed(() => ({ width: layout.value.columnWidth + 'px', height: layout.value.itemHeight + 'px' }))
+const coverStyle = computed(() => ({ width: layout.value.coverWidth + 'px', height: layout.value.coverHeight + 'px' }))
 const emit = defineEmits(['visibility', 'scrolling'])
 const periods = ['month', 'week'] as const
 const previews: Record<string, { refresh: () => Promise<void>; checkAccess: () => void } | null> = {}
@@ -128,14 +120,14 @@ function onShelfWheel(event) {
   scheduleSnap()
 }
 const pendingBooks = computed(() => !loaded.value && (loading.value || props.preparing || !error.value))
-const placeholderColumns = computed(() => pendingBooks.value ? shelfWidth.value.visibleColumns : loadingMore.value ? 1 : 0)
+const placeholderColumns = computed(() => pendingBooks.value ? layout.value.visibleColumns : loadingMore.value ? 1 : 0)
 const columns = computed(() => wereadShelfColumns(books.value, layout.value.rows))
-const columnStyle = computed(() => ({ width: shelfWidth.value.columnWidth + 'px' }))
+const columnStyle = computed(() => ({ width: layout.value.columnWidth + 'px' }))
 const instance = getCurrentInstance()
 // 月统计在默认视口左侧。即使没有书，也为本周右侧预留足够的滚动空间。
 const contentWidth = computed(() => {
   const count = columns.value.length + placeholderColumns.value
-  return monthEnd.value + count * (shelfWidth.value.columnWidth + spacing.card) + spacing.card
+  return monthEnd.value + count * (layout.value.columnWidth + spacing.card) + spacing.card
 })
 // 尾部状态留在横向轨道内，不增加卡片高度。
 const trackStyle = computed(() => ({
@@ -328,10 +320,14 @@ async function openBook(book, webOnly = false) {
         <view v-for="column in columns" :key="column[0].bookId" class="book-column" :style="columnStyle">
           <view v-for="book in column" :key="book.bookId" class="book-row-wrap" :style="itemStyle">
             <button hover-class="none" class="book-row book-button home-card-drag-area" role="button" :aria-label="'在微信读书打开：' + book.title" :disabled="!!opening" @click.stop="openBook(book)">
-              <image v-if="publicImageUrl(book.cover)" class="book-cover" :style="coverStyle" :src="publicImageUrl(book.cover)" mode="aspectFill" /><view v-else class="book-cover cover-fallback" :style="coverStyle"><BusinessIcon card-key="section.weread" :size="20" /></view>
+              <view class="book-cover" :style="coverStyle">
+                <image v-if="publicImageUrl(book.cover)" class="cover-image" :src="publicImageUrl(book.cover)" mode="aspectFill" />
+                <view v-else class="cover-fallback"><BusinessIcon card-key="section.weread" :size="20" /></view>
+                <view class="cover-frame" :class="{ 'cover-frame-dark': isDark }" aria-hidden="true" />
+              </view>
             </button>
             <view v-if="opening === book.bookId" class="book-action"><LoadingIndicator inline-ring label="正在打开书籍" /></view>
-            <button hover-class="none" v-if="webFallback === book.bookId" class="web-fallback" role="button" aria-label="网页版阅读" @click.stop="openBook(book, true)"><AppIcon name="ant-design:export-outlined" :size="16" :color="isDark ? '#9bbcff' : '#5879ce'" /></button>
+            <button hover-class="none" v-if="webFallback === book.bookId" class="web-fallback" role="button" aria-label="网页版阅读" @click.stop="openBook(book, true)"><AppIcon name="ant-design:export-outlined" :size="16" :color="themePalette().accentColor" /></button>
           </view>
         </view>
         <view v-if="placeholderColumns" class="shelf-loading" :style="bodyStyle" role="status"
@@ -382,7 +378,10 @@ async function openBook(book, webOnly = false) {
 .cover-shimmer { @include skeleton.sweep; }
 .cover-shimmer-dark { @include skeleton.sweep-dark; }
 @include skeleton.sweep-motion('.cover-shimmer');
-.book-cover { border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.book-cover { position: relative; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.cover-image, .cover-fallback { width: 100%; height: 100%; }
+.cover-frame { position: absolute; top: 0; right: 0; bottom: 0; left: 0; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.11); border-radius: 8px; pointer-events: none; }
+.cover-frame-dark { border-color: rgba(255, 255, 255, 0.16); }
 .cover-fallback { align-items: center; justify-content: center; background-color: #88888822; }
 .caption { @include type-style('caption'); color: $text-secondary-light; }
 .caption-dark { color: $text-secondary-dark; }

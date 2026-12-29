@@ -30,19 +30,25 @@ export function sortMemberships(rows) {
       return Number(!a.expiryDate) - Number(!b.expiryDate) || compareId(b.id, a.id)
     })
 }
+function cardStatuses(card) {
+  return card.key === 'movie' ? ['in_progress', 'not_started', 'completed'] : ['not_started', 'in_progress']
+}
 export function cardPath(card, page = 1) {
   if (card.pinned) return card.endpoint + '?isPinned=1'
-  if (card.paged) return card.endpoint + '/page?statuses=not_started&statuses=in_progress&inProgressFirst=true&page=' + page + '&pageSize=' + businessCardPageSize
+  if (card.paged) return card.endpoint + '/page?statuses=' + cardStatuses(card).join('&statuses=') + '&inProgressFirst=true&page=' + page + '&pageSize=' + businessCardPageSize
   return card.endpoint + '/list'
 }
 export function cardRows(card, data) {
   const rows = card.paged ? data?.items : data
   const total = data?.total
   const readError = '卡片读取失败，请重试'
-  if (card.paged && (!Number.isSafeInteger(total) || total < 0)) throw new Error(readError)
+  if (card.paged && total !== null && (!Number.isSafeInteger(total) || total < 0)) throw new Error(readError)
   if (!Array.isArray(rows) || rows.some(item => !item || typeof item.id !== 'string')) throw new Error(readError)
   if (card.pinned && rows.some(item => item.isPinned !== 1)) throw new Error(readError)
-  if (card.paged && rows.some(item => !['not_started', 'in_progress'].includes(item.status))) throw new Error(readError)
+  if (card.paged) {
+    const statuses = cardStatuses(card)
+    if (rows.some(item => !statuses.includes(item.status))) throw new Error(readError)
+  }
   return card.key === 'member' ? sortMemberships(rows) : rows
 }
 // 分页失败不推进页码；刷新/离页先使旧请求失效，旧 finally 也不能清除新请求状态。
@@ -61,7 +67,7 @@ export async function loadBusinessCard(card, state, fetch, more = false) {
     const unique = rows.filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true })
     state.rows = more ? [...state.rows, ...unique] : unique
     state.page = page
-    state.more = !!card.paged && rows.length > 0 && unique.length > 0 && page * businessCardPageSize < Number(data.total)
+    state.more = !!card.paged && unique.length > 0 && (data.total === null || state.rows.length < data.total)
     state.loaded = true
     state.locked = false
   } catch (error) {
