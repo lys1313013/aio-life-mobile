@@ -165,10 +165,13 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
   }
   // 把拥挤节点推向最近的空位，保留连通簇的形状，预留画面边缘的点击范围。
   const separation = Math.min(spacing.controlMin + (frame.width > 600 ? spacing.card : 0), unit * 0.89);
+  // #ifndef MP-WEIXIN
+  // 微信的底栏在绘图区外，只有覆盖画布的底栏需要额外避让。
   const footer = graphFooter(key);
   const left = footer.inset + footer.infoWidth + pad;
   const right = frame.width - footer.inset - footer.actionsWidth - pad;
   const above = frame.height - footer.height - pad;
+  // #endif
   for (let pass = 0; pass < Math.min(64, iterations); pass++) {
     let moved = false;
     for (let i = 0; i < size; i++) {
@@ -190,6 +193,7 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
     for (const p of positions) {
       p.x = Math.max(pad, Math.min(frame.width - pad, p.x));
       p.y = Math.max(pad, Math.min(frame.height - pad, p.y));
+      // #ifndef MP-WEIXIN
       // 两角附近就近向上或向中间让位，保留底部中央的可用高度。
       if (p.y > above && (p.x < left || p.x > right)) {
         const x = p.x < left ? left : right;
@@ -197,6 +201,7 @@ export function placeNetwork(net: IndexedNetwork, key: ViewKey, frame: Frame): P
         else p.y = Math.max(pad, above);
         moved = true;
       }
+      // #endif
     }
     if (!moved) break;
   }

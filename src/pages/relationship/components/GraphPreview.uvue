@@ -46,6 +46,13 @@ const selected = computed(() => {
 const depth = ref(1);
 const depths = [1, 2, 3];
 const panel = ref<'search' | 'tools' | ''>('');
+const stageActive = computed(() => {
+  // 微信原生画布会盖住普通视图。搜索时保留舞台实例和定位状态，只收起画布。
+  // #ifdef MP-WEIXIN
+  if (panel.value === 'search') return false;
+  // #endif
+  return props.active;
+});
 const query = ref('');
 const focused = ref(false);
 const stars = computed(() => props.design.key === 'narcos');
@@ -147,7 +154,7 @@ watch(network, net => {
     </view>
 
     <view class="preview-body">
-      <GraphStage v-if="loaded && graph.nodes.length" ref="stage" :active="active" :network="network" :design="design"
+      <GraphStage v-if="loaded && graph.nodes.length" ref="stage" :active="stageActive" :network="network" :design="design"
         :selected="selectedId" :depth="depth" @pick="pick" @open="emit('open', $event)" />
       <view v-if="loaded && !graph.nodes.length" class="preview-empty">
         <text class="subtitle" :style="{color: design.muted}">暂无人物</text>
@@ -242,7 +249,7 @@ watch(network, net => {
 .preview-title { gap: $space-detail; padding: 0 $space-detail; }
 .nav-name { @include type-style('title'); }
 .nav-actions { margin-left: auto; }
-.preview-body { position: relative; flex: 1; min-height: 0; margin-bottom: env(safe-area-inset-bottom); }
+.preview-body { position: relative; flex: 1; min-height: 0; }
 .preview-state, .preview-empty { position: absolute; left: $space-page; right: $space-page; top: 50%; transform: translateY(-50%); align-items: center; }
 .preview-empty { gap: $space-card; }
 .preview-failure { background-color: $theme-surface-light; border-radius: 16px; }
@@ -251,11 +258,18 @@ watch(network, net => {
 .graph-top { height: $space-floatingActionSize; flex-shrink: 0; align-items: center; justify-content: center; }
 .subtitle, .summary { @include type-style('caption'); flex-shrink: 0; }
 .summary-paper { @include type-style('badge'); padding: $space-detail $space-inline; border-radius: 14px; border: $space-hairline solid #d6cfb9; }
+/* #ifdef MP-WEIXIN */
+/* 微信底栏独占一行，避免原生画布遮住查看资料、新增和取消选中。 */
+.preview-bottom { margin: 0 $space-overlayInline env(safe-area-inset-bottom); }
+/* #endif */
+/* #ifndef MP-WEIXIN */
+.preview-body { margin-bottom: env(safe-area-inset-bottom); }
 .preview-bottom {
   position: absolute; bottom: env(safe-area-inset-bottom); left: $space-overlayInline; right: $space-overlayInline;
   pointer-events: none;
 }
 .selection, .bottom-actions { pointer-events: auto; }
+/* #endif */
 .selection, .summary { box-sizing: border-box; }
 .person-action { flex-shrink: 1; justify-content: flex-start; gap: $space-inline; text-align: left; }
 .selected-copy { min-width: 0; flex-shrink: 1; align-items: flex-start; }

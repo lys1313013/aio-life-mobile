@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { setup } from './support/uvue-setup.mjs';
 import spacing from '../src/styles/spacing.json' with { type: 'json' };
 
 const bundle = await build({
@@ -23,6 +24,61 @@ const edge = (a, b) => ({ source: a.id, target: b.id, relationType: '朋友', di
 const nodes = people(100);
 const edges = nodes.slice(1).map((node, i) => edge(nodes[i % 8 ? Math.floor(i / 5) : 0], node));
 const frame = { width: 390, height: 658 };
+
+test('微信图谱初次测量后可单独 tap，触摸后合成的 tap 不会重复打开资料', async () => {
+  const id = nodes[0].id, events = [];
+  const props = { network: indexNetwork({ nodes: [nodes[0]], edges: [] }), design: previewStyle(''),
+    active: true, selected: '', depth: 1 };
+  const rect = { ...frame, left: 0, top: 91 };
+  const query = {
+    in() { return this; }, select() { return this; },
+    boundingClientRect(callback) { return { exec: () => callback(rect) }; },
+  };
+  const stage = setup('pages/relationship/components/GraphStage', {
+    spacing, homeCamera, neighbourhood, placeNetwork, projectGraph, personAt, modalOpen: { value: false },
+    defineProps: () => props, defineEmits: () => (...args) => events.push(args),
+    getCurrentInstance: () => ({ proxy: {} }), defineExpose() {}, useWindowResize() {},
+    uni: { createSelectorQuery: () => query, createCanvasContextAsync: ({ success }) => success({ getContext: () => ({}) }) },
+    configureCanvasSurface() {}, drawGraph() {},
+  }, '({ measure, click, touchStart, touchMove, touchEnd })');
+  await stage.measure();
+  const point = { x: frame.width / 2, y: frame.height / 2 };
+  const tap = { detail: { x: point.x, y: point.y + rect.top } };
+  stage.click({}, id);
+  props.selected = id;
+  stage.click(tap);
+  assert.deepEqual(events, [['pick', id], ['open', id]]);
+  props.selected = '';
+  stage.touchStart({ touches: [point] });
+  stage.touchEnd({ touches: [] });
+  props.selected = id;
+  stage.click(tap, id);
+  assert.deepEqual(events.slice(2), [['pick', id]]);
+  stage.touchStart({ touches: [point] });
+  stage.touchMove({ touches: [{ ...point, x: point.x + spacing.controlMin }] });
+  stage.touchEnd({ touches: [] });
+  stage.click(tap, id);
+  assert.equal(events.length, 3);
+});
+
+test('微信搜索时隐藏画布，选择结果后恢复画布并定位同一个人物', async () => {
+  const located = [];
+  const preview = setup('pages/relationship/components/GraphPreview', {
+    spacing, graphFooter, indexNetwork,
+    defineProps: () => ({ graph: { nodes: [nodes[0]], edges: [] }, design: previewStyle(''), active: true }),
+    defineEmits: () => () => {}, getCurrentInstance: () => ({}), useWindowResize() {},
+    uni: { getWindowInfo: () => ({ windowWidth: frame.width, windowHeight: frame.height }) },
+    navigationLayout: () => ({ rightInset: 0 }), readNavigationCapsule() {},
+  }, '({ stage, stageActive, search, choose, selected })');
+  preview.stage.value = { locate: id => located.push(id) };
+  assert.equal(preview.stageActive.value, true);
+  await preview.search();
+  assert.equal(preview.stageActive.value, false);
+  preview.choose(nodes[0].id);
+  assert.equal(preview.stageActive.value, true);
+  assert.equal(preview.selected.value.id, nodes[0].id);
+  assert.deepEqual(located, [nodes[0].id]);
+});
 
 test('款式缺省或无效时默认星光，关系保留平行边，联系人双向去重并按最短路径分层', () => {
   assert.deepEqual(graphStyles.map(s => s.key), ['narcos', 'paper', 'obsidian', 'kinnetly']);

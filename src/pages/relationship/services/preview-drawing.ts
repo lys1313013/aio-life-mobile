@@ -61,11 +61,13 @@ export function projectGraph(network: IndexedNetwork, placed: PlacedNode[], fram
     const d = 2 * (p.radius + (p.distance === 0 ? spacing.detail : 0));
     return { x: p.x, y: p.y, w: d, h: d };
   });
+  // #ifndef MP-WEIXIN
   const footer = graphFooter(style.key);
   const left = footer.inset + footer.infoWidth, right = footer.inset + footer.actionsWidth;
   const y = frame.height - footer.height / 2;
   occupied.push({ x: left / 2, y, w: left, h: footer.height },
     { x: frame.width - right / 2, y, w: right, h: footer.height });
+  // #endif
   const labels: Label[] = [];
   const zoomed = camera.scale >= 1.34, large = frame.width >= 600;
   // 紧凑全图按可用面积递减标注。缩放、搜索和选中后移除限制，仍可访问所有人。

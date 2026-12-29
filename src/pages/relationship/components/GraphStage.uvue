@@ -69,6 +69,11 @@ defineExpose({ fit, reset, zoom, locate });
 
 async function measure() {
   const current = ++revision;
+  // 绘制失败时移除原生画布，让重试按钮可见。重试要等画布重新挂载再查询。
+  if (error.value) {
+    ready.value = false;
+    error.value = false;
+  }
   await nextTick();
   if (!alive || !visible.value || !instance?.proxy) return;
   uni.createSelectorQuery().in(instance.proxy).select('.preview-stage').boundingClientRect(rect => {
@@ -85,7 +90,6 @@ async function measure() {
     if (context && !changed) { paint(); return; }
     context = null;
     ready.value = false;
-    error.value = false;
     uni.createCanvasContextAsync({
       id: canvasId, component: instance.proxy,
       success(canvas) {
@@ -126,6 +130,10 @@ watch(visible, value => {
 onUnmounted(() => { alive = false; revision++; context = null; });
 
 function local(input: any): Point {
+  // #ifdef MP-WEIXIN
+  // CanvasTouch 的 x/y 已相对画布，普通视图触摸才需要减去页面偏移。
+  if (input.clientX == null && input.x != null) return { x: input.x, y: input.y };
+  // #endif
   return { x: input.clientX - frame.value.left, y: input.clientY - frame.value.top };
 }
 function wheel(event: any) {
@@ -176,6 +184,7 @@ function touchMove(event: any) {
   else if (a) move(local(a));
 }
 function activate(id: string) {
+  if (!visible.value || !ready.value || error.value) return;
   if (id && props.selected === id) emit('open', id);
   else emit('pick', id);
 }
@@ -189,15 +198,17 @@ function touchEnd(event: any) {
   // #ifdef WEB
   if (event.cancelable) event.preventDefault();
   // #endif
-  lastTouch = Date.now();
   if (last && !dragged) activate(dragId);
   cancelDrag();
 }
 function cancelDrag() {
+  // 只有实际手势需要抑制随后合成的点击。首次测量和恢复画布也会调用这里，
+  // 不能把它们当成拖动，否则微信单独派发的 tap 会一直被拦截。
+  if (last) lastTouch = Date.now();
   last = null;
   distance = 0;
   dragId = '';
-  dragged = true;
+  dragged = false;
 }
 function mouseDown(event: any) {
   if (event.button === 0 && !event.sourceCapabilities?.firesTouchEvents) {
@@ -215,6 +226,12 @@ function click(event: any, id = '') {
   // 键盘激活不带客户区坐标，直接按可访问按钮绑定的 ID 定位。
   if (id && event.detail === 0 && !event.clientX && !event.clientY) { activate(id); return; }
   if (Date.now() - lastTouch < 480 || dragged) return;
+  // #ifdef MP-WEIXIN
+  if (!id && Number.isFinite(event.detail?.x) && Number.isFinite(event.detail?.y)) {
+    activate(personAt(scene.value, local({ clientX: event.detail.x, clientY: event.detail.y })));
+    return;
+  }
+  // #endif
   activate(Number.isFinite(event.clientX) ? personAt(scene.value, local(event)) : id);
 }
 </script>
@@ -225,7 +242,7 @@ function click(event: any, id = '') {
       @touchstart.stop="touchStart" @touchmove.stop.prevent="touchMove" @touchend.stop="touchEnd" @touchcancel.stop="cancelDrag"
       @wheel.prevent="wheel" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp" @mouseleave="mouseUp"
       @click="click($event)">
-      <canvas v-if="visible" type="2d" :id="canvasId" :canvas-id="canvasId" class="preview-canvas" aria-hidden="true" />
+      <canvas v-if="visible && !error" type="2d" :id="canvasId" :canvas-id="canvasId" class="preview-canvas" aria-hidden="true" />
       <template v-if="ready && !error">
         <button v-for="node in targets" :key="node.renderKey" role="button" class="preview-hit" hover-class="none" tabindex="0"
           :aria-label="node.name || '未命名'" :aria-pressed="node.id === selected"
