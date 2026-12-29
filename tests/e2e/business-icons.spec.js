@@ -61,12 +61,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath('exercise.png') });
 
     await page.goto('/#/pages/records/categories?dictType=exercise_type');
-    await page.getByRole('button',{name:'查看分类训练动作'}).click();
-    await loadedImages(page.locator('.subcategory-row .category-art .category-icon-image img'), categories.length);
-    await expect(page.locator('.subcategory-row .category-icon-dot')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '查看分类训练动作', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await loadedImages(page.locator('.exercise-tile .exercise-tile-art .category-icon-image img'), categories.length);
+    await expect(page.locator('.exercise-tile .category-icon-dot')).toHaveCount(0);
     for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {
-      const row = page.locator('.subcategory-row').filter({ hasText: label });
-      const src = await row.locator('.category-art .category-icon-image img').getAttribute('src');
+      const row = page.locator('.exercise-tile').filter({ hasText: label });
+      const src = await row.locator('.exercise-tile-art .category-icon-image img').getAttribute('src');
       expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
     }
     await waitForMotion(page);
@@ -88,8 +88,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await loadedImages(dialog.locator('.appearance-current .category-icon-image img'), 1);
     await dialog.getByRole('button', { name: '清除图标', exact: true }).click();
     await expect(dialog.locator('.appearance-current')).toHaveText('无图标');
+    // 个人分类可只设置颜色。清空图形后保留已选颜色的圆点。
     await expect(dialog.locator('.appearance-current .category-icon-image')).toHaveCount(0);
     await expect(dialog.locator('.appearance-current .category-icon-dot')).toBeVisible();
+    await expect(dialog.locator('.appearance-current .category-icon-dot')).toHaveCSS('background-color', 'rgb(91, 143, 249)');
     await dialog.getByRole('button', { name: '选择图标 svg:push-up', exact: true }).click();
     await expectIcon(dialog.locator('.appearance-current .category-icon-image img'), 'svg:push-up', '#5b8ff9');
     await page.screenshot({ path: testInfo.outputPath('editor.png') });

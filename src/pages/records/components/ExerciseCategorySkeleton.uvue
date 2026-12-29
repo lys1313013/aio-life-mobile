@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import { themeClass } from '../../../services/theme.ts';
+</script>
+<template>
+  <view class="exercise-skeleton" aria-label="正在加载分类" role="status" aria-live="polite">
+    <view class="placeholder-card" :class="themeClass('placeholder-card')" aria-hidden="true">
+      <view class="placeholder-heading"><view class="skeleton-title placeholder" :class="themeClass('placeholder')" /></view>
+      <view class="placeholder-quick">
+        <view v-for="i in 4" :key="i" class="placeholder-choice">
+          <view class="placeholder-icon placeholder" :class="themeClass('placeholder')" />
+          <view class="placeholder-label placeholder" :class="themeClass('placeholder')" />
+        </view>
+      </view>
+    </view>
+    <view class="placeholder-split" aria-hidden="true">
+      <view class="placeholder-left">
+        <view v-for="i in 12" :key="i" class="placeholder-tab">
+          <view class="skeleton-title placeholder" :class="themeClass('placeholder')" />
+        </view>
+      </view>
+      <view class="placeholder-groups">
+        <view v-for="(count,index) in [8,6,9,4]" :key="index" class="placeholder-card" :class="themeClass('placeholder-card')">
+          <view class="placeholder-heading"><view class="skeleton-title placeholder" :class="themeClass('placeholder')" /></view>
+          <view v-for="row in Math.ceil(count / 3)" :key="row" class="placeholder-row">
+            <view v-for="col in 3" :key="col" class="placeholder-cell">
+              <view v-if="(row - 1) * 3 + col <= count" class="placeholder-tile placeholder" :class="themeClass('placeholder')" />
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/skeleton' as skeleton;
+@use '../../../styles/theme-tokens' as *;
+@include skeleton.motion('.placeholder');
+.exercise-skeleton { gap: $space-section; max-height: calc(100vh - $space-controlMin - $space-page * 2); overflow: hidden; }
+.placeholder { @include skeleton.shape; @include skeleton.pulse; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-card { border-radius: 16px; background-color: $theme-surface-light; }
+.placeholder-card-dark { background-color: $theme-surface-dark; }
+.placeholder-heading { height: $space-controlMin + $space-detail; justify-content: center; padding-left: $space-card; }
+.skeleton-title { width: 68px; max-width: 88%; height: 14px; }
+.placeholder-quick { flex-direction: row; padding: 0 $space-inline $space-modal; }
+.placeholder-choice { flex: 1; gap: $space-fieldLabel; align-items: center; }
+.placeholder-icon { width: $space-controlMin + $space-micro; height: $space-controlMin + $space-micro; border-radius: 16px; }
+.placeholder-label { width: $space-compactRowMin; height: type-line('label') - $space-detail; }
+.placeholder-split { flex-direction: row; margin-left: -$space-page; }
+.placeholder-left { width: 28%; max-width: 128px; min-width: 90px; box-sizing: border-box; padding-left: $space-page; }
+.placeholder-tab { height: $space-controlMin + $space-card; justify-content: center; }
+.placeholder-groups { flex: 1; min-width: 0; gap: $space-section; }
+.placeholder-row { flex-direction: row; gap: $space-fieldLabel; padding: 0 $space-inline $space-inline; }
+.placeholder-cell { flex: 1; }
+.placeholder-tile { height: $space-controlMin; border-radius: 10px; }
+</style>

@@ -41,6 +41,7 @@ async function setup(page, apiMock, admin = true, menuHandler) {
       const type = new URL(request.url()).searchParams.get('dictType');
       return ok({ dictDetailList: type === 'exercise_type' ? [exerciseRoot, exerciseChild] : [] });
     },
+    'GET /api/exerciseRecord/types': ok([exerciseRoot, exerciseChild]),
     'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: grouped(value) ? 2 : 1 }))),
     'GET /api/system/wardrobe-categories': ok([{ id: '31', parentId: null, name: '模拟公共衣橱分类', sortOrder: 0 }]),
     'GET /api/userDictData/admin/query': request => {
@@ -82,14 +83,21 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(page.locator('.navigation-title:visible')).toHaveText(name);
       await expect(page.locator('.category-type-tab')).toHaveCount(0);
       const label = type === 'exercise_type' ? exerciseRoot.dictLabel : '模拟' + type;
-      await expect(page.getByText(label, { exact: true })).toBeVisible();
-      const edit = grouped(type) ? '编辑分类' : '编辑分类：' + label;
-      await expect(page.getByRole('button', { name: edit, exact: true })).toBeVisible();
       if (type === 'exercise_type') {
+        await expect(page.getByRole('tab', { name: label, exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: '查看分类跑步', exact: true })).toBeVisible();
-        await page.getByRole('button', { name: '查看分类走跑与户外', exact: true }).click();
-        await expect(page.getByRole('switch', { name: '启用分类：跑步', exact: true })).toBeChecked();
+        await waitForMotion(page);
         await page.screenshot({ path: info.outputPath('exercise-categories.png') });
+        await page.getByRole('button', { name: '管理' + label, exact: true }).click();
+        const panel = page.getByRole('dialog', { name: '管理' + label, exact: true });
+        await expect(panel.getByRole('button', { name: '编辑分类', exact: true })).toBeVisible();
+        await expect(panel.getByRole('switch', { name: '启用分类：跑步', exact: true })).toBeChecked();
+        await panel.getByRole('button', { name: '关闭', exact: true }).click();
+        await expect(panel).toHaveCount(0);
+      } else {
+        await expect(page.getByText(label, { exact: true })).toBeVisible();
+        const edit = grouped(type) ? '编辑分类' : '编辑分类：' + label;
+        await expect(page.getByRole('button', { name: edit, exact: true })).toBeVisible();
       }
       await page.getByRole('button', { name: '返回', exact: true }).click();
       await expect(page).toHaveURL('/#/pages/categories/directory');

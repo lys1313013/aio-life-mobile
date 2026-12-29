@@ -33,10 +33,14 @@ async function open(page, apiMock, handlers, group = null) {
     ...handlers,
   });
   await page.goto('/#/pages/records/categories?dictType=exercise_type');
-  if (group) await page.getByRole('button', { name: '查看分类' + group, exact: true }).click();
-  await expect(toggle(page, '散步')).toBeChecked();
+  if (group) {
+    await expect(page.getByRole('button', { name: '查看分类' + group, exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: '查看分类散步', exact: true })).toBeInViewport({ ratio: 1 });
+  } else {
+    await expect(toggle(page, '散步')).toBeChecked();
+    await expect(toggle(page, '散步')).toBeInViewport({ ratio: 1 });
+  }
   await expect(page.locator('html')).not.toHaveClass(/aio-page-motion/);
-  await expect(toggle(page, '散步')).toBeInViewport({ ratio: 1 });
 }
 const toggle = (page, name) => page.getByRole('switch', { name: '启用分类：' + name, exact: true });
 const row = (page, name) => page.locator('.category-row').filter({ has: toggle(page, name) });
@@ -535,7 +539,7 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
   const items = [{ ...exercise[0], parentId:root.id, isReadonly: 1 }, { ...exercise[1], parentId:root.id, extraData: '{"keep":7,"measureInMinutes":true}' }];
   await open(page, apiMock, {
     'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
-    'GET /api/userDictType/getByDictType': ok({dictDetailList:[root,...items]}),
+    'GET /api/exerciseRecord/types': ok([root, ...items]),
     'GET /api/userDictData/query': req => {
       const rows = new URL(req.url()).searchParams.get('parentId') === root.id ? items : [root];
       return ok({items:rows,total:rows.length});
@@ -547,7 +551,10 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
       return ok(true);
     },
   },root.dictLabel);
-  await page.locator('.category-head').getByRole('button',{name:'编辑分类',exact:true}).click();
+  await page.getByRole('button', { name: '管理' + root.dictLabel, exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '管理' + root.dictLabel, exact: true });
+  await expect(toggle(panel, '散步')).toBeChecked();
+  await panel.getByRole('button', { name: '编辑分类', exact: true }).click();
   const rootEditor = page.getByRole('dialog',{name:'编辑分类'});
   await expect(rootEditor).toBeVisible();
   await expect(rootEditor.getByRole('textbox', { name: '名称', exact: true })).toHaveValue(root.dictLabel);
@@ -557,6 +564,8 @@ for (const [width, colorScheme] of [[390, 'light'], [768, 'dark']]) test(`运动
   await page.screenshot({ path: info.outputPath('exercise-root.png') });
   await expect(rootEditor.getByRole('switch',{name:'按分钟计量'})).toHaveCount(0);
   await rootEditor.getByRole('button',{name:'取消',exact:true}).click();
+  await panel.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(panel).toHaveCount(0);
   for (const item of items) {
     const edit = page.getByRole('button', { name: '查看分类' + item.dictLabel, exact: true });
     await edit.click();
@@ -596,7 +605,7 @@ for (const [width, height, colorScheme] of [[440, 790, 'light'], [320, 568, 'dar
     const items = [{ ...exercise[0], parentId: root.id }, climb];
     await open(page, apiMock, {
       'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
-      'GET /api/userDictType/getByDictType': ok({ dictDetailList: [root, ...items] }),
+      'GET /api/exerciseRecord/types': ok([root, ...items]),
       'GET /api/userDictData/query': request => {
         const rows = new URL(request.url()).searchParams.get('parentId') === root.id ? items : [root];
         return ok({ items: rows, total: rows.length });
@@ -653,7 +662,7 @@ test('小屏运动子分类保留较长的父分类名称和只读状态', async
   const child = { ...exercise[0], parentId: root.id, isReadonly: 1 };
   await open(page, apiMock, {
     'GET /api/userDictType/dictTypeEnum': ok([{ value: 'exercise_type', label: '运动类型', maxLevel: 2 }]),
-    'GET /api/userDictType/getByDictType': ok({ dictDetailList: [root, child] }),
+    'GET /api/exerciseRecord/types': ok([root, child]),
     'GET /api/userDictData/query': request => {
       const parent = new URL(request.url()).searchParams.get('parentId');
       return ok({ items: [parent ? child : root], total: 1 });

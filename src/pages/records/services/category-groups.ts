@@ -71,6 +71,16 @@ export function useCategoryGroups(wait: <T>(promise: Promise<T>) => Promise<T>) 
     }
     return groups.value[parentId]
   }
+  // 运动目录一次返回全部项目。只有管理接口返回的记录能作为编辑、排序的依据。
+  function installDirectory(items: Record<string, Item[]>, detailed: string[]) {
+    reset()
+    previews.value = items
+    for (const id of detailed) {
+      const group = ensureGroup(id)
+      group.items = items[id]
+      group.loaded = true
+    }
+  }
   function applyChange(items: Item[], id: string, status: number | null) {
     const index = items.findIndex(item => item.id === id)
     if (index < 0) return
@@ -132,5 +142,5 @@ export function useCategoryGroups(wait: <T>(promise: Promise<T>) => Promise<T>) 
     groups.value = Object.fromEntries(expanded.map(id => [id, groups.value[id]]))
     await Promise.all(expanded.map(id => loadChildren(type, id)))
   }
-  return { groups, expandedIds, previews, reset, commit, loadChildren, ensureChildren, refreshGroups }
+  return { groups, expandedIds, previews, reset, commit, loadChildren, ensureChildren, refreshGroups, installDirectory }
 }

@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
   indicatorMotion?: { ms: number; curve: string } | null;
   centerActive?: boolean; trackText?: boolean; neutral?: boolean; frameless?: boolean; noGap?: boolean;
+  sidebarLine?: boolean;
 }>(), { current: -1, label: '分类', variant: 'soft', itemClass: '', loading: false, disabled: false, tabRole: false, scrollable: true });
 const emit = defineEmits(['change', 'fit']);
 const instance = getCurrentInstance();
@@ -58,8 +59,9 @@ const track = ref(null);
 const motion = useTabScrollMotion();
 const sideTop = motion.offset;
 const sideAnimated = computed(() => motion.native && motion.moving.value);
-const sideRow = ref(spacing.controlMin);
-const highlight = useTabScrollMotion(props.current * spacing.controlMin, true);
+const sideMin = computed(() => props.sidebarLine ? spacing.controlMin + spacing.card : spacing.controlMin);
+const sideRow = ref(sideMin.value);
+const highlight = useTabScrollMotion(props.current * sideRow.value, true);
 const highlightTop = highlight.offset;
 let sideHeight = 0, position = 0;
 function rememberPosition(event) {
@@ -147,8 +149,8 @@ async function measure() {
       sideHeight = list?.closest('.category-sidebar')?.clientHeight || sideHeight;
       // #endif
       // 短屏把不足一行的余量分给可见行，滚到两端时避免只露出半截文字。
-      const rows = Math.floor(sideHeight / spacing.controlMin);
-      const height = rows > 0 && rows < props.items.length ? Math.floor(sideHeight / rows) : spacing.controlMin;
+      const rows = Math.floor(sideHeight / sideMin.value);
+      const height = rows > 0 && rows < props.items.length ? Math.floor(sideHeight / rows) : sideMin.value;
       if (height !== sideRow.value) {
         sideRow.value = height;
         highlight.move(highlightTop.value, props.current * height, false);
@@ -185,6 +187,7 @@ async function measure() {
     });
 }
 onMounted(measure);
+defineExpose({ measure });
 onResize(measure);
 // 跟随玻璃片的文字独立绘制，按钮保持常规字重，切换时无需重新测量。
 watch(() => [props.variant, fixedGlass.value, props.loading, glass.value && !props.trackText ? props.current : null,
@@ -195,6 +198,7 @@ function isSelected(index: number) {
 }
 function textState(index: number) {
   const selected = isSelected(index);
+  if (selected && sidebar.value && props.sidebarLine) return isDark.value ? 'category-tab-label-selected-dark' : 'category-tab-label-selected';
   if (selected && sidebar.value) return isDark.value ? 'category-text-active-dark' : 'category-text-active';
   if (glass.value) return glassTextState(selected && !props.trackText);
   if (selected && props.variant === 'solid') return isDark.value ? 'category-tab-label-inverse-dark' : 'category-tab-label-inverse';
@@ -229,12 +233,13 @@ onUnmounted(() => { disposed = true; });
     <view ref="track" class="category-side-list" role="tablist" aria-orientation="vertical" :aria-label="label"
       @touchstart="interruptSide" @wheel="interruptSide">
       <button v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.label"
-        hover-class="none" class="category-tab category-side-tab" :style="{ height: sideRow + 'px' }" role="tab" :aria-label="item.ariaLabel || item.label"
+        hover-class="none" class="category-tab category-side-tab" :class="{ 'category-side-start': sidebarLine }" :style="{ height: sideRow + 'px' }" role="tab" :aria-label="item.ariaLabel || item.label"
         :aria-selected="current === index" :disabled="disabled" :tabindex="disabled || current !== index ? -1 : 0"
         @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
-        <text class="category-tab-label category-side-label" :class="textState(index)">{{ item.label }}</text>
+        <text class="category-tab-label category-side-label" :class="[textState(index), { 'category-side-line-label': sidebarLine, 'category-side-line-active': sidebarLine && current === index }]">{{ item.label }}</text>
+        <text v-if="sidebarLine && item.caption" class="category-tab-label category-side-caption" :class="{ 'category-tab-label-dark': isDark }">{{ item.caption }}</text>
       </button>
-      <view class="category-side-active" :class="{ 'category-side-active-dark': isDark }" aria-hidden="true"
+      <view class="category-side-active" :class="{ 'category-side-active-dark': isDark, 'category-side-line': sidebarLine, 'category-side-line-dark': sidebarLine && isDark }" aria-hidden="true"
         :style="{ top: (sideRow - spacing.compactRowMin) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
     </view>
   </scroll-view>
@@ -339,6 +344,15 @@ onUnmounted(() => { disposed = true; });
 }
 .category-side-active-dark { background-color: rgba($theme-tab-selected-dark, .12); }
 .category-side-label { @include type-style('body'); max-width: 100%; text-align: center; white-space: normal; @include clamp-text(2); }
+.category-side-start { flex-direction: column; align-items: flex-start; padding: 0 $space-fieldLabel 0 $space-card; }
+.category-side-line { width: $space-detail; height: $space-tabBarIcon; margin-top: ($space-compactRowMin - $space-tabBarIcon) * .5; background-color: $theme-accent-light; }
+.category-side-line-dark { background-color: $theme-accent-dark; }
+.category-side-line-label { @include type-style('label'); text-align: left; }
+/* #ifdef WEB */
+.category-side-line-label { text-wrap: balance; }
+/* #endif */
+.category-side-line-active { font-weight: type-weight('strong'); }
+.category-side-caption { @include type-style('badge'); }
 .category-text-active, .category-text-active-dark { font-weight: type-weight('strong'); }
 .category-text-active { color: $theme-tab-selected-light; }
 .category-text-active-dark { color: $theme-tab-selected-dark; }

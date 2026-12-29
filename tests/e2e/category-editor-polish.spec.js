@@ -69,6 +69,8 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     expect(hitBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
     expect(trackBox.width).toBe(spacing.switchTrackWidth);
     expect(trackBox.height).toBe(spacing.switchTrackHeight);
+    await expect(toggle.locator('.mobile-switch-track')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+    await expect(toggle.locator('.mobile-switch-thumb')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
     await page.screenshot({ path: info.outputPath('time-editor.png') });
     const picker = await openAppearance(page, dialog);
     await expect(picker.getByRole('button', { name: /^选择颜色 / })).toHaveCount(10);

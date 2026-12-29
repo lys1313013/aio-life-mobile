@@ -256,27 +256,35 @@ function categoryRows(platform, source, tick = nextTick) {
   return api.useCategoryRows(source, 8)
 }
 
-test('微信运动分类在页面渲染时直接传递分组和每行操作，无需等待作用域插槽回填', () => {
+function categoryRenderer(filename, props) {
   const { compile } = require('@dcloudio/uni-mp-compiler')
   const context = initScopedPreContext('mp-weixin', {}, undefined, true).preUVueContext
-  const filename = 'src/pages/records/categories.uvue'
   const { descriptor } = parse(readFileSync(filename, 'utf8'))
   const { code } = compile(preprocess(descriptor.template.content, context, { type: 'html' }), {
     filename, mode: 'module', isX: true, isNativeTag: tag => ['view', 'text', 'button', 'template', 'slot'].includes(tag),
   })
   // 微信每次重绘都会清理上次的组件属性表。只收集本轮同步生成的属性，暂不执行作用域插槽。
-  const props = []
-  const { render } = categoryModule(code, {
+  return categoryModule(code, {
     e: Object.assign, f: (rows, fn) => rows.map(fn), o: fn => fn, p: data => props.push(data), w: () => undefined,
-  })
+    t: String, n: value => value,
+  }).render
+}
+
+test('微信分类管理在页面重绘时直接传递分组和每行操作，无需等待作用域插槽回填', () => {
+  const props = []
+  const render = categoryRenderer('src/pages/records/categories.uvue', props)
   const root = { id: '9007199254741000', dictLabel: '走跑与户外', isEnabled: 1 }
   const child = { id: '9007199254741001', parentId: root.id, dictLabel: '跑步', isEnabled: 0 }
   const groups = [{ root: { row: root }, children: [{ row: child }] }]
   const page = {
-    title: '运动分类', loadedType: 'exercise_type', isExerciseType: true, hierarchical: true, groupedLayout: true,
+    title: '生活用品分类', loadedType: 'household_type', hierarchical: true, groupedLayout: true,
     filtered: [root], categoryGroups: groups, expandedIds: [root.id], groupRows: [root, child],
     pendingStatus: {}, deleting: {}, statuses: ['全部'], spacing: require('../src/styles/spacing.json'), themePalette: () => ({}),
   }
+  const renderItems = categoryRenderer('src/pages/records/components/ExerciseCategoryRows.uvue', props)
+  const items = [{ row: child, busy: false }]
+  const directory = { sections: [{ root, items }], shortcuts: [] }
+  const managedGroup = { root: { row: root }, items }
   for (const loading of [true, false]) {
     props.length = 0
     render({ ...page, loading }, [])
@@ -284,6 +292,17 @@ test('微信运动分类在页面渲染时直接传递分组和每行操作，�
     assert.deepEqual(props.filter(p => 'checked' in p).map(p => [p['aria-label'], p.checked]),
       [['启用分类：走跑与户外', true], ['启用分类：跑步', false]])
     assert.equal(props.filter(p => p.label === '编辑分类').length, 2)
+    props.length = 0
+    const themeClass = () => ''
+    render({ ...page, loading, themeClass, loadedType: 'exercise_type', title: '运动分类',
+      exerciseLayout: true, isExerciseType: true, directory, managedGroup }, [])
+    assert.equal(props.find(p => p.sections)?.sections, directory.sections)
+    assert.equal(props.find(p => p.shortcuts)?.shortcuts, directory.shortcuts)
+    assert.equal(props.find(p => p.label === '管理走跑与户外')?.placement, 'bottom')
+    assert.equal(props.find(p => p.items === items)?.items, items)
+    renderItems({ items, themeClass }, [])
+    assert.deepEqual(props.filter(p => 'checked' in p).map(p => [p['aria-label'], p.checked]),
+      [['启用分类：走跑与户外', true], ['启用分类：跑步', false]])
   }
 })
 

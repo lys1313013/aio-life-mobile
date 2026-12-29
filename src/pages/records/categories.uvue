@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { backOrRedirect } from '../../services/page-back.ts';
-import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
+import { exerciseMinutePatch, exerciseOptions, measuresMinutes } from '../../services/exercise-minutes.ts';
+import { getExerciseTypes } from '../../services/exercise-types.ts';
+import { exerciseItem, exerciseOverview, exerciseSections, exerciseSiblings, type ExerciseCategory } from './services/exercise-categories.ts';
 import { nextCategoryOrder } from '../../services/category-order.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
 import { categoryColorPresets } from '../../services/icons/category-colors.ts';
@@ -13,24 +15,29 @@ import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import FormActions from '../../components/FormActions.uvue';
 import { isRequired, missingRequired } from '../../services/form-required.ts';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import PagerTabs from '../../components/PagerTabs.uvue';
 import CategoryGroupList from '../../components/CategoryGroupList.uvue';
 import CategoryAppearancePicker from '../../components/CategoryAppearancePicker.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
+import PageSearch from '../../components/PageSearch.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import spacing from '../../styles/spacing.json';
 import MobileButton from '../../components/MobileButton.uvue';
 import FormField from '../../components/FormField.uvue';
+import FormSkeleton from '../../components/FormSkeleton.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import CategoryListRow from './components/CategoryListRow.uvue';
+import ExerciseCategoryBrowser from './components/ExerciseCategoryBrowser.uvue';
+import ExerciseCategoryRows from './components/ExerciseCategoryRows.uvue';
+import ExerciseCategorySkeleton from './components/ExerciseCategorySkeleton.uvue';
 import { useWindowResize } from '../../services/window-resize.ts';
 import { categoryArtwork, categoryPreviews, useCategoryGroups } from './services/category-groups.ts';
 import { isDark, themeClass, themePalette } from '../../services/theme.ts';
@@ -46,10 +53,16 @@ import {
   deleteCategory,
 } from './services/exercise.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
+const manager = ref<{ close: () => void } | null>(null);
+const browser = ref<{ measure: () => void; reveal: (id: string) => void } | null>(null);
 
 const type = ref('');
 const title = ref('分类管理');
 const isExerciseType = computed(() => type.value === 'exercise_type');
+const exerciseRanks = ref<Record<string, number>>({});
+const query = ref('');
+const managedId = ref('');
+const detailTarget = ref<{ parentId: string; id?: string } | null>(null);
 const measureInMinutes = ref(false);
 const minuteHelpOpen = ref(false);
 onLoad(options => {
@@ -67,7 +80,7 @@ function back() {
 }
 let originalCategory: Record<string, any> | null = null;
 const rows = ref<any[]>([]),
-  hierarchical = ref(false),
+  hierarchical = ref<boolean | null>(null),
   loading = ref(false),
   error = ref(''),
   form = ref<any>(null),
@@ -95,7 +108,9 @@ const draftStatus = ref(statusFilter.value);
 const childStatus = ref('全部');
 const draftChildStatus = ref('全部');
 const viewport = ref(uni.getWindowInfo());
-const groupedLayout = computed(() => hierarchical.value || (!loadedType.value && (type.value === 'household_type' || isExerciseType.value)));
+// 字典层级在首次读取后确定。筛选重查时只清空查询结果，不改变已确定的布局。
+const exerciseLayout = computed(() => isExerciseType.value && hierarchical.value !== false);
+const groupedLayout = computed(() => hierarchical.value ?? (type.value === 'household_type'));
 const skeletonRows = computed(() => {
   const height = viewport.value.windowHeight - (viewport.value.statusBarHeight || 0) - spacing.controlMin - 2 * spacing.page;
   return Math.max(1, Math.floor(height / (spacing.compactRowMin + spacing.inline + 2 * spacing.card)));
@@ -113,6 +128,7 @@ function applyFilters() {
   childStatus.value = draftChildStatus.value;
   if (statusFilter.value === draftStatus.value) return;
   statusFilter.value = draftStatus.value;
+  if (exerciseLayout.value) return;
   loadedType.value = '';
   void load();
 }
@@ -140,10 +156,14 @@ const loadedType = ref('');
 let generation = 0;
 const scope = createRecordScope((clear) => {
   form.value = null;
+  detailTarget.value = null;
+  managedId.value = '';
   if (clear) {
+    exerciseRanks.value = {};
+    query.value = '';
     dismissRemoval();
     rows.value = [];
-    hierarchical.value = false;
+    hierarchical.value = null;
     children.reset();
     loadedType.value = '';
     page.value = 0;
@@ -159,7 +179,10 @@ const scope = createRecordScope((clear) => {
 });
 const children = useCategoryGroups(scope.wait);
 const { groups, expandedIds, previews, loadChildren, ensureChildren } = children;
-const refreshOnShow = usePageRefresh(load, { loading: () => loading.value, error: () => error.value, keys: () => ['userDictData', 'userDictType'] });
+const refreshOnShow = usePageRefresh(load, {
+  loading: () => loading.value, error: () => error.value,
+  keys: () => isExerciseType.value ? ['userDictData', 'userDictType', 'exerciseRecord', 'timeRecord'] : ['userDictData', 'userDictType'],
+});
 onShow(() => { visible = true; if (type.value) refreshOnShow(); });
 onHide(() => { visible = false; generation++; loading.value = false; loadingMore.value = false; });
 onUnload(() => { visible = false; pendingStatus.value = {}; pendingItems.clear(); deleting.value = {}; });
@@ -177,8 +200,61 @@ const filtered = computed(() => {
   return displayed.filter(item => item.isEnabled === status);
 });
 const visibleRows = useCategoryRows(filtered, 12);
+const childEnabled = computed(() => childStatus.value === '全部' ? null : childStatus.value === '已启用' ? 1 : 0);
+const exerciseView = computed(() => ({
+  pending: pendingStatus.value, deleting: deleting.value, dark: isDark.value, accent: themePalette().infoColor,
+}));
+function exerciseRows(id: string) {
+  const group = groups.value[id];
+  return (group?.loaded ? group.items : previews.value[id] || []) as ExerciseCategory[];
+}
+const directory = computed(() => exerciseSections(filtered.value, exerciseRows, {
+  ...exerciseView.value, ranks: exerciseRanks.value, childStatus: childEnabled.value, search: query.value,
+}));
+// 管理面板始终显示整组，关闭某项时开关不会因外部筛选而消失。
+const managedGroup = computed(() => {
+  const root = rows.value.find(item => item.id === managedId.value);
+  if (!root) return null;
+  const group = groups.value[root.id];
+  return {
+    root: exerciseItem(root, root, exerciseView.value),
+    skeleton: Array(Math.min(exerciseRows(root.id).length + 1, 8)).fill('toggle'),
+    items: exerciseRows(root.id).map(item => exerciseItem(root, item, exerciseView.value)),
+    loading: !group?.loaded && !group?.error, error: group?.error || '',
+  };
+});
+const detailGroup = computed(() => groups.value[detailTarget.value?.parentId || '']);
+const detailError = computed(() => {
+  const group = detailGroup.value;
+  if (!group || group.loading) return '';
+  return group.error || (group.loaded ? '未找到该运动，请重试或刷新分类' : '');
+});
+function manage(id: string) {
+  managedId.value = id;
+  ensureChildren(type.value, id);
+}
+function requestDetail(parentId: string, id?: string) {
+  detailTarget.value = { parentId, id };
+  ensureChildren(type.value, parentId);
+}
+function editExercise(item: ExerciseCategory) {
+  if (item.parentId) requestDetail(item.parentId, item.id);
+}
+// 目录不含预设、只读与排序信息。等管理列表完整到达再打开编辑或新增，避免误删预设。
+watch([detailTarget, () => detailGroup.value?.loading], () => {
+  const target = detailTarget.value;
+  const group = detailGroup.value;
+  if (!target || !group?.loaded || group.loading || group.error) return;
+  const item = target.id ? group.items.find(row => row.id === target.id) : null;
+  if (target.id && !item) return;
+  detailTarget.value = null;
+  open(item, target.parentId);
+});
+function retryDetail() {
+  if (detailTarget.value) void loadChildren(type.value, detailTarget.value.parentId, !!detailGroup.value?.error);
+}
 const categoryGroups = computed(() => {
-  const status = childStatus.value === '全部' ? null : childStatus.value === '已启用' ? 1 : 0;
+  const status = childEnabled.value;
   return visibleRows.value.map(root => {
     const group = groups.value[root.id];
     const expanded = expandedIds.value.includes(root.id);
@@ -213,7 +289,7 @@ watch([removal, removalIndex], ([target, index], [previous, previousIndex]) => {
 });
 async function refresh() {
   dismissRemoval();
-  if (refreshing.value) return;
+  if (refreshing.value || saving.value) return;
   refreshing.value = true;
   try {
     await load();
@@ -221,11 +297,32 @@ async function refresh() {
     refreshing.value = false;
   }
 }
+async function loadExerciseDirectory(first, current: number) {
+  const siblings = (parentId?: string) => exerciseSiblings(
+    page => scope.wait(fetchCategoryPage(page, 'exercise_type', null, parentId)), parentId ? undefined : first,
+  );
+  const [roots, types] = await Promise.all([siblings(), scope.wait(getExerciseTypes())]);
+  if (current !== generation) return;
+  const overview = await exerciseOverview(roots, types, siblings);
+  if (current !== generation) return;
+  for (const { item, status } of changesDuringLoad.values()) {
+    const items = item.parentId ? overview.items[item.parentId] : roots;
+    if (items) applyRowChange(items, item, status, null);
+  }
+  children.installDirectory(overview.items, overview.detailed);
+  exerciseRanks.value = overview.ranks;
+  rows.value = roots;
+  hierarchical.value = true;
+  loadedType.value = 'exercise_type';
+  // 下拉更新时用户可能已打开某一组，旧的子请求随目录替换失效。
+  const active = detailTarget.value?.parentId || form.value?.parentId || managedId.value;
+  if (active) ensureChildren(type.value, active);
+}
 async function load() {
   if (!type.value) return;
   const current = ++generation;
   const selectedType = type.value;
-  const status = enabledFilter.value;
+  const status = exerciseLayout.value ? null : enabledFilter.value;
   changesDuringLoad.clear();
   loading.value = true;
   loadingMore.value = false;
@@ -234,11 +331,15 @@ async function load() {
   try {
     const [options, result, preview] = await scope.wait(Promise.all([
       fetchCategoryTypes(), fetchCategoryPage(1, selectedType, status),
-      selectedType === 'household_type' || selectedType === 'exercise_type' ? categoryPreviews(selectedType) : null,
+      selectedType === 'household_type' ? categoryPreviews(selectedType) : null,
     ]));
     if (current !== generation) return;
     const option = options.find(item => item.value === selectedType);
     if (!option) throw new Error('该分类暂不可用');
+    if (selectedType === 'exercise_type' && option.maxLevel === 2) {
+      await loadExerciseDirectory(result, current);
+      return;
+    }
     hierarchical.value = option.maxLevel === 2;
     applyPage(result, 1, status, true);
     offsetChanges.value = [...changesDuringLoad.values()].filter(change => change.status === null || status !== null).length;
@@ -326,7 +427,7 @@ function open(item = null, parentId?: string) {
 async function newCategoryOrder(parentId?: string) {
   if (parentId) return nextCategoryOrder(groups.value[parentId].items);
   let order = nextCategoryOrder(rows.value);
-  if (enabledFilter.value === null && !hasMore.value) return order;
+  if (exerciseLayout.value || (enabledFilter.value === null && !hasMore.value)) return order;
 
   // 接口按序号升序返回。筛选或删除后总数不再可靠，先读全部状态的第一页。
   const useLoadedPage = enabledFilter.value === null && !offsetChanges.value;
@@ -341,12 +442,27 @@ async function newCategoryOrder(parentId?: string) {
 }
 async function reloadSiblings() {
   const parentId = form.value?.parentId;
+  if (!parentId && exerciseLayout.value) {
+    // 新增只返回成功标志，清除预设外观也需要读取继承值。只更新一级列表，保留运动排名与已加载的子项。
+    changesDuringLoad.clear();
+    loading.value = true;
+    try {
+      const roots = await exerciseSiblings(page => scope.wait(fetchCategoryPage(page, type.value)));
+      for (const { item, status } of changesDuringLoad.values()) {
+        if (!item.parentId) applyRowChange(roots, item, status, null);
+      }
+      rows.value = roots;
+    } finally {
+      loading.value = false;
+    }
+    return;
+  }
   if (!parentId) {
     await load();
     if (error.value) throw new Error(error.value);
     return;
   }
-  await loadChildren(type.value, parentId);
+  await loadChildren(type.value, parentId, !!groups.value[parentId]?.error);
   if (groups.value[parentId]?.error) throw new Error(groups.value[parentId].error);
 }
 const groupLoading = computed(() => !!groups.value[form.value?.parentId]?.loading);
@@ -372,10 +488,15 @@ async function save() {
       await scope.wait(saveCategory(changes));
       // 清空预设字段时服务端会恢复模板值。普通编辑可直接更新当前行，保留已浏览的页和滚动位置。
       const inherits = originalCategory && isPreset(originalCategory) && Object.values(changes).includes(null);
-      if (originalCategory && !hierarchical.value && !loadingMore.value && !inherits) {
-        const row = rows.value.find(item => item.id === draft.id);
+      if (originalCategory && (!hierarchical.value || exerciseLayout.value) && !loadingMore.value && !inherits) {
+        const siblings = draft.parentId ? groups.value[draft.parentId]?.items : rows.value;
+        const row = siblings?.find(item => item.id === draft.id);
         if (row) {
           Object.assign(row, changes);
+          // 只读预设只提交分钟开关，当前列表仍需保留从预设继承的搜索别名。
+          if (exerciseLayout.value && originalCategory.isReadonly === 1 && changes.extraData) {
+            row.extraData = JSON.stringify({ ...exerciseOptions(originalCategory.extraData), measureInMinutes: measureInMinutes.value });
+          }
           if (changes.isEnabled !== undefined) commitRowChange(type.value, row, draft.isEnabled);
           form.value = null;
           return;
@@ -383,8 +504,17 @@ async function save() {
       }
       saved.value = true;
     }
+    const adding = exerciseLayout.value && !originalCategory;
+    const parentId = form.value.parentId;
+    const previous = rows.value;
+    const name = form.value.dictLabel;
     await reloadSiblings();
     form.value = null;
+    if (adding && !managedId.value) {
+      const id = parentId || rows.value.find(row => row.dictLabel === name && !previous.some(old => old.id === row.id))?.id;
+      await nextTick();
+      if (id) browser.value?.reveal(id);
+    }
   } catch (e) {
     if (e.name !== 'PageInactiveError') formError.value = e.message;
   } finally {
@@ -405,6 +535,13 @@ function applyRowChange(items: any[], item, status: number | null, filter: numbe
 }
 function commitRowChange(dictType: string, item, status: number | null) {
   if (type.value !== dictType) return;
+  if (exerciseLayout.value) {
+    if (item.parentId) children.commit(item.parentId, item.id, status);
+    else applyRowChange(rows.value, item, status, null);
+    if (loading.value) changesDuringLoad.set(item.id, { item, status });
+    if (status === null && item.id === managedId.value) managedId.value = '';
+    return;
+  }
   if (item.parentId) {
     children.commit(item.parentId, item.id, status);
     return;
@@ -477,20 +614,35 @@ async function remove(item) {
 }
 </script>
 <template>
-  <MobilePage :refreshing="refreshing"
+  <MobilePage :refreshing="refreshing" :full-bleed="exerciseLayout" :paged="exerciseLayout"
     @refresh="refresh" @reachbottom="loadMore()" @scroll="dismissRemoval" @click="dismissRemoval" @keydown.esc="dismissRemoval">
     <template #header>
-      <PageHeader :title="title" local-title back :actions-min-width="spacing.controlMin * 2"
-        :content-min-width="spacing.controlMin * 2" @back="back">
-        <template #actions>
-          <FilterTrigger navigation :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部' || childStatus !== '全部'"
+      <PageSearch :title="title" local-title back :actions-min-width="spacing.controlMin * 2"
+        :content-min-width="spacing.controlMin * 2" :enabled="exerciseLayout" label="搜索分类或运动" clearable
+        v-model="query" @back="back" @layout="browser?.measure()">
+        <template #trailing-actions>
+          <FilterTrigger navigation :icon="exerciseLayout ? 'lucide:settings-2' : undefined" :label="'筛选' + title" :open="filtersOpen" :active="statusFilter !== '全部' || childStatus !== '全部'"
             :description="hierarchical ? '一级分类：' + statusFilter + '，子分类：' + childStatus : '状态：' + statusFilter" @click="openFilters" />
-          <MobileButton navigation prevent-repeat label="新增分类" icon="lucide:plus"
+          <button v-if="exerciseLayout" class="exercise-create" hover-class="none" role="button" aria-label="新增分类" :disabled="!loadedType" @click="open()">
+            <view class="exercise-create-icon" :class="themeClass('exercise-create-icon')">
+              <AppIcon navigation name="lucide:plus" appearance="light" :color="themePalette('light').accentColor" />
+            </view>
+          </button>
+          <MobileButton v-else navigation prevent-repeat label="新增分类" icon="lucide:plus"
             variant="ghost" :icon-color="themePalette().accentColor" :disabled="!loadedType" @click="open()" />
         </template>
-      </PageHeader>
+      </PageSearch>
     </template>
-    <view class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
+    <view v-if="exerciseLayout" class="exercise-page ui-page-inset">
+      <PageState class="exercise-state" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" @retry="load()">
+        <template #refreshing><LoadingIndicator v-if="!refreshing" announce-only label="正在更新分类" /></template>
+        <template #loading><ExerciseCategorySkeleton /></template>
+        <ExerciseCategoryBrowser v-if="loadedType" ref="browser" :sections="directory.sections" :shortcuts="directory.shortcuts"
+          :refreshing="refreshing" :query="query" :filter-key="statusFilter + childStatus"
+          @refresh="refresh" @manage="manage" @add="requestDetail" @open="editExercise" @toggle="toggle" />
+      </PageState>
+    </view>
+    <view v-else class="categories-page ui-page-body" :class="{ 'categories-page-dark': isDark }">
       <PageState :content-key="statusFilter" :loading="loading || (!loadedType && !error)" :has-content="!!loadedType" :error="error" :empty="!filtered.length" empty-text="暂无符合条件的分类" @retry="load()">
         <template #refreshing>
           <LoadingIndicator v-if="!refreshing" announce-only label="正在更新分类" />
@@ -559,28 +711,58 @@ async function remove(item) {
         </FormField>
       </FilterSheet>
       <ModalMotion>
-        <AdaptiveModal ref="modalMotion0" v-if="form" dense plain blur-backdrop :max-width="440" :label="form.id ? '编辑分类' : '新增分类'"
-          :content-key="formError + ':' + minuteHelpOpen" :busy="formBusy" @close="form = null">
-          <FormField :required="isRequired('recordCategory', 'dictLabel')" label="名称" placeholder="输入分类名称"
-            :display-label="parentName ? '名称（' + parentName + '）' : '名称'"
-            :disabled="form.isReadonly === 1 || formBusy || saved" v-model="form.dictLabel">
-            <template v-if="editorBadge" #labelAction>
-              <text class="category-badge" :style="{ color: themePalette().secondaryTextColor, backgroundColor: themePalette().backgroundColor }">{{ editorBadge }}</text>
-            </template>
-          </FormField>
-          <CategoryAppearancePicker v-if="form.isReadonly !== 1" personal :dict-type="form.dictType || type"
-            v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy || saved" />
-          <ExerciseMinuteSwitch v-if="isExerciseType && form.parentId" v-model:expanded="minuteHelpOpen"
-            :checked="measureInMinutes" :disabled="formBusy || saved" @change="measureInMinutes = $event" />
-          <view class="ui-row category-enabled">
-            <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">启用</text>
-            <MobileSwitch aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy || saved"
-              @change="form.isEnabled = $event.detail.value ? 1 : 0" />
+        <AdaptiveModal v-if="managedGroup && !form && !detailTarget" ref="manager" placement="bottom" slide-from-bottom filter-panel dense
+          :label="'管理' + managedGroup.root.row.dictLabel" :loading="managedGroup.loading" :load-error="managedGroup.error"
+          @close="managedId = ''" @retry="loadChildren(type, managedId, true)">
+          <template #header>
+            <view class="exercise-actions">
+              <text class="exercise-title" :style="{ color: themePalette().navigationColor }">{{ managedGroup.root.row.dictLabel }}</text>
+              <MobileButton variant="ghost" icon="lucide:x" label="关闭" @click="manager?.close()" />
+            </view>
+          </template>
+          <template #loading>
+            <FormSkeleton :rows="managedGroup.skeleton" :actions="false" label="正在加载分组" />
+          </template>
+          <view class="exercise-actions exercise-root" :class="themeClass('exercise-root')">
+            <MobileButton v-if="managedGroup.root.row.isReadonly !== 1" label="编辑分类" variant="ghost"
+              :interaction-locked="managedGroup.root.busy" @click="open(managedGroup.root.row)" />
+            <text v-else class="details-hint" :style="{ color: themePalette().secondaryTextColor }">只读分类</text>
+            <MobileSwitch :aria-label="'启用分类：' + managedGroup.root.row.dictLabel" :checked="managedGroup.root.row.isEnabled === 1"
+              :readonly="managedGroup.root.busy" @change="toggle(managedGroup.root.row, $event.detail.value)" />
           </view>
-          <text v-if="isPrivate(form) && hasKnownChildren(form)" class="details-hint" :style="{ color: themePalette().secondaryTextColor }">有子分类时无法删除此项。</text>
-          <text v-if="formError" class="error ui-mt-sm ui-type-body" role="alert">{{ formError }}</text>
+          <ExerciseCategoryRows :items="managedGroup.items" @open="editExercise" @toggle="toggle" />
           <template #footer>
-            <FormActions>
+            <MobileButton variant="ghost" label="新增子分类" @click="requestDetail(managedId)" />
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal ref="modalMotion0" v-if="form || detailTarget" dense plain blur-backdrop :max-width="440"
+          :label="form?.id || detailTarget?.id ? '编辑分类' : '新增分类'" :loading="!!detailTarget && !detailError" :load-error="detailError"
+          :content-key="formError + ':' + minuteHelpOpen" :busy="formBusy" @close="form = null; detailTarget = null" @retry="retryDetail">
+          <template #loading><FormSkeleton :rows="['field','appearance','toggle','toggle']" label="正在加载分类详情" /></template>
+          <template v-if="form">
+            <FormField :required="isRequired('recordCategory', 'dictLabel')" label="名称" placeholder="输入分类名称"
+              :display-label="parentName ? '名称（' + parentName + '）' : '名称'"
+              :disabled="form.isReadonly === 1 || formBusy || saved" v-model="form.dictLabel">
+              <template v-if="editorBadge" #labelAction>
+                <text class="category-badge" :style="{ color: themePalette().secondaryTextColor, backgroundColor: themePalette().backgroundColor }">{{ editorBadge }}</text>
+              </template>
+            </FormField>
+            <CategoryAppearancePicker v-if="form.isReadonly !== 1" personal :dict-type="form.dictType || type"
+              v-model:icon="form.icon" v-model:color="form.color" :disabled="formBusy || saved" />
+            <ExerciseMinuteSwitch v-if="isExerciseType && form.parentId" v-model:expanded="minuteHelpOpen"
+              :checked="measureInMinutes" :disabled="formBusy || saved" @change="measureInMinutes = $event" />
+            <view class="ui-row category-enabled">
+              <text class="ui-type-body" :style="{ color: themePalette().navigationColor }">启用</text>
+              <MobileSwitch aria-label="启用分类" :checked="form.isEnabled === 1" :disabled="formBusy || saved"
+                @change="form.isEnabled = $event.detail.value ? 1 : 0" />
+            </view>
+            <text v-if="isPrivate(form) && hasKnownChildren(form)" class="details-hint" :style="{ color: themePalette().secondaryTextColor }">有子分类时无法删除此项。</text>
+            <text v-if="formError" class="error ui-mt-sm ui-type-body" role="alert">{{ formError }}</text>
+          </template>
+          <template #footer>
+            <FormActions v-if="form">
               <template #secondary>
                 <ConfirmAction v-if="isPrivate(form)" label="删除"
                   :message="removalMessage(originalCategory)" :trigger-disabled="saving || saved || groupLoading || hasKnownChildren(form)" :action="removeFromEditor" />
@@ -597,12 +779,29 @@ async function remove(item) {
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/skeleton' as skeleton;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
 
+.exercise-page { flex: 1; min-height: 0; overflow: hidden; }
+.exercise-state { flex: 1; min-height: 0; overflow: visible; }
+.exercise-create {
+  width: $space-controlMin; height: $space-controlMin; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; margin: 0; padding: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.exercise-create-icon {
+  width: $space-compactRowMin; height: $space-compactRowMin; border-radius: $space-modal;
+  align-items: center; justify-content: center;
+}
+.exercise-create-icon-dark { background-color: $theme-accent-dark; }
+.exercise-actions { flex-direction: row; align-items: center; justify-content: space-between; min-height: $space-controlMin; }
+.exercise-title { flex: 1; min-width: 0; @include type-style('card-title'); @include wrap-long-text; }
+.exercise-root { padding: $space-inline 0; border-bottom: $space-hairline solid $theme-page-light; }
+.exercise-root-dark { border-bottom-color: $theme-page-dark; }
 .categories-page {
   color: #27272a;
 }

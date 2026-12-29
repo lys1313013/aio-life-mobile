@@ -1,0 +1,346 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import CategoryTabs from '../../../components/CategoryTabs.uvue';
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import AppIcon from '../../../components/AppIcon.uvue';
+import MobileButton from '../../../components/MobileButton.uvue';
+import PageState from '../../../components/PageState.uvue';
+import ExerciseCategoryRows from './ExerciseCategoryRows.uvue';
+import { useTabScrollMotion } from '../../../services/category-tab-motion.ts';
+import { useWindowResize } from '../../../services/window-resize.ts';
+import { useAppLayout } from '../../../services/app-layout.ts';
+import { isDark, themeClass, themePalette } from '../../../services/theme.ts';
+import spacing from '../../../styles/spacing.json';
+import { useCategoryRows } from '../services/category-rows.ts';
+import { sectionAt, type ExerciseItem, type ExerciseSection } from '../services/exercise-categories.ts';
+
+const props = defineProps<{
+  sections: ExerciseSection[];
+  shortcuts: ExerciseItem[];
+  refreshing: boolean;
+  query: string;
+  filterKey: string;
+}>();
+const emit = defineEmits(['open', 'manage', 'add', 'toggle', 'refresh']);
+const { appGridCell } = useAppLayout();
+const collapsed = ref<string[]>([]);
+const showQuick = ref(true);
+const currentId = ref('');
+const searching = computed(() => !!props.query.trim());
+const rows = useCategoryRows(computed(() => props.sections), 4);
+const tabs = computed(() => rows.value.map(({ root }) => ({
+  id: root.id, label: root.dictLabel,
+  caption: root.isEnabled === 0 ? '已禁用' : '',
+  ariaLabel: root.dictLabel + (root.isEnabled === 0 ? '，已禁用' : ''),
+})));
+const current = computed(() => Math.max(0, tabs.value.findIndex(item => item.id === currentId.value)));
+const sections = computed(() => rows.value.map(group => ({
+  ...group, expanded: searching.value || !collapsed.value.includes(group.root.id),
+})));
+const small = ref(uni.getWindowInfo().windowWidth <= 380);
+const side = ref<{ measure: () => void } | null>(null);
+const instance = getCurrentInstance();
+const motion = useTabScrollMotion();
+const scrollTop = motion.offset;
+const animated = computed(() => motion.native && motion.moving.value);
+let offsets: number[] = [];
+let measuredIds: string[] = [];
+let resetPosition = false;
+let top = 0;
+let height = 0;
+let limit = 0;
+let revision = 0;
+let disposed = false;
+let targetId = '';
+let browsePosition: { id: string; offset: number } | null = null;
+
+function syncActive() {
+  if (searching.value || !offsets.length) return;
+  const index = sectionAt(offsets, top, limit, spacing.hairline);
+  currentId.value = tabs.value[index]?.id || '';
+}
+function interrupt() {
+  targetId = '';
+  motion.stop(top);
+}
+function onScroll(event) {
+  top = Math.max(0, event.detail.scrollTop);
+  motion.observe(top);
+  if (motion.moving.value) return;
+  if (targetId && Math.abs(motion.destination() - top) <= spacing.hairline) return;
+  targetId = '';
+  syncActive();
+}
+function moveTo(value: number, animate = false) {
+  const next = Math.max(0, Math.min(limit, Math.round(value)));
+  motion.move(top, next, animate, height);
+  if (!animate) top = next;
+}
+function locate(id: string) {
+  const index = tabs.value.findIndex(tab => tab.id === id);
+  if (index < 0 || offsets[index] == null) return;
+  currentId.value = id;
+  // 短末组不能顶到视口上沿，保留点击的高亮，手势接管后再按实际位置联动。
+  targetId = id;
+  moveTo(offsets[index], true);
+}
+function select(index: number) {
+  const id = tabs.value[index]?.id;
+  if (!id) return;
+  if (collapsed.value.includes(id)) {
+    collapsed.value = collapsed.value.filter(key => key !== id);
+    measure(id);
+  } else if (offsets[index] == null) measure(id);
+  else locate(id);
+}
+function reveal(id: string) {
+  if (searching.value || !tabs.value.some(tab => tab.id === id)) return;
+  collapsed.value = collapsed.value.filter(key => key !== id);
+  measure('', id, true);
+}
+function fold(id: string) {
+  const closing = !collapsed.value.includes(id);
+  collapsed.value = closing ? [...collapsed.value, id] : collapsed.value.filter(key => key !== id);
+  measure('', id);
+}
+function forwardToggle(row, enabled: boolean) {
+  emit('toggle', row, enabled);
+}
+function toggleQuick() {
+  showQuick.value = !showQuick.value;
+  measure();
+}
+
+// 用实际组首测量，子项换行、折叠和窗口变化都能更新定位。滚动过程中只读取缓存。
+async function measure(locateId = '', revealId = '', showLast = false) {
+  const token = ++revision;
+  const atEnd = top > 0 && Math.abs(limit - top) <= spacing.hairline;
+  interrupt();
+  await nextTick();
+  if (disposed || revision !== token || !instance?.proxy) return;
+  side.value?.measure();
+  uni.createSelectorQuery().in(instance.proxy)
+    .select('.exercise-scroll').boundingClientRect()
+    .select('.exercise-content').boundingClientRect()
+    .selectAll('.exercise-group').boundingClientRect()
+    .exec(rects => {
+      if (disposed || revision !== token) return;
+      const [viewport, body, groups] = rects || [];
+      if (!viewport?.height || !body || !Array.isArray(groups)) return;
+      offsets = groups.map(rect => Math.round(rect.top - body.top));
+      measuredIds = tabs.value.map(tab => tab.id);
+      height = viewport.height;
+      limit = Math.max(0, Math.round(body.height - height));
+      if (locateId) return locate(locateId);
+      if (resetPosition) {
+        resetPosition = false;
+        currentId.value = measuredIds[0] || '';
+        moveTo(0);
+        return;
+      }
+      if (searching.value) return;
+      if (browsePosition) {
+        const prior = browsePosition;
+        browsePosition = null;
+        const index = measuredIds.indexOf(prior.id);
+        if (index >= 0) {
+          currentId.value = prior.id;
+          moveTo(offsets[index] + prior.offset);
+          return;
+        }
+      }
+      if (revealId) {
+        const index = measuredIds.indexOf(revealId);
+        if (groups[index]) {
+          const start = offsets[index];
+          const end = start + groups[index].height;
+          if (showLast) {
+            currentId.value = targetId = revealId;
+            moveTo(Math.max(start, end - height), true);
+            return;
+          }
+          if (start < top || groups[index].height > height) moveTo(start);
+          else if (end > top + height) moveTo(end - height);
+        }
+      } else if (atEnd || top > limit) moveTo(limit);
+      syncActive();
+    });
+}
+const layoutKey = computed(() => JSON.stringify([
+  props.filterKey, props.query, props.shortcuts.length,
+  rows.value.map(({ root, items }) => [root.id, root.dictLabel, root.isEnabled,
+    items.map(({ row }) => [row.id, row.dictLabel, row.isEnabled])]),
+]));
+watch(layoutKey, () => measure(), { flush: 'post' });
+watch(() => props.filterKey, () => {
+  browsePosition = null;
+  resetPosition = true;
+});
+watch(() => props.query, (value, previous) => {
+  // 新关键词会同时改变 tabs，必须用上一次测量时的分组索引保存浏览位置。
+  if (value.trim() && !previous.trim()) {
+    const index = measuredIds.indexOf(currentId.value);
+    browsePosition = { id: currentId.value, offset: top - (offsets[index] || 0) };
+  }
+  resetPosition = !!value.trim();
+});
+useWindowResize(() => {
+  small.value = uni.getWindowInfo().windowWidth <= 380;
+  measure();
+});
+onMounted(() => measure());
+defineExpose({ measure, reveal });
+onUnmounted(() => { disposed = true; revision++; });
+</script>
+<template>
+  <view class="exercise-browser">
+    <view v-if="shortcuts.length && !searching" class="exercise-quick exercise-panel" :class="themeClass('exercise-panel')" role="group" aria-label="常用">
+      <button class="exercise-quick-title exercise-btn" hover-class="none" role="button" :aria-label="showQuick?'收起常用':'展开常用'"
+        :aria-expanded="showQuick" @click="toggleQuick">
+        <text class="exercise-strong exercise-ink" :class="themeClass('exercise-ink')">常用</text>
+        <view :class="{ 'exercise-up': showQuick }"><AppIcon name="lucide:chevron-down" :size="16" :color="themePalette().secondaryTextColor" /></view>
+      </button>
+      <view v-if="showQuick" class="exercise-shortcuts">
+        <button v-for="item in shortcuts" :key="item.row.id" class="exercise-shortcut exercise-btn" role="button" hover-class="none"
+          :aria-disabled="item.busy" :aria-label="'编辑常用项「'+item.row.dictLabel+'」'" @click="!item.busy && emit('open',item.row)">
+          <view class="exercise-quick-icon" :style="{backgroundColor:item.background}">
+            <CategoryIcon :icon="item.row.icon" :color="item.color" :size="26" />
+          </view>
+          <text class="exercise-quick-name exercise-ink" :class="themeClass('exercise-ink')" :max-lines="1">{{ item.row.dictLabel }}</text>
+        </button>
+      </view>
+    </view>
+    <view class="exercise-split" :class="{ 'exercise-indexed': !searching && tabs.length }">
+      <view v-if="!searching && tabs.length" class="exercise-sidebar">
+        <CategoryTabs ref="side" variant="sidebar" sidebar-line tab-role :items="tabs" :current="current"
+          label="运动分组" id-prefix="exercise-section" @change="select" />
+      </view>
+      <scroll-view class="exercise-scroll" direction="vertical" scroll-y enhanced :show-scrollbar="false"
+        :scroll-top="scrollTop" :scroll-with-animation="animated" :refresher-enabled="true"
+        refresher-background="transparent" :refresher-triggered="refreshing" :refresher-default-style="isDark ? 'white' : 'black'"
+        @refresherrefresh="emit('refresh')" @touchstart="interrupt" @wheel="interrupt" @scroll="onScroll">
+        <view class="exercise-content">
+          <PageState v-if="!sections.length" empty :empty-text="searching?'没有找到相关运动':'暂无符合条件的分类'" />
+          <view v-for="group in sections" :key="group.root.id" class="exercise-group exercise-panel" :class="themeClass('exercise-panel')"
+            role="group" :aria-label="group.root.dictLabel">
+            <view class="exercise-group-head exercise-panel" :class="themeClass('exercise-panel')">
+              <button class="exercise-btn exercise-group-title" hover-class="none" role="button"
+                :aria-label="'查看分类'+group.root.dictLabel" :aria-expanded="group.expanded"
+                @click="searching ? emit('manage',group.root.id) : fold(group.root.id)">
+                <text class="exercise-strong exercise-ink" :class="themeClass('exercise-ink')">{{ group.root.dictLabel }}</text>
+                <text v-if="group.root.isEnabled===0" class="exercise-disabled" :class="themeClass('exercise-disabled')">已禁用</text>
+                <view v-if="!searching" :class="{ 'exercise-up':group.expanded }"><AppIcon name="lucide:chevron-down" :size="16" :color="themePalette().secondaryTextColor" /></view>
+              </button>
+              <MobileButton variant="ghost" icon="lucide:ellipsis" :label="'管理'+group.root.dictLabel" @click="emit('manage',group.root.id)" />
+              <MobileButton variant="ghost" icon="lucide:plus" :label="'新增子分类：'+group.root.dictLabel"
+                :icon-color="themePalette().navigationColor" @click="emit('add',group.root.id)" />
+            </view>
+            <template v-if="group.expanded">
+              <view v-if="searching" class="exercise-results">
+                <ExerciseCategoryRows :items="group.items" @open="emit('open',$event)" @toggle="forwardToggle" />
+              </view>
+              <view v-else-if="group.items.length" class="exercise-tiles">
+                <button v-for="(item, index) in group.items" :key="item.row.id" role="button" hover-class="none"
+                  class="exercise-tile exercise-btn" :class="{ 'exercise-tile-long':item.row.dictLabel.length>5 }"
+                  :style="{ ...appGridCell(index,group.items.length,3,small?'detail':'fieldLabel'), backgroundColor:item.background }"
+                  :aria-label="'查看分类'+item.row.dictLabel" :aria-description="item.row.isEnabled===0?'已禁用':undefined"
+                  :aria-disabled="item.busy" @click="!item.busy && emit('open',item.row)">
+                  <view class="exercise-tile-art"><CategoryIcon :icon="item.row.icon" :color="item.color" :size="small?16:18" /></view>
+                  <text class="exercise-tile-name exercise-ink" :class="themeClass('exercise-ink')">{{ item.row.dictLabel }}</text>
+                  <view v-if="item.row.isEnabled===0" class="exercise-off" :class="[themeClass('exercise-off'), {'exercise-off-long':item.row.dictLabel.length>5}]" aria-hidden="true">
+                    <view class="exercise-off-slash" :class="themeClass('exercise-off-slash')" />
+                  </view>
+                </button>
+              </view>
+              <text v-else class="exercise-empty" :class="themeClass('exercise-empty')">暂无子分类</text>
+            </template>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+@use '../../../styles/theme-tokens' as *;
+
+.exercise-browser { flex: 1; min-height: 0; overflow: visible; }
+.exercise-ink { color: $theme-navigation-light; }
+.exercise-ink-dark { color: $theme-navigation-dark; }
+.exercise-panel { background-color: $theme-surface-light; }
+.exercise-panel-dark { background-color: $theme-surface-dark; }
+.exercise-btn {
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  margin: 0; padding: 0; min-height: $space-controlMin; min-width: $space-controlMin;
+  box-sizing: border-box; background-color: transparent; @include borderless-button;
+}
+.exercise-quick { flex-shrink: 0; margin-bottom: $space-section; border-radius: 18px; }
+.exercise-quick-title { width: 100%; gap: $space-fieldLabel; justify-content: flex-start; padding: 0 $space-modal; }
+.exercise-strong { @include type-style('card-title'); font-weight: type-weight('strong'); @include wrap-long-text; flex-shrink: 1; text-align: left; }
+.exercise-up { transform: rotate(180deg); }
+.exercise-shortcuts { flex-direction: row; padding: 0 $space-inline $space-modal; }
+.exercise-shortcut { flex: 1; flex-direction: column; gap: $space-fieldLabel; padding: 0 $space-detail; }
+.exercise-quick-icon {
+  width: $space-controlMin + $space-micro; height: $space-controlMin + $space-micro; border-radius: 16px;
+  align-items: center; justify-content: center;
+}
+.exercise-quick-name { @include type-style('label'); @include clamp-text(1); max-width: 100%; text-align: center; }
+.exercise-split { flex: 1; min-height: 0; flex-direction: row; }
+// 左栏选中线贴外缘，分类文字与页边距对齐。
+.exercise-indexed { margin-left: -$space-page; }
+.exercise-sidebar { width: 28%; max-width: 128px; min-width: 90px; flex-shrink: 0; }
+.exercise-scroll { flex: 1; min-width: 0; height: 100%; }
+.exercise-content { gap: $space-section; overflow: visible; }
+.exercise-group { border-radius: 16px; overflow: visible; }
+.exercise-group-head {
+  flex-direction: row; align-items: center; min-height: $space-controlMin + $space-detail; border-radius: 16px;
+  /* #ifndef APP */
+  position: sticky; top: 0; z-index: 1;
+  /* #endif */
+}
+.exercise-group-title { flex: 1; min-width: 0; padding-left: $space-card; justify-content: flex-start; gap: $space-detail; }
+.exercise-disabled {
+  @include type-style('badge'); padding: $space-micro $space-detail; border-radius: 6px;
+  color: $theme-text-secondary-light; background-color: $theme-page-light; flex-shrink: 0;
+}
+.exercise-disabled-dark { color: $theme-text-secondary-dark; background-color: $theme-page-dark; }
+.exercise-tiles {
+  @include grid-layout; @include grid-columns(3);
+  padding: 0 $space-inline $space-inline;
+  /* #ifndef APP */
+  row-gap: $space-inline; column-gap: $space-fieldLabel;
+  /* #endif */
+  /* #ifdef APP */
+  justify-content: flex-start;
+  /* #endif */
+}
+.exercise-tile { position: relative; gap: $space-detail; border-radius: 10px; padding: $space-micro; }
+.exercise-tile-long { flex-direction: column; gap: $space-micro; padding: $space-tight; }
+.exercise-tile-art { flex-shrink: 0; }
+.exercise-tile-name {
+  @include type-style('label'); @include wrap-long-text; text-align: center; flex-shrink: 1; min-width: 0;
+  /* #ifdef WEB */
+  text-wrap: balance;
+  /* #endif */
+}
+.exercise-off {
+  width: 12px; height: 12px; border-radius: 6px; border: $space-hairline solid $theme-text-secondary-light;
+  flex-shrink: 0; align-items: center; justify-content: center; box-sizing: border-box;
+}
+.exercise-off-dark { border-color: $theme-text-secondary-dark; }
+.exercise-off-slash { height: $space-hairline; width: 10px; transform: rotate(-45deg); background-color: $theme-text-secondary-light; }
+.exercise-off-slash-dark { background-color: $theme-text-secondary-dark; }
+.exercise-off-long { position: absolute; top: $space-fieldLabel; right: $space-fieldLabel; }
+.exercise-empty { @include type-style('label'); text-align: center; color: $theme-text-secondary-light; padding: $space-inline 0 $space-modal; }
+.exercise-empty-dark { color: $theme-text-secondary-dark; }
+.exercise-results { padding: 0 $space-card $space-inline; }
+/* #ifndef APP */
+@media (max-width: 380px) {
+  .exercise-tiles { column-gap: $space-detail; }
+  .exercise-tile { gap: $space-tight; }
+  .exercise-group-title { padding-left: $space-inline; }
+}
+/* #endif */
+</style>

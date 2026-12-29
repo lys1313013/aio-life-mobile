@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import type { ExerciseItem } from '../services/exercise-categories.ts';
+import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import MobileSwitch from '../../../components/MobileSwitch.uvue';
+import { themeClass } from '../../../services/theme.ts';
+
+defineProps<{ items: ExerciseItem[] }>();
+defineEmits(['open', 'toggle']);
+</script>
+<template>
+  <view v-for="item in items" :key="item.row.id" class="exercise-management-row">
+    <button hover-class="none" class="exercise-management-name" role="button" :aria-label="'查看分类' + item.row.dictLabel"
+      :aria-disabled="item.busy" @click="!item.busy && $emit('open',item.row)">
+      <view class="management-icon" :style="{ backgroundColor: item.background }">
+        <CategoryIcon :icon="item.row.icon" :color="item.color" :size="22" />
+      </view>
+      <text class="management-label" :class="themeClass('management-label')">{{ item.row.dictLabel }}</text>
+    </button>
+    <MobileSwitch :checked="item.row.isEnabled !== 0" :readonly="item.busy" :aria-label="'启用分类：' + item.row.dictLabel"
+      @change="$emit('toggle',item.row,$event.detail.value)" />
+  </view>
+</template>
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+.exercise-management-row { flex-direction: row; align-items: center; gap: $space-inline; padding: $space-fieldLabel 0; }
+.exercise-management-name {
+  flex: 1; min-width: 0; margin: 0; padding: 0; display: flex; flex-direction: row; gap: $space-card;
+  min-height: $space-controlMin; align-items: center; justify-content: flex-start;
+  @include button-background(transparent); @include borderless-button;
+}
+.management-label { flex: 1; min-width: 0; text-align: left; color: $theme-navigation-light; @include type-style('card-title'); @include wrap-long-text; }
+.management-label-dark { color: $theme-navigation-dark; }
+.management-icon { width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 12px; align-items: center; justify-content: center; flex-shrink: 0; }
+</style>
