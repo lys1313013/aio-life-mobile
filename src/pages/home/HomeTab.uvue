@@ -1326,16 +1326,20 @@ function showTrend(points: ExerciseTrendPoints, touch: { x: number; y: number })
                     item.value == null || item.value === '' ? '—' : item.value
                   }}</text
                 ></view
-              ><view class="stat-bottom"
-                ><text class="stat-caption" :max-lines="1" :class="themeClass('stat-caption')">{{
-                  item.locked ? '解锁' : needsShanbayKey(item)
-                    ? '点标题更新授权'
-                    : item.error || item.totalTitle || ''
-                }}</text
-                ><text class="stat-total" :class="themeClass('stat-total')">{{
-                  item.error ? '重试' : item.totalValue == null ? '—' : item.totalValue
-                }}</text></view
-              >
+              ><view class="stat-bottom">
+                <text v-if="item.error && !item.locked && (item.type === 'DUOLINGO' || item.type === 'GITHUB')"
+                  class="stat-caption" :class="themeClass('stat-caption')">网络异常，请重试</text>
+                <template v-else>
+                  <text class="stat-caption" :max-lines="1" :class="themeClass('stat-caption')">{{
+                    item.locked ? '解锁' : needsShanbayKey(item)
+                      ? '点标题更新授权'
+                      : item.error || item.totalTitle || ''
+                  }}</text>
+                  <text class="stat-total" :class="themeClass('stat-total')">{{
+                    item.error ? '重试' : item.totalValue == null ? '—' : item.totalValue
+                  }}</text>
+                </template>
+              </view>
             </view>
           </HomeCardSortCell>
   </view><view v-if="showHomeCards" class="section-grid"><HomeCardSortCell v-for="section in renderedSections" :key="section.cardKey" :visible="sectionVisible(section)" :card-key="section.cardKey" :title="section.title" group="section" :order="cardOrder" :disabled="orderDisabled">

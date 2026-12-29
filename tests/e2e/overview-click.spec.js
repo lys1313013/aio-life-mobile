@@ -37,6 +37,47 @@ test('扇贝刷新失败显示原因，失效的授权可从标题进入账号�
   expect(reads).toBe(3);
 });
 
+test('多邻国和 GitHub 加载失败显示统一提示，点击只重试当前卡片', async ({ page, apiMock }, info) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const tasks = [
+    { type: 'DUOLINGO', title: '多邻国', totalTitle: '连续打卡' },
+    { type: 'GITHUB', title: 'GitHub', totalTitle: '连续提交' },
+  ];
+  const reads = [0, 0];
+  const detail = index => () => ++reads[index] === 1
+    ? { json: { code: 113000, message: '网络异常，请重试', data: null } }
+    : ok({ ...tasks[index], value: index ? '0' : '已打卡', totalValue: '12 天' });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'mock-overview'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '7', nickname: '模拟用户' }),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/home/cards': ok(tasks.map(({ type, title }, sortOrder) => ({
+      cardKey: 'overview.' + type.toLowerCase(), title, group: 'overview', isEnabled: 1, sortOrder,
+    }))),
+    'GET /api/dashboard/tasks': ok(tasks),
+    'GET /api/dashboard/card/DUOLINGO': detail(0),
+    'GET /api/dashboard/card/GITHUB': detail(1),
+    'GET /api/userbinds/list': ok([]),
+  });
+  await page.goto('/#/pages/home/index');
+  const prompt = '网络异常，请重试';
+  await expect(page.getByText(prompt, { exact: true })).toHaveCount(2);
+  await expect(page.getByText('重试', { exact: true })).toHaveCount(0);
+  await page.locator('.overview-grid').screenshot({ path: info.outputPath('overview-retry.png') });
+  for (const [index, task] of tasks.entries()) {
+    const retry = page.getByRole('button', { name: '重试' + task.title, exact: true });
+    const height = (await retry.boundingBox()).height;
+    await retry.getByText(prompt, { exact: true }).click();
+    const card = page.getByRole('button', { name: '刷新' + task.title, exact: true });
+    await expect(card).toContainText('12 天');
+    await expect(card).not.toContainText(prompt);
+    expect((await card.boundingBox()).height).toBe(height);
+    expect(reads).toEqual(index ? [2, 2] : [2, 1]);
+  }
+});
+
 async function setup(page) {
   const state = { calls: {}, fail: false, release: null, pending: null };
   await page.addInitScript(() => {
@@ -151,7 +192,7 @@ test('overview refresh preserves values, rejects duplicate requests and recovers
   await expect(card.locator('.stat-value')).toHaveText(value);
   state.pending = null;
   state.fail = false;
-  await card.locator('.stat-bottom').click();
+  await card.getByText('网络异常，请重试', { exact: true }).click();
   await expect(card).toHaveAttribute('aria-label', '刷新GitHub');
   expect(state.calls.GITHUB).toBe(before + 2);
   expect(await page.evaluate(() => window.openedLinks)).toEqual([]);
