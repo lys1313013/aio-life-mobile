@@ -3,6 +3,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import { themeClass } from '../../services/theme.ts';
 const buildTime = import.meta.env.VITE_APP_BUILD_TIME;
+const appSlogan = import.meta.env.VITE_APP_SLOGAN;
 function back() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) });
 }
@@ -12,7 +13,7 @@ function back() {
     ><PageHeader title="关于" back @back="back" /><MobilePage :requires-auth="false"
       ><view class="about-content ui-page-body ui-gap-md" :class="themeClass('about-content')"
         ><text class="about-title">AIO Life</text
-        ><text class="about-description">记录、统计、分析人生的所有数据</text
+        ><text class="about-description">{{ appSlogan }}</text
         ><text class="about-build-time" :class="themeClass('about-build-time')">{{ buildTime ? `构建时间：${buildTime}` : '开发模式' }}</text></view
       ></MobilePage
     ></view

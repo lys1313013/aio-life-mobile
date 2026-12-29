@@ -24,6 +24,7 @@ import WechatLoginHeader from './WechatLoginHeader.uvue'
 import blueHourImage from './static/blue-hour.jpg'
 // #endif
 
+const appSlogan = import.meta.env.VITE_APP_SLOGAN
 const agreedPolicy = ref(false), policyVersion = ref(''), policyLoading = ref(false), policyError = ref('')
 async function loadPolicy() {
   if (policyLoading.value) return
@@ -255,12 +256,12 @@ async function setPassword() {
         <!-- #ifdef MP-WEIXIN -->
         <view v-if="isWechatLanding" class="landing-intro">
           <text class="landing-title">人生仪表盘</text>
-          <text class="landing-subtitle">让生活，有迹可循。</text>
+          <text class="landing-subtitle">{{ appSlogan }}</text>
         </view>
         <!-- #endif -->
         <template v-if="!isWechatLanding">
           <text class="login-title ink" :class="themeClass('ink')">{{ mode === 'set-password' ? '设置登录密码' : mode === 'bind' ? '绑定已有账号' : mode === 'register' ? '创建账号' : '欢迎回来' }}</text>
-          <text class="login-subtitle muted" :class="themeClass('muted')">{{ mode === 'set-password' ? '设置密码，下次也可使用账号登录。' : mode === 'bind' ? '登录后，将微信绑定到你的账号。' : '让生活，有迹可循。' }}</text>
+          <text class="login-subtitle muted" :class="themeClass('muted')">{{ mode === 'set-password' ? '设置密码，下次也可使用账号登录。' : mode === 'bind' ? '登录后，将微信绑定到你的账号。' : appSlogan }}</text>
         </template>
 
         <view class="login-form" :class="{ 'landing-form': isWechatLanding }">

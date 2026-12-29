@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import uni from '@dcloudio/vite-plugin-uni';
+import manifest from './src/manifest.json';
 import { weixinSubpackageVendors } from './scripts/weixin-subpackage-vendors.mjs';
 import { weixinSharedServices } from './scripts/weixin-shared-services.mjs';
 import { weixinNextTick } from './scripts/weixin-next-tick.mjs';
@@ -18,6 +19,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     define: {
       'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(buildTime),
+      'import.meta.env.VITE_APP_SLOGAN': JSON.stringify(manifest.description),
     },
     plugins: [weixinNextTick(), h5AnniversaryCatalog(), weixinIconCatalog(), weixinSharedServices(), weixinSubpackageVendors(), appVendors(), chartRuntime(), uni(), weixinOutput()],
     // Compile object rest/spread before DevTools Babel; its helper modules are

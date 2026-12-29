@@ -10,6 +10,7 @@ import fixtures from '../e2e/fixtures.js';
 import testAddress from '../support/base-url.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { description: appSlogan } = JSON.parse(await readFile(path.join(root, 'src/manifest.json'), 'utf8'));
 // Playwright 会清理 test-results；源码副本独立保存在 artifacts，避免并行验证互相删除。
 const output = path.join(root, 'artifacts/wechat-ui');
 const project = path.join(output, 'project');
@@ -119,7 +120,7 @@ try {
       await page.goto(origin + '/#/pages/login/index');
       await page.locator('.landing-title').getByText('人生仪表盘', { exact: true }).waitFor();
       await page.waitForFunction(() => document.querySelector('.login-scene-image > div')?.style.backgroundImage.includes('blue-hour'));
-      await page.getByText('让生活，有迹可循。', { exact: true }).waitFor();
+      await page.getByText(appSlogan, { exact: true }).waitFor();
       const action = button(page, '微信登录');
       const bounds = await action.boundingBox();
       assert.ok(bounds && bounds.height >= 44 && bounds.y + bounds.height <= 900);

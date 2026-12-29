@@ -53,12 +53,14 @@ import uni from '@dcloudio/vite-plugin-uni';
 import { appVendors } from '../../../scripts/app-vendors.mjs';
 import { nativeLayoutCss } from '../../../scripts/native-layout-css.mjs';
 import gaps from './native-layout.json';
+import manifest from './manifest.json';
 export default defineConfig({
   plugins: [appVendors(), uni()],
   css: { postcss: { plugins: [nativeLayoutCss(gaps, '${ios ? 'app-ios' : 'app-android'}')] } },
   // ECharts 在无 window 的开发运行时通过 global 读取默认渲染器。
   define: {
     global: 'globalThis',
+    'import.meta.env.VITE_APP_SLOGAN': JSON.stringify(manifest.description),
     'import.meta.env.VITE_IOS_MAP_CONFIGURED': JSON.stringify('${iosMapConfigured ? '1' : '0'}'),
     'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')),
   },
