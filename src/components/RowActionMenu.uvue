@@ -249,7 +249,7 @@ onHide(() => { if (placement.value) dismiss(); else close(); });
 .row-menu-danger-dark { color: #fb7185; }
 /* #ifdef WEB */
 .row-menu-trigger:focus-visible, .row-menu-item:focus-visible {
-  outline: $space-hairline solid $theme-accent-light;
+  outline: $space-hairline solid var(--aio-native-accent, currentColor);
   outline-offset: -$space-hairline;
 }
 .row-menu-panel-dark .row-menu-item:focus-visible {

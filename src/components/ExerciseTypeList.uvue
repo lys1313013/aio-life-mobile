@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import CategoryIcon from './CategoryIcon.uvue'
 import HorizontalScroll from './HorizontalScroll.uvue'
 import { exerciseChoices, type ExerciseType } from '../services/exercise-types.ts'
-import { themeClass, themePalette } from '../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../services/theme.ts'
 
 const props = defineProps<{
   types: ExerciseType[]
@@ -60,7 +60,7 @@ function itemText(item: ExerciseType) {
           <text class="name" :class="themeClass('name')">{{ emptyChoice.dictLabel }}</text>
         </button>
         <button v-for="group in choices.groups" :id="'group-' + group.id" :key="group.id" role="button" hover-class="none"
-          class="choice" :class="{ active: group.id === current?.id }" :aria-label="group.dictLabel"
+          class="choice" :class="{ active: group.id === current?.id, 'active-dark': isDark && group.id === current?.id }" :aria-label="group.dictLabel"
           :aria-pressed="current?.id === group.id" @click="currentId = group.id">
           <text class="name" :class="themeClass('name')" :style="group.id === current?.id ? {color: themePalette().accentColor} : {}">{{ group.dictLabel }}</text>
         </button>
@@ -72,9 +72,9 @@ function itemText(item: ExerciseType) {
         </button>
         <view class="options">
           <button v-for="item in items" :key="item.id" role="button" hover-class="none"
-            class="choice option" :class="{ result: !!query, active: item.id === selectedId }"
+            class="choice option" :class="{ result: !!query, active: item.id === selectedId, 'active-dark': isDark && item.id === selectedId }"
             :aria-label="item.path || item.dictLabel" :aria-pressed="item.id === selectedId" @click="emit('select',item.id)">
-            <CategoryIcon v-if="item.icon" optional :icon="item.icon" :color="item.color || themePalette().accentColor" :size="20" aria-hidden="true" />
+            <CategoryIcon v-if="item.icon" optional :icon="item.icon" :color="item.color || themePalette().infoColor" :size="20" aria-hidden="true" />
             <text class="name" :class="[themeClass('name'), { 'result-name': !!query }]" :style="selectedId === item.id ? {color: themePalette().accentColor} : {}">{{ itemText(item) }}</text>
           </button>
         </view>
@@ -109,7 +109,8 @@ function itemText(item: ExerciseType) {
 .quick-choice { flex-shrink: 0; min-width: $space-controlMin; width: auto; padding: 0 $space-inline; }
 .option { width: 50%; min-height: $space-controlMin + $space-card; }
 .result { width: 100%; min-height: $space-controlMin; flex-direction: row; justify-content: flex-start; gap: $space-inline; }
-.active { @include button-background(rgba(74, 133, 239, 0.12)); }
+.active { @include button-background($theme-accent-soft-light); }
+.active-dark { @include button-background($theme-accent-soft-dark); }
 .name { @include type-style('label'); @include wrap-long-text; text-align: center; color: $theme-navigation-light; }
 .result-name { flex: 1; min-width: 0; text-align: left; }
 .name-dark { color: $theme-navigation-dark; }

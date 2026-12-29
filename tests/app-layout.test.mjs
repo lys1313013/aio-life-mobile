@@ -27,7 +27,10 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
   const source = fs.readFileSync(new URL('../src/services/app-layout.ts', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '');
   const spacing = JSON.parse(fs.readFileSync(new URL('../src/styles/spacing.json', import.meta.url), 'utf8'));
-  const prefix = `const spacing=${JSON.stringify(spacing)};
+  const palette = JSON.parse(fs.readFileSync(new URL('../src/theme.json', import.meta.url), 'utf8'));
+  const prefix = `const palette=${JSON.stringify(palette)};
+    const themePalette=()=>isDark.value ? palette.dark : palette.light;
+    const spacing=${JSON.stringify(spacing)};
     const isDark={value:false}; const ref=value=>({value});
     let resize; const onResize=fn=>{resize=fn}, onShow=()=>{};
     const windowInfo={windowWidth:390,windowHeight:800};
@@ -95,7 +98,10 @@ test('App 网格随窗口变化、整行摘要在平板恢复等宽，账本保�
       Math.min(width, spacing.contentMax) - spacing.page * 2);
   }
   assert.deepEqual(layout.appViewport(.6), { height: '480px' });
-  m.isDark.value = true;
+  assert.equal(m.appTextColor(true).color, '#000000');
   assert.equal(m.appButtonTextColor().color, '#ffffff');
+  m.isDark.value = true;
+  assert.equal(m.appTextColor(true).color, '#ffffff');
+  assert.equal(m.appButtonTextColor().color, '#000000');
   assert.equal(m.appButtonTextColor(false).color, '#eeeeef');
 });

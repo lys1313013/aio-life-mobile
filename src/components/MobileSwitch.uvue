@@ -34,7 +34,7 @@ function activate() {
     <view class="mobile-switch-control" aria-hidden="true">
       <view class="mobile-switch-track" :class="{ 'mobile-switch-track-dark': isDark, 'mobile-switch-theme-frame': appearance }"
         :style="checked ? { backgroundColor: switchActiveColor } : {}">
-        <view class="mobile-switch-thumb" :class="{ 'mobile-switch-thumb-on': checked, 'mobile-switch-theme-frame': appearance }">
+        <view class="mobile-switch-thumb" :class="{ 'mobile-switch-thumb-on': checked, 'mobile-switch-thumb-dark': isDark, 'mobile-switch-theme-frame': appearance }">
           <view v-if="loading" class="mobile-switch-spinner" :style="{ borderTopColor: switchActiveColor }" />
         </view>
       </view>
@@ -43,6 +43,7 @@ function activate() {
 </template>
 
 <style scoped lang="scss">
+@use '../styles/theme-tokens' as *;
 @use '../styles/platform' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
@@ -95,13 +96,14 @@ function activate() {
   background-color: #ffffff;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.mobile-switch-thumb-dark { background-color: $theme-on-accent-dark; }
 .mobile-switch-thumb-on { transform: translateX($space-switchTrackWidth - $space-switchThumb - $space-micro * 2); }
 .mobile-switch-theme-frame { transition: none; }
 .mobile-switch-spinner {
   width: $space-switchThumb - $space-micro * 2;
   height: $space-switchThumb - $space-micro * 2;
   box-sizing: border-box;
-  border: $space-micro solid #dce2eb;
+  border: $space-micro solid rgba(128, 128, 128, .4);
   border-radius: $space-switchThumb;
   animation: mobile-switch-spin 0.8s linear infinite;
 }
@@ -109,7 +111,7 @@ function activate() {
 @keyframes mobile-switch-spin { to { transform: rotate(360deg); } }
 .mobile-switch { @include borderless-button; }
 /* #ifdef WEB */
-.mobile-switch:focus-visible { outline: $space-micro solid #7198df; outline-offset: -$space-micro; }
+.mobile-switch:focus-visible { outline: $space-micro solid var(--aio-native-accent, currentColor); outline-offset: -$space-micro; }
 @media (prefers-reduced-motion: reduce) {
   .mobile-switch-thumb, .mobile-switch-track { transition: none; }
   .mobile-switch-spinner { animation: none; }

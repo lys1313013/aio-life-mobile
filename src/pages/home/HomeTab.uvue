@@ -26,7 +26,7 @@ import MobileButton from '../../components/MobileButton.uvue'
 // #ifndef MP-WEIXIN
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 // #endif
-import { isDark, themeClass } from '../../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../../services/theme.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/home/index')
 const { refreshTheme, onShow, onHide, onUnload, onResize } = tab
@@ -1278,13 +1278,13 @@ function trendLines(points) {
       ><view class="dashboard-content ui-page-inset ui-tab-page-inset" :style="tabContentStyle()">
         <view v-if="errorText" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ errorText }}</text
-          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="refresh"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重新加载</text></button></view
+          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="refresh"><text :class="buttonLabelClasses(['text-button ui-pad-sm', themeClass('text-button')])">重新加载</text></button></view
         ><view v-if="showProfileError" class="global-error" role="alert">
           <text class="failure-text" :class="themeClass('failure-text')">{{ profileError }}</text>
           <MobileButton label="重试用户资料" variant="ghost" @click="loadHomeProfile()" />
         </view><view v-if="overview.error" class="global-error" role="alert"
           ><text class="failure-text" :class="themeClass('failure-text')">{{ overview.error }}</text
-          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="loadOverview()"><text :class="buttonLabelClasses(['text-button ui-pad-sm'])">重试统计卡片</text></button></view
+          ><button hover-class="none" role="button" class="text-button ui-pad-sm" @click="loadOverview()"><text :class="buttonLabelClasses(['text-button ui-pad-sm', themeClass('text-button')])">重试统计卡片</text></button></view
         ><view v-if="workspaceLocked" class="ui-row">
           <MobileButton label="解锁首页" :disabled="loading" @click="unlockWorkspace" />
         </view>
@@ -1312,7 +1312,7 @@ function trendLines(points) {
               @keydown.space.prevent.self="item.locked ? openOverviewLink(item) : loadCard(item)"
              :class="themeClass('overview-card')">
               <view v-if="item.loading" class="card-progress"
-                ><view class="card-progress-bar"></view
+                ><view class="card-progress-bar" :class="themeClass('card-progress-bar')"></view
               ></view><view class="stat-top" :class="{ 'stat-top-stacked': overviewLayout.stackedOverview }"
                 ><view class="stat-name"
                   ><button hover-class="none" role="button" class="stat-icon stat-link ui-type-body" :aria-label="item.title + '图标'" @click.stop="openOverviewLink(item, item.iconClickUrl)"><LifeMenuIcon :icon="overviewVisual(item).icon" :size="overviewIconSize" :color="overviewVisual(item).iconColor" /></button><button hover-class="none" role="button" class="stat-title stat-link" :style="item.type === 'EXERCISE' ? exerciseTitleStyle : null" :aria-label="item.title + '标题'" @click.stop="openOverviewLink(item, item.titleClickUrl)"><text :max-lines="1" class="stat-title-text" :class="themeClass('stat-title-text')">{{ item.title }}</text></button></view
@@ -1381,7 +1381,7 @@ function trendLines(points) {
                 <DashboardAction v-else label="管理快捷导航" :disabled="!states.links.loaded" icon="lucide:settings-2" @click="openQuickNavEditor()" />
               </template><template #loading><view class="quick-loading" role="status" aria-label="正在加载快捷导航"><view class="quick-grid" aria-hidden="true"><view v-for="n in 10" :key="n" class="quick-link" :style="{ height: quickRowHeight + 'px' }"><view class="time-skeleton-fill" :class="themeClass('time-skeleton-fill')" :style="{ width: quickIconSize + 'px', height: quickIconSize + 'px' }" /><view class="quick-skeleton-label time-skeleton-fill" :class="themeClass('time-skeleton-fill')" /></view></view></view>
               </template><QuickNavEditor v-if="quickNavEditing" :items="savedQuickLinks" :start-picker="quickNavStartPicker" :save-signal="quickNavSaveSignal" @busy="quickNavBusy = $event" @dragging="quickNavDragging = $event" @saved="quickNavSaved" /><button hover-class="none" v-else-if="links.length === 0" role="button" class="quick-empty ui-pad-card" aria-label="添加常用功能" @click="openQuickNavEditor(true)"
-                ><view class="quick-empty-icon" :class="themeClass('quick-empty-icon')"><AppIcon name="ant-design:plus-outlined" :size="20" color="#427bea" /></view
+                ><view class="quick-empty-icon" :class="themeClass('quick-empty-icon')"><AppIcon name="ant-design:plus-outlined" :size="20" :color="themePalette().accentColor" /></view
                 ><text class="quick-empty-title" :class="themeClass('quick-empty-title')">添加你的第一个快捷方式</text
                 ><text class="quick-empty-caption">从菜单挑选常用功能，首页一触即达</text></button
               ><scroll-view v-else scroll-y enhanced :show-scrollbar="false" class="quick-scroll"><view class="quick-grid"
@@ -1508,7 +1508,7 @@ function trendLines(points) {
                         }"
                       ></view></view></view></view
                 ><view v-if="moreExercise || moreErrors.exercise" class="pagination-status">
-                  <view v-if="moreExercise" class="pagination-spinner" role="status" aria-label="正在加载更多运动" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多运动" @click="loadMore('exercise')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
+                  <view v-if="moreExercise" class="pagination-spinner" :class="themeClass('pagination-spinner')" role="status" aria-label="正在加载更多运动" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多运动" @click="loadMore('exercise')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="themePalette().accentColor" /></button>
                 </view></scroll-view
               ></DashboardSection
             ></view
@@ -1536,7 +1536,7 @@ function trendLines(points) {
                     commit.message
                   }}</text></view
                 ><view v-if="moreCommits || moreErrors.commits" class="pagination-status">
-                  <view v-if="moreCommits" class="pagination-spinner" role="status" aria-label="正在加载更多提交" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多提交" @click="loadMore('commits')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
+                  <view v-if="moreCommits" class="pagination-spinner" :class="themeClass('pagination-spinner')" role="status" aria-label="正在加载更多提交" /><button hover-class="none" v-else role="button" class="pagination-retry ui-type-body" aria-label="加载失败，重试更多提交" @click="loadMore('commits')"><CategoryIcon icon="lucide:rotate-cw" :size="16" :color="themePalette().accentColor" /></button>
                 </view></scroll-view
               ></DashboardSection
             ></view
@@ -1657,10 +1657,11 @@ function trendLines(points) {
 .card-progress-bar {
   width: 35%;
   height: 100%;
-  background-image: linear-gradient(to right, transparent, #7196ee, transparent);
+  background-image: linear-gradient(to right, transparent, $theme-accent-light, transparent);
   background-color: transparent;
   animation: card-progress-slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
+.card-progress-bar-dark { background-image: linear-gradient(to right, transparent, $theme-accent-dark, transparent); }
 @keyframes card-progress-slide {
   from {
     transform: translateX(-100%);
@@ -1927,7 +1928,8 @@ align-items: flex-end;
   border-radius: 2px;
 }
 .pagination-status { height: 44px; flex-shrink: 0; align-items: center; justify-content: center; }
-.pagination-spinner { width: 14px; height: 14px; border: 2px solid #a9bfff; border-top-color: transparent; border-radius: 7px; animation: pagination-spin 0.8s linear infinite; }
+.pagination-spinner { width: 14px; height: 14px; border: 2px solid $theme-accent-light; border-top-color: transparent; border-radius: 7px; animation: pagination-spin 0.8s linear infinite; }
+.pagination-spinner-dark { border-color: $theme-accent-dark; border-top-color: transparent; }
 @keyframes pagination-spin { to { transform: rotate(360deg); } }
 .pagination-retry { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background-color: transparent; }
 .commit-row {
@@ -1966,7 +1968,7 @@ align-items: flex-end;
 .text-button {
   background-color: transparent;
   border: 0;
-  color: #5879ce;
+  color: $theme-accent-light;
   @include type-style('caption');
 
   margin: 0;
@@ -2022,7 +2024,7 @@ align-items: flex-end;
     color: #eeeeef;
   }
   .home-label-dark {
-    color: #93b0ff;
+    color: $theme-accent-dark;
   }
   .stat-caption-dark,
   .stat-total-dark,
@@ -2064,5 +2066,6 @@ align-items: flex-end;
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
 .app-button-label { @include type-style('body'); color: #27272a; }
 .app-button-label-dark { color: #eeeeef; }
-.text-button-label { color: #5879ce; @include type-style('caption'); }
+.text-button-label { color: $theme-accent-light; @include type-style('caption'); }
+.text-button-dark-label { color: $theme-accent-dark; }
 </style>

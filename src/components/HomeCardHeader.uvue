@@ -23,6 +23,6 @@ function activate() { if (!props.loading && !props.disabled) emit('refresh') }
 .home-card-refresh { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0; @include button-background(transparent); border-radius: 0; }
 .home-card-refresh { @include borderless-button; }
 /* #ifdef WEB */
-.home-card-refresh:focus-visible { outline: 2px solid #5879ce; outline-offset: -2px; }
+.home-card-refresh:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 /* #endif */
 </style>

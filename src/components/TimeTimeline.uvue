@@ -266,6 +266,7 @@ function edit(record: TimeRecord) {
                     themeClass([
                       'timeline-event',
                       {
+                        'event-highlighted': item.highlighted,
                         'event-compact': item.height < 44,
                         'event-tiny': item.height < 18,
                       },
@@ -380,7 +381,8 @@ function edit(record: TimeRecord) {
  @include type-style('chart-detail');  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .event-compact { border-radius: 3px; }
 .event-tiny { border-radius: 2px; }
-.event-highlighted { outline: 1px solid #5b8ff9; box-shadow: 0 0 5px #5b8ff980; z-index: 1; }
+.event-highlighted { outline: 1px solid $theme-accent-light; box-shadow: 0 0 5px rgba($theme-accent-light, .5); z-index: 1; }
+.event-highlighted-dark { outline-color: $theme-accent-dark; box-shadow: 0 0 5px rgba($theme-accent-dark, .5); }
 .event-future { outline: 1px dashed #ffffff; outline-offset: -1px; }
 .event-multiple { left: 2px; right: 2px; padding: 0 1px; }
 .day-sheet {

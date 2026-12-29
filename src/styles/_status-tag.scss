@@ -1,5 +1,9 @@
+@use 'sass:color';
 @use './spacing-tokens' as *;
 @use './typography' as *;
+
+$positive: #389367;
+$warning: #aa801a;
 
 @mixin base {
   padding: $space-detail $space-inline;
@@ -7,12 +11,17 @@
   @include type-style('caption');
 }
 
-@mixin positive {
-  background-color: rgba(56, 147, 103, 0.14);
-  color: #389367;
+// 小字可混入当前主题的正文色来提高对比度，保留状态底色。
+@mixin ink($tone, $text) {
+  color: color.mix($text, $tone, 35%);
 }
 
-@mixin warning {
-  background-color: rgba(170, 128, 26, 0.14);
-  color: #aa801a;
+@mixin positive($text: $positive) {
+  background-color: rgba($positive, 0.14);
+  @include ink($positive, $text);
+}
+
+@mixin warning($text: $warning) {
+  background-color: rgba($warning, 0.14);
+  @include ink($warning, $text);
 }

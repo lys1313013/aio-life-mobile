@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useActionTap } from '../services/action-tap.ts'
 import { computed, inject, ref } from 'vue';
-import { isThemeDark, themeClass, type ThemeAppearance } from '../services/theme.ts';
+import { isThemeDark, themeClass, themePalette, type ThemeAppearance } from '../services/theme.ts';
 import AppIcon from './AppIcon.uvue';
 const props = withDefaults(
   defineProps<{
@@ -30,17 +30,15 @@ const insideModal = inject('mobile-modal', false);
 const quietPill = computed(() => props.pill && props.variant === 'quiet' && !props.danger);
 const primaryPill = computed(() => props.pill && props.variant === 'primary' && !props.danger);
 const contrast = computed(() => props.variant === 'contrast' && !props.danger && !props.glass);
-const contrastPill = computed(() => contrast.value && props.pill);
-const pillBorderColor = computed(() => isDark.value ? '#3f618c' : '#c5dbff');
+const palette = computed(() => themePalette(props.appearance));
+const filled = computed(() => !props.danger && !props.glass && (props.variant === 'primary' || contrast.value));
 const isCompact = computed(() => props.compact || props.pill);
 const ghostDanger = computed(() => props.variant === 'ghost' && props.danger);
 const dangerColor = computed(() => isDark.value ? '#fb7185' : '#bc2639');
 const foregroundColor = computed(() => {
   if (ghostDanger.value) return dangerColor.value;
   if (quietPill.value) return isDark.value ? '#f5f5f7' : '#161619';
-  if (primaryPill.value) return isDark.value ? '#a8ccff' : '#1f5ccb';
-  if (contrastPill.value) return isDark.value ? '#000000' : '#ffffff';
-  if (contrast.value) return isDark.value ? '#1e2023' : '#ffffff';
+  if (filled.value) return palette.value.onAccentColor;
   if (props.danger || (props.variant !== 'quiet' && props.variant !== 'ghost')) return '#ffffff';
   // 常规 ghost / quiet 图标由 AppIcon 按主题和图形取色。
   return undefined;
@@ -49,12 +47,9 @@ const foregroundColor = computed(() => {
 const backgroundColor = computed(() => {
   if (props.glass || props.variant === 'ghost') return 'transparent';
   if (props.danger) return isDark.value ? '#c94050' : '#dc3545';
-  if (contrastPill.value) return isDark.value ? '#ffffff' : '#000000';
-  if (contrast.value) return isDark.value ? '#e8ebee' : '#24262a';
-  if (primaryPill.value) return isDark.value ? '#203654' : '#eaf2ff';
   if (insideModal && props.variant === 'quiet' && (props.icon || !isCompact.value)) return 'transparent';
   if (props.variant === 'quiet') return isDark.value ? '#292c32' : '#eef2f8';
-  return isDark.value ? '#315b9c' : '#427bea';
+  return palette.value.accentColor;
 });
 // 后台写入的短暂互斥只拦截点击，保留按钮原有外观。
 const unavailable = computed(() => props.loading || props.disabled || props.interactionLocked === true);
@@ -88,7 +83,7 @@ function activate() {
           'mobile-button-modal-quiet': insideModal && !glass && !icon && !isCompact && variant === 'quiet' && !danger },
       ], appearance),
     ]"
-    :style="{ backgroundColor: isCompact ? 'transparent' : backgroundColor }"
+    :style="{ color: filled ? foregroundColor : undefined, backgroundColor: isCompact ? 'transparent' : backgroundColor }"
     :aria-label="label"
     :aria-busy="loading"
     :aria-disabled="unavailable || repeatBlocked"
@@ -106,14 +101,13 @@ function activate() {
         'mobile-button-pill-quiet-dark': quietPill && isDark,
         'mobile-button-contrast-surface': contrast && !pill,
       }"
-      :style="quietPill ? {} : primaryPill ? { backgroundColor, borderColor: pillBorderColor } : { backgroundColor }" aria-hidden="true" />
+      :style="quietPill ? {} : primaryPill ? { backgroundColor, borderColor: backgroundColor } : { backgroundColor }" aria-hidden="true" />
     <view v-if="loading || successIcon" class="mobile-button-loading" aria-hidden="true"
       :class="{ 'mobile-button-glyph': successIcon, 'mobile-button-glyph-hidden': !loading, 'mobile-button-glyph-pending': successIcon && loading }">
       <view class="mobile-button-spinner"
-        :style="primaryPill ? { borderColor: pillBorderColor, borderTopColor: foregroundColor } : {}"
         :class="{
-          'mobile-button-spinner-muted': glass || variant === 'ghost' || (variant === 'quiet' && !danger) || (contrast && !pill && isDark),
-          'mobile-button-spinner-black': contrastPill && isDark,
+          'mobile-button-spinner-muted': glass || variant === 'ghost' || (variant === 'quiet' && !danger),
+          'mobile-button-spinner-black': filled && isDark,
           'mobile-button-spinner-paused': !loading,
         }" />
     </view>
@@ -137,7 +131,7 @@ function activate() {
     />
     <slot v-else-if="!icon"><text
       class="mobile-button-label"
-      :style="ghostDanger || quietPill || primaryPill || contrast ? { color: foregroundColor } : {}"
+      :style="ghostDanger || quietPill || filled ? { color: foregroundColor } : {}"
       :class="[
         { 'mobile-button-contrast-label': contrast && !pill },
         { 'mobile-button-label-muted': !danger && (variant === 'quiet' || variant === 'ghost'), 'mobile-button-label-pill': pill || glass, 'glass-label': glass, 'glass-label-dark': glass && isDark, 'glass-confirm': glass && variant === 'primary' },

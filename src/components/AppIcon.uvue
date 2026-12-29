@@ -22,6 +22,7 @@ const iconColor = computed(() => {
 <template>
   <CategoryIcon
     :icon="name"
+    :appearance="appearance"
     :size="navigation ? 20 : size || 20"
     :stroke-width="navigation ? 1.5 : undefined"
     :filled="filled"

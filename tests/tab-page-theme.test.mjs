@@ -15,6 +15,20 @@ const read = path => readFile(path, 'utf8')
 const colors = JSON.parse(await read('src/theme.json'))
 const tabs = JSON.parse(await read('src/services/tab-bar.generated.json'))
 
+test('两种主题的主操作和选中项共用黑白色，反色内容和信息色保持独立', () => {
+  for (const [mode, accent, foreground, info] of [
+    ['light', '#000000', '#ffffff', '#2563eb'],
+    ['dark', '#ffffff', '#000000', '#7aa7ff'],
+  ]) {
+    const palette = colors[mode]
+    assert.equal(palette.accentColor, accent)
+    assert.equal(palette.tabSelectedColor, accent)
+    assert.equal(palette.switchActiveColor, accent)
+    assert.equal(palette.onAccentColor, foreground)
+    assert.equal(palette.infoColor, info)
+  }
+})
+
 async function compile(path, platform) {
   const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
   const source = preprocess(await read(path), context, { type: 'js' })

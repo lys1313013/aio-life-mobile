@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue';
 import AdaptiveModal from './AdaptiveModal.uvue';
 import AppIcon from './AppIcon.uvue';
 import MobileButton from './MobileButton.uvue';
-import { themeClass } from '../services/theme.ts';
+import { isDark, themeClass } from '../services/theme.ts';
 import { calendarBounds, calendarDate, calendarMonth, calendarPeriodAllowed, calendarToday, validCalendarDate } from '../services/calendar.ts';
 const props = withDefaults(defineProps<{
   value?: string; label?: string; disabled?: boolean; required?: boolean; clearable?: boolean;
@@ -22,6 +22,9 @@ const days = computed(() => calendarMonth(year.value, month.value));
 const weeks = computed(() => Array.from({ length: 6 }, (_, i) => days.value.slice(i * 7, i * 7 + 7)));
 const yearStart = computed(() => Math.floor(year.value / 12) * 12);
 const years = computed(() => Array.from({ length: 12 }, (_, i) => yearStart.value + i));
+function monthSelected(item: number) {
+  return props.value.slice(0, 7) === calendarDate(year.value, item, 1).slice(0, 7);
+}
 const months = Array.from({ length: 12 }, (_, i) => i + 1);
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 function allowed(first: string, last = first) {
@@ -107,14 +110,14 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
         <view class="calendar-days">
           <view class="calendar-week"><view v-for="weekday in weekdays" :key="weekday" class="calendar-cell"><text class="calendar-caption calendar-muted" :class="themeClass('calendar-muted')">{{ weekday }}</text></view></view>
           <view v-for="(week, index) in weeks" :key="index" class="calendar-week">
-            <button hover-class="none" v-for="day in week" :key="day.value" class="calendar-cell calendar-day" :class="{ 'calendar-selected': day.value === value, 'calendar-today': day.value === today, 'calendar-unavailable': !allowed(day.value) }" role="button" :aria-label="day.value" :aria-pressed="day.value === value" :disabled="!allowed(day.value)" @click="select(day.value)">
-              <text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-muted': day.outside, 'calendar-selected-text': day.value === value }, themeClass({ 'calendar-muted': day.outside })]">{{ day.day }}</text>
+            <button hover-class="none" v-for="day in week" :key="day.value" class="calendar-cell calendar-day" :class="{ 'calendar-selected': day.value === value, 'calendar-selected-dark': isDark && day.value === value, 'calendar-today': day.value === today, 'calendar-today-dark': isDark && day.value === today, 'calendar-unavailable': !allowed(day.value) }" role="button" :aria-label="day.value" :aria-pressed="day.value === value" :disabled="!allowed(day.value)" @click="select(day.value)">
+              <text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-muted': day.outside, 'calendar-selected-text': day.value === value, 'calendar-selected-text-dark': isDark && day.value === value }, themeClass({ 'calendar-muted': day.outside })]">{{ day.day }}</text>
             </button>
           </view>
         </view>
       </HorizontalScroll>
       <view v-else class="calendar-options">
-        <template v-if="panel === 'month'"><button hover-class="none" v-for="item in months" :key="item" class="calendar-option" :class="{ 'calendar-selected': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7), 'calendar-unavailable': !monthAllowed(year, item) }" role="button" :aria-label="item + '月'" :disabled="!monthAllowed(year, item)" @click="selectMonth(item)"><text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-selected-text': value.slice(0, 7) === calendarDate(year, item, 1).slice(0, 7) }]">{{ item }}月</text></button></template>
+        <template v-if="panel === 'month'"><button hover-class="none" v-for="item in months" :key="item" class="calendar-option" :class="{ 'calendar-selected': monthSelected(item), 'calendar-selected-dark': isDark && monthSelected(item), 'calendar-unavailable': !monthAllowed(year, item) }" role="button" :aria-label="item + '月'" :disabled="!monthAllowed(year, item)" @click="selectMonth(item)"><text class="calendar-text" :class="[themeClass('calendar-text'), { 'calendar-selected-text': monthSelected(item), 'calendar-selected-text-dark': isDark && monthSelected(item) }]">{{ item }}月</text></button></template>
         <template v-else><button hover-class="none" v-for="item in years" :key="item" class="calendar-option" :class="{ 'calendar-unavailable': !yearAllowed(item) }" role="button" :aria-label="item + '年'" :disabled="!yearAllowed(item)" @click="selectYear(item)"><text class="calendar-text" :class="themeClass('calendar-text')">{{ item }}</text></button></template>
       </view>
       <view class="calendar-footer">
@@ -126,6 +129,7 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
   </view>
 </template>
 <style scoped lang="scss">
+@use '../styles/theme-tokens' as *;
 @use '../styles/platform' as *;
 @use '../styles/spacing-tokens' as *;
 @use '../styles/typography' as *;
@@ -148,11 +152,14 @@ watch(() => props.disabled, value => { if (value) opened.value = false; });
 .calendar-week { display: flex; flex-direction: row; }
 .calendar-cell { flex: 1; min-width: $space-controlMin; height: $space-controlMin; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
 .calendar-day { padding: 0; margin: 0; border: 1px solid transparent; border-radius: 10px; @include button-background(transparent); }
-.calendar-today { border-color: #427bea; }
+.calendar-today { border-color: $theme-accent-light; }
+.calendar-today-dark { border-color: $theme-accent-dark; }
 .calendar-options { display: flex; flex-direction: row; flex-wrap: wrap; }
 .calendar-option { width: 33.3333%; min-height: $space-controlMin; margin: $space-detail 0; padding: 0; border: 0; border-radius: 10px; @include button-background(transparent); display: flex; align-items: center; justify-content: center; }
-.calendar-selected { @include button-background(#427bea); }
-.calendar-selected-text { color: #ffffff; }
+.calendar-selected { @include button-background($theme-accent-light); }
+.calendar-selected-dark { @include button-background($theme-accent-dark); }
+.calendar-selected-text { color: $theme-on-accent-light; }
+.calendar-selected-text-dark { color: $theme-on-accent-dark; }
 .calendar-unavailable { opacity: 0.3; }
 .calendar-footer { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: $space-inline; margin-top: $space-inline; }
 .calendar-trigger, .calendar-heading-button, .calendar-day, .calendar-option { @include borderless-button; }

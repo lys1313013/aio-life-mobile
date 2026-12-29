@@ -189,7 +189,7 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
         <view v-for="item in items" :key="item.id" class="related-card" role="button" tabindex="0"
           :aria-label="item.title + (statusLabel(item.status) ? '，' + statusLabel(item.status) : '')"
           :aria-pressed="relateId === item.id" @click="select(item)" @keydown.enter="select(item)" @keydown.space.prevent="select(item)">
-          <view class="related-poster" :class="{ 'related-poster-selected': relateId === item.id }">
+          <view class="related-poster" :class="[{ 'related-poster-selected': relateId === item.id }, themeClass({ 'related-poster-selected': relateId === item.id })]">
             <LibraryCover :file-id="item.fileId || ''" :url="item.coverImgUrl || ''" :title="item.title" :kind="kind" />
           </view>
           <text class="related-card-title" :class="themeClass('related-title')">{{ item.title }}</text>
@@ -204,6 +204,7 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
 </template>
 
 <style scoped lang="scss">
+@use '../styles/theme-tokens' as *;
 @use '../styles/form-control' as form-control;
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
@@ -245,7 +246,8 @@ onUnmounted(() => { active = false; detailSerial++; listSerial++; clearTimeout(s
 .related-wide { display: none; }
 @include skeleton.motion('.related-skeleton');
 .related-poster { @include cover-frame(3, 4); border-radius: 6px; overflow: hidden; border: 2px solid transparent; box-sizing: border-box; }
-.related-poster-selected { border-color: #5b8ff9; }
+.related-poster-selected { border-color: $theme-accent-light; }
+.related-poster-selected-dark { border-color: $theme-accent-dark; }
 .related-card-title { @include type-style('caption');  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .related-error-row { flex-direction: row; align-items: center; gap: $space-inline; }
 .related-error { flex: 1; @include type-style('label');  color: #df5661; }

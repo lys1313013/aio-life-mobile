@@ -147,7 +147,7 @@ function skeletonHeight(index: number) { return Math.round(14 + (index * 19 % 60
 .weread-stats-bar-week { width: 48%; max-width: 24px; }
 @include bar-motion.grow('.weread-stats-bar-animated');
 /* #ifdef WEB */
-.weread-stats-bar-hit:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+.weread-stats-bar-hit:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 /* #endif */
 .weread-stats-label-cell { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; }
 .weread-stats-label { @include type-style('chart-label'); color: #71717a; white-space: nowrap; }

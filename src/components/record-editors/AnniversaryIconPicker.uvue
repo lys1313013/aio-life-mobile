@@ -69,7 +69,7 @@ loadAnniversaryGlyphs()
       :show-scrollbar="false" enhanced :lower-threshold="100" @scrolltolower="more" @scrollend="checkScrollEnd">
       <view id="anniversary-grid" class="picker-grid">
         <button v-for="option in visible" :key="option.icon" hover-class="none" role="button"
-          class="picker-choice ui-gap-xs" :class="{ 'picker-selected': icon === option.icon }"
+          class="picker-choice ui-gap-xs" :class="{ 'picker-selected': icon === option.icon, 'picker-selected-dark': isDark && icon === option.icon }"
           :aria-label="'图标 ' + option.label" :aria-pressed="icon === option.icon" @click="emit('select', option.icon)">
           <AnniversaryIcon :icon="option.icon" :size="30" />
           <text class="picker-label" :max-lines="1" :class="{ 'picker-label-dark': isDark }">{{ option.label }}</text>
@@ -109,7 +109,8 @@ loadAnniversaryGlyphs()
 /* #ifndef APP */
 @media (min-width: 600px) { .picker-choice { width: 12.5%; } }
 /* #endif */
-.picker-selected { background-color: rgba(65, 124, 232, 0.13); }
+.picker-selected { background-color: $theme-accent-soft-light; }
+.picker-selected-dark { background-color: $theme-accent-soft-dark; }
 .picker-label {
   @include type-style('caption');
   @include clamp-text(1);

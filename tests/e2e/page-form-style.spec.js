@@ -58,7 +58,8 @@ for (const route of routes) for (const theme of ['light', 'dark']) {
     expect(surfaces).toEqual([background + '/rgba(0, 0, 0, 0)/12px']);
     if (plainActions) {
       await expect(cancel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(save).toHaveCSS('background-color', theme === 'dark' ? 'rgb(49, 91, 156)' : 'rgb(66, 123, 234)');
+      await expect(save).toHaveCSS('background-color', theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+      await expect(save.locator('.mobile-button-label')).toHaveCSS('color', theme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
     } else {
       await expect(cancel.locator('.mobile-button-pill-quiet')).toBeVisible();
       await expectSavePill(save, theme === 'dark');

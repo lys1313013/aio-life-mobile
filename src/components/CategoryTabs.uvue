@@ -313,8 +313,8 @@ onUnmounted(() => { disposed = true; });
 .category-tab { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; justify-content: center; min-width: $space-controlMin; min-height: $space-controlMin; margin: 0; padding: 0 $space-card; border-radius: 12px; @include button-background(transparent); }
 .category-tab-next { margin-left: $space-inline; }
 .category-tab-solid { @include button-background(rgba(125,140,160,.08)); }
-.category-tab-soft-selected { @include button-background(#e6eefc); }
-.category-tab-soft-selected-dark { @include button-background(#253149); }
+.category-tab-soft-selected { @include button-background($theme-accent-soft-light); }
+.category-tab-soft-selected-dark { @include button-background($theme-accent-soft-dark); }
 .category-tab-label { @include type-style('label'); color: $text-secondary-light; white-space: nowrap; }
 .category-tab-count { margin-left: $space-detail; @include type-style('caption'); color: $text-secondary-light; }
 .category-tab-label-dark { color: $text-secondary-dark; }
@@ -464,7 +464,7 @@ onUnmounted(() => { disposed = true; });
 .category-tab-name { @include type-style('body-strong'); white-space: nowrap; }
 .category-tab-caption { @include type-style('caption'); white-space: nowrap; }
 /* #ifdef WEB */
-.category-tab:focus-visible { outline: 2px solid $theme-accent-light; outline-offset: -2px; }
+.category-tab:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 .category-side-tab:focus-visible { outline-color: $text-secondary-light; }
 .category-tab-glass:focus-visible { outline-color: $theme-tab-label-light; }
 @media (prefers-reduced-motion: reduce) { .category-underline-moving, .category-glass-lens, .category-glass-clip, .category-glass-row, .category-side-label, .category-side-active { transition: none; } }

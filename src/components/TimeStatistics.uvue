@@ -189,8 +189,8 @@ const { compactFloatingAction } = useAppLayout()
   @include type-style('body');
 }
 .stats-tab-active {
-  color: #427bea;
-  background-color: #edf3ff;
+  color: $theme-accent-light;
+  background-color: $theme-accent-soft-light;
   font-weight: type-weight('medium');
 }
 .stats-caption {
@@ -269,8 +269,8 @@ const { compactFloatingAction } = useAppLayout()
   background-color: #1c1e22;
 }
 .stats-tab-active-dark {
-  color: #91b4ff;
-  background-color: #28344e;
+  color: $theme-accent-dark;
+  background-color: $theme-accent-soft-dark;
 }
 .stat-name-dark,
 .stats-caption-dark {

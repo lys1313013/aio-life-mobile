@@ -122,8 +122,8 @@ function applyNativeTheme() {
   document.documentElement.style.setProperty('--aio-native-text', dark ? '#eeeeef' : '#27272a')
   document.documentElement.style.setProperty('--aio-native-surface-rgb', dark ? '28, 30, 34' : '255, 255, 255')
   document.documentElement.style.setProperty('--aio-native-border', dark ? '#45474d' : '#d4d4d8')
-  document.documentElement.style.setProperty('--aio-native-accent', dark ? '#9bbcff' : '#1d4ed8')
-  document.documentElement.style.setProperty('--aio-native-active', dark ? '#303846' : '#edf3ff')
+  document.documentElement.style.setProperty('--aio-native-accent', palette.accentColor)
+  document.documentElement.style.setProperty('--aio-native-active', palette.accentSoftColor)
   // #endif
   // #ifndef MP-WEIXIN
   uni.setTabBarStyle({

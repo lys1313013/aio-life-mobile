@@ -31,7 +31,7 @@ defineEmits(['click']);
 }
 .selection-disabled { opacity: 0.5; }
 /* #ifdef WEB */
-.selection-button:focus-visible { outline: 2px solid #93b4fc; outline-offset: -2px; }
+.selection-button:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 /* #endif */
 .selection-pill {
   display: flex; flex-direction: row; align-items: center; justify-content: center;

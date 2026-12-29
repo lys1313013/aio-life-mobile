@@ -4,7 +4,7 @@ import HomeCardRefreshDots from './HomeCardRefreshDots.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
 import LifeMenuIcon from './LifeMenuIcon.uvue'
 import HomeCardHeader from './HomeCardHeader.uvue'
-import { isDark, themeClass } from '../services/theme.ts'
+import { isDark, themeClass, themePalette } from '../services/theme.ts'
 defineProps<{ title: string; caption?: string; icon?: string; iconColor?: string; height?: number; autoHeight?: boolean; loading?: boolean; updating?: boolean; customUpdateIndicator?: boolean; retainContent?: boolean; error?: string; compact?: boolean; flushTop?: boolean; skeleton?: string; navigable?: boolean; titleLabel?: string; locked?: boolean; refreshDisabled?: boolean }>()
 defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
 </script>
@@ -16,7 +16,7 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
       <text v-if="caption" class="section-caption" :class="themeClass('section-caption')">{{ caption }}</text>
       <slot name="actions" />
       <HomeCardRefreshDots v-if="updating && !customUpdateIndicator" :before-action="!!$slots.actions" :label="'正在更新' + title" />
-      <button hover-class="none" v-else-if="error && retainContent" role="button" class="section-update-retry" :disabled="refreshDisabled" :aria-label="'重试' + title + '：' + error" @click.stop="$emit('refresh')"><CategoryIcon icon="lucide:rotate-cw" :size="18" :color="isDark ? '#a9bfff' : '#5879ce'" /></button>
+      <button hover-class="none" v-else-if="error && retainContent" role="button" class="section-update-retry" :disabled="refreshDisabled" :aria-label="'重试' + title + '：' + error" @click.stop="$emit('refresh')"><CategoryIcon icon="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" /></button>
     </HomeCardHeader>
     <button v-if="locked" role="button" class="section-unlock" :class="themeClass('section-unlock')" :aria-label="'解锁' + title" :disabled="refreshDisabled" hover-class="none" @click.stop="$emit('unlock')"><CategoryIcon icon="ant-design:lock-outlined" :size="24" :color="isDark ? '#a1a1aa' : '#71717a'" /></button>
     <view v-else-if="error && !retainContent" class="section-error" role="alert">
@@ -34,6 +34,7 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
   </view>
 </template>
 <style scoped lang="scss">
+@use '../styles/theme-tokens' as *;
 @use '../styles/platform' as *;
 @use '../styles/typography' as *;
 @use '../styles/spacing-tokens' as *;
@@ -98,7 +99,7 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
   margin: $space-section 0 0;
   padding: $space-detail $space-card;
   min-height: $space-controlMin;
-  @include button-background(#eef2ff);
+  @include button-background($theme-accent-soft-light);
   border-radius: 8px;
 }
   .dashboard-section-dark {
@@ -112,12 +113,12 @@ defineEmits<{ refresh: []; navigate: []; unlock: [] }>()
     color: #f7a3a3;
   }
   .section-retry-dark {
-    @include button-background(#29334b);
+    @include button-background($theme-accent-soft-dark);
   }
 
 .section-unlock, .section-retry, .section-update-retry, .heading-link { @include borderless-button; }
 
 /* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-.section-retry-label { @include type-style('caption'); color: #3662da; }
-.section-retry-label-dark { color: #a9bfff; }
+.section-retry-label { @include type-style('caption'); color: $theme-accent-light; }
+.section-retry-label-dark { color: $theme-accent-dark; }
 </style>

@@ -3,7 +3,7 @@ import AppIcon from './AppIcon.uvue';
 import { computed } from 'vue';
 import { themePalette } from '../services/theme.ts';
 
-defineProps<{ label: string; navigation?: boolean; open?: boolean; active?: boolean; description?: string; disabled?: boolean }>();
+defineProps<{ label: string; icon?: string; navigation?: boolean; open?: boolean; active?: boolean; description?: string; disabled?: boolean }>();
 defineEmits(['click']);
 const selectedColor = computed(() => themePalette().tabSelectedColor);
 </script>
@@ -12,7 +12,7 @@ const selectedColor = computed(() => themePalette().tabSelectedColor);
   <button class="filter-trigger" :class="{ 'filter-trigger-disabled': disabled }" role="button" hover-class="none" :aria-label="label"
     :aria-expanded="!!open" :aria-description="active ? (description || '已启用筛选') : undefined" :disabled="disabled"
     @click="$emit('click')">
-    <AppIcon :navigation="navigation" :name="navigation ? 'lucide:funnel' : 'ant-design:filter-outlined'" :color="active ? selectedColor : undefined" />
+    <AppIcon :navigation="navigation" :name="icon || (navigation ? 'lucide:funnel' : 'ant-design:filter-outlined')" :color="active ? selectedColor : undefined" />
     <view v-if="active" class="filter-trigger-dot" :style="{ backgroundColor: selectedColor }" aria-hidden="true" />
   </button>
 </template>
@@ -44,6 +44,6 @@ const selectedColor = computed(() => themePalette().tabSelectedColor);
 }
 .filter-trigger-disabled { opacity: 0.45; }
 /* #ifdef WEB */
-.filter-trigger:focus-visible { outline: 2px solid #93b4fc; outline-offset: -2px; }
+.filter-trigger:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: -2px; }
 /* #endif */
 </style>

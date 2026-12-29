@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { onResize, onShow } from '@dcloudio/uni-app'
 import spacing from '../styles/spacing.json'
-import { isDark } from './theme.ts'
+import { isDark, themePalette } from './theme.ts'
 
 let app = false
 // #ifdef APP
@@ -94,9 +94,9 @@ export function useAppLayout() {
 }
 
 export function appTextColor(active = false) {
-  return app ? { color: active ? (isDark.value ? '#9bbcff' : '#2563eb') : (isDark.value ? '#eeeeef' : '#27272a') } : {}
+  return app ? { color: active ? themePalette().accentColor : (isDark.value ? '#eeeeef' : '#27272a') } : {}
 }
 
 export function appButtonTextColor(primary = true) {
-  return app ? { color: primary ? '#ffffff' : (isDark.value ? '#eeeeef' : '#334155') } : {}
+  return app ? { color: primary ? themePalette().onAccentColor : (isDark.value ? '#eeeeef' : '#334155') } : {}
 }

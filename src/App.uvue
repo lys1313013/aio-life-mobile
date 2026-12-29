@@ -245,6 +245,13 @@ page { min-height: 100%; }
 :global(.uni-picker-container) { z-index: 1200 !important; }
 /* 验证成功等轻提示需要显示在编辑弹窗上方。 */
 :global(uni-toast) { z-index: 1300; }
+/* Vapor 把说明弹窗挂在独立系统页，默认层级 999 会被编辑弹窗遮挡。 */
+:global(uni-page[data-page="uni:uniModal"]) { z-index: 1200 !important; }
+:global(.uni-modal-dialog), :global(.uni-modal-dialog__inner) {
+  background-color: var(--aio-picker-background, #ffffff) !important;
+}
+:global(.uni-modal-dialog__title), :global(.uni-modal-dialog__message) { color: var(--aio-native-text, #27272a) !important; }
+:global(.uni-modal-dialog__action-text--confirm) { color: var(--aio-native-accent, #{$theme-accent-light}) !important; }
 /* 弹层挂载到 body，滚轮、遮罩和操作栏必须统一跟随应用主题，不能混入系统配色。 */
 :global(.uni-picker-container) { --uni-picker-arrow-color: var(--aio-picker-background, #ffffff); }
 :global(.uni-picker-select), :global(.uni-picker-custom),
@@ -254,11 +261,11 @@ page { min-height: 100%; }
 }
 :global(.uni-picker-item), :global(.uni-picker-action-cancel) { color: var(--aio-native-text, #27272a) !important; }
 :global(.uni-picker-action-confirm), :global(.uni-picker-select .uni-picker-item.selected) {
-  color: var(--aio-native-accent, #1d4ed8) !important;
+  color: var(--aio-native-accent, #{$theme-accent-light}) !important;
 }
 :global(.uni-picker-select .uni-picker-item:hover) { background-color: transparent !important; }
 :global(.uni-picker-select .uni-picker-item.selected) {
-  background-color: var(--aio-native-active, #edf3ff) !important;
+  background-color: var(--aio-native-active, #{$theme-accent-soft-light}) !important;
 }
 :global(.uni-picker-content .uni-picker-item:hover) { background-color: transparent !important; }
 :global(.uni-picker-container .uni-picker-view-mask) {

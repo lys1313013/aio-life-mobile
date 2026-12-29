@@ -5,7 +5,7 @@ import ImagePlaceholder from './ImagePlaceholder.uvue';
 import { usePhotoOrigin } from '../services/photo/preview.ts';
 import { session } from '../services/session.ts';
 import MobileButton from './MobileButton.uvue';
-import { isDark, themeClass } from '../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../services/theme.ts';
 import {
   authDocumentUrl,
   authFileUrl,
@@ -234,7 +234,7 @@ function remove(file) {
         <view v-else class="attachment-add-icon">
           <AppIcon name="ant-design:picture-outlined" :size="28" :color="isDark ? '#a1a1aa' : '#8b8f99'" />
           <view class="attachment-add-plus" :class="themeClass('attachment-add-plus')">
-            <AppIcon name="ant-design:plus-outlined" :size="12" :color="isDark ? '#8eb5ff' : '#427bea'" />
+            <AppIcon name="ant-design:plus-outlined" :size="12" :color="themePalette().accentColor" />
           </view>
         </view>
       </button>
