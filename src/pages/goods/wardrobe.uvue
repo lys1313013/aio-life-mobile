@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
+import { orderedItems, orderRows } from '../../services/item-order.ts';
+
 import type { ItemSort } from './services/item-sort.ts';
 import type { Filters, Look } from './services/wardrobe/outfit/model.ts';
 import type { Start } from './services/wardrobe/outfit/editor.ts';
@@ -108,8 +111,11 @@ function filterOutfits(values:Filters) {
   if (values.sort === shelf.filters.sort && sameSeasons(shelf.filters.season, values.season)) return;
   shelf.filter(values);
 }
+const orderOpen = ref(false);
+const orderPanel = ref(null);
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
+  if (orderOpen.value) { orderPanel.value?.close(); return true; }
   if (actions.value) { actions.value=null; return true; }
   if (filtersOpen.value) { filtersOpen.value=false; return true; }
   return backFromPhoto();
@@ -149,7 +155,7 @@ const typeTabs = computed(() => {
 });
 const pager = ref(null);
 const typeMotion = reactive({ progress: null as number | null });
-const pagingDisabled = computed(() => outfits.value || !!preview.value || filtersOpen.value);
+const pagingDisabled = computed(() => orderOpen.value || outfits.value || !!preview.value || filtersOpen.value);
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === category.value)));
 const grid = useWardrobeWindow(activePage, columns, width);
 function pageChanged(index: number) {
@@ -221,6 +227,7 @@ const photoRatios = new Map<string, number>();
 const transferring = ref<{ originId: string; ratio: number } | null>(null);
 let editRevision = 0;
 function clearPrivate() {
+  orderOpen.value = false;
   shelf.clear();
   outfitWrites = 0;
   outfits.value = false;
@@ -243,6 +250,7 @@ function clearPrivate() {
   searchOpen.value = false;
 }
 onHide(() => {
+  orderOpen.value = false;
   editRevision++;
   actions.value = null;
   transferring.value = null;
@@ -327,6 +335,13 @@ async function load(append = false, retry = false) {
     }
   }
 }
+function applyOrder(ids: string[]) {
+  for (const [id, state] of Object.entries(pages.value)) {
+    state.items = orderedItems(state.items, ids);
+    // 从分类跨过「全部」已加载边界时，切回该页再补齐实际范围。
+    if (id !== category.value && state.hasMore) state.stale = true;
+  }
+}
 function reload() {
   // 下拉或编辑返回只保留当前页，其他类型下次切入时重新查询。
   pages.value = { [category.value]: activeState.value || emptyPage() };
@@ -391,12 +406,20 @@ async function edit(row = null) {
   }
   openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id, record: { fileId, transfer, loadCategories } });
 }
+function openOrder() {
+  if (sort.value) {
+    uni.showToast({ title: '请先在筛选中取消价格或喜爱度排序', icon: 'none' });
+    return;
+  }
+  searchOpen.value = false;
+  orderOpen.value = true;
+}
 </script>
 <template>
   <MobilePage paged>
     <template #header>
       <PageSearch v-model="searchText" v-model:open="searchOpen" title="" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
-        :actions-min-width="spacing.controlMin * 3" @layout="measureView" @back="uni.navigateBack()">
+        :actions-min-width="spacing.controlMin * (outfits ? 3 : 4)" @layout="measureView" @back="uni.navigateBack()">
         <template #actions>
           <view class="wardrobe-switch" :style="{backgroundColor:soft}">
             <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
@@ -408,6 +431,8 @@ async function edit(row = null) {
           </view>
         </template>
         <template #trailing-actions>
+          <MobileButton v-if="!outfits" navigation label="调整衣物顺序" icon="lucide:list-ordered" variant="ghost"
+            :disabled="loading || loadingMore || !!activeState?.error || (activeState?.items.length ?? 0) < 2" @click="openOrder" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
@@ -497,6 +522,11 @@ async function edit(row = null) {
       </CategoryPager>
     </view>
     <template #fixed>
+      <ModalMotion>
+        <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整衣物顺序" resource="/wardrobe/items"
+          :rows="orderRows(activeState?.items || [], '/wardrobe/items')" :has-more="activeState?.hasMore" :loading="loadingMore" :error="activeState?.moreError" @more="loadMore(activePage, $event)"
+          @ordered="applyOrder" @close="orderOpen = false" />
+      </ModalMotion>
       <ModalMotion>
         <WardrobeCategoryPicker v-if="filtersOpen && !outfits" filter :categories="categories" :selected-id="draftCategory" :initial-sort="sort" :initial-seasons="selectedSeasons"
           @select="draftCategory = $event" @apply="applyFilters" @close="filtersOpen = false" />

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
+import { orderedItems, orderRows } from '../../services/item-order.ts';
+import MobileButton from '../../components/MobileButton.uvue';
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
 import ListBlock from '../../components/ListBlock.uvue';
@@ -27,7 +30,13 @@ import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import HouseholdCover from './HouseholdCover.uvue';
 import { householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
 const { preview, backFromPhoto } = usePhotoPreview();
-onBackPress(event => event.from === 'backbutton' && backFromPhoto());
+const orderOpen = ref(false);
+const orderPanel = ref(null);
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (orderOpen.value) { orderPanel.value?.close(); return true; }
+  return backFromPhoto();
+});
 
 const rows = ref<Item[]>([]), types = ref<HouseholdType[]>([]);
 const { columns, needsFloatingActionInset } = useGoodsGrid();
@@ -47,6 +56,7 @@ const dataVersion = () => pageDataSignature(['household']);
 let version = dataVersion();
 let page = 0, revision = 0;
 const scope = createRecordScope(clear => {
+  orderOpen.value = false;
   if (loading.value) version = '';
   if (clear) {
     choosing.value = false;
@@ -108,6 +118,10 @@ const refresh = usePageRefresh(() => load(), {
 });
 onShow(() => !loaded.value || version === dataVersion() ? refresh() : load());
 
+function applyOrder(ids: string[]) {
+  rows.value = orderedItems(rows.value, ids);
+  version = dataVersion();
+}
 function matches(row: Item) {
   if (status.value >= 0 && status.value !== row.status) return false;
   if (selected.value && row.typeId !== selected.value &&
@@ -136,11 +150,13 @@ function open(row?: Item) {
 const listBlocks = useListBlocks();
 </script>
 <template>
-  <MobilePage :scroll-locked="!!preview" :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
+  <MobilePage :scroll-locked="orderOpen || !!preview" :refreshing="refreshing" :reserve-for-floating-action="needsFloatingActionInset(rows.length)" @refresh="pullRefresh" @reachbottom="load(true)">
     <template #header>
       <PageSearch v-model="searchDraft" v-model:open="searchOpen" title="生活用品" label="搜索生活用品" manual back clearable
-        :actions-min-width="spacing.controlMin" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
+        :actions-min-width="spacing.controlMin * 2" :active="!!keyword" @back="uni.navigateBack()" @search="keyword = $event; load()">
         <template #trailing-actions>
+          <MobileButton navigation label="调整生活用品顺序" icon="lucide:list-ordered" variant="ghost"
+            :disabled="loading || loadingMore || !!error || rows.length < 2" @click="searchOpen = false; orderOpen = true" />
           <FilterTrigger navigation label="筛选" :open="choosing" :active="activeFilters.length > 0"
             :disabled="!loaded" @click="searchOpen = false; choosing = true" />
         </template>
@@ -191,6 +207,11 @@ const listBlocks = useListBlocks();
       </PageState>
     </view>
     <template #fixed>
+      <ModalMotion>
+        <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整生活用品顺序" resource="/household/items"
+          :rows="orderRows(rows, '/household/items')" :has-more="more" :loading="loadingMore" :error="moreError" @more="load(true, $event)"
+          @ordered="applyOrder" @close="orderOpen = false" />
+      </ModalMotion>
       <FloatingActionButton v-if="loaded && !choosing" @click="open()" />
       <ModalMotion>
         <HouseholdCategoryPicker v-if="choosing" :types="types" filter :status="status"

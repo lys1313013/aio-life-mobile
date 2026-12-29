@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
+import { orderedItems, orderRows } from '../../services/item-order.ts';
+import ModalMotion from '../../components/ModalMotion.uvue';
 import { usePagerPanes } from '../../services/list-blocks.ts';
 import DeviceCover from './DeviceCover.uvue';
 import DeviceWaterfall from './DeviceWaterfall.uvue';
@@ -38,7 +41,13 @@ import type { DeviceStatisticsVO } from '../../services/api-payload.ts';
 import { goodsCardWidth, useGoodsGrid } from './services/goods-grid.ts';
 const pager = ref(null);
 const { preview, backFromPhoto } = usePhotoPreview(() => pager.value?.ignoreClick());
-onBackPress(event => event.from === 'backbutton' && backFromPhoto());
+const orderOpen = ref(false);
+const orderPanel = ref(null);
+onBackPress(event => {
+  if (event.from !== 'backbutton') return false;
+  if (orderOpen.value) { orderPanel.value?.close(); return true; }
+  return backFromPhoto();
+});
 const { columns, width } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
 const types = ref<any[]>([]),
@@ -72,6 +81,11 @@ const pages = ref<Record<string, DevicePage>>({ '': emptyPage() });
 const activeState = computed(() => pages.value[typeFilter.value]);
 const loading = computed(() => optionsLoading.value || !!activeState.value?.loading);
 const loaded = computed(() => !!activeState.value?.loaded);
+const canOrder = computed(() => {
+  const state = activeState.value;
+  return !!state?.loaded && !state.stale && !state.loading && !state.moreLoading && !state.error
+    && keyword.value.trim() === queryKeyword.value && state.rows.length > 1;
+});
 const error = computed(() => optionsError.value || activeState.value?.error || '');
 const visible = ref(true);
 // 「全部」和分类页可能同时展示同一附件。只同步手动重试，下载由 useImageSource 合并。
@@ -107,7 +121,7 @@ watch(availableTypes, (options) => {
 });
 const activePage = computed(() => Math.max(0, typeTabs.value.findIndex(type => type.id === typeFilter.value)));
 const typeMotion = reactive({ progress: null as number | null });
-const pagingDisabled = computed(() => !!preview.value || filtersOpen.value);
+const pagingDisabled = computed(() => orderOpen.value || !!preview.value || filtersOpen.value);
 function updatePagerHeight() {
   pager.value?.measure();
 }
@@ -127,6 +141,7 @@ onLoad((options) => {
   requestedCreate = options?.create === '1';
 });
 const scope = createRecordScope((clear) => {
+  orderOpen.value = false;
   visible.value = false;
   clearTimeout(searchTimer);
   if (clear) {
@@ -224,7 +239,7 @@ async function loadOptions(current: number) {
     );
     if (!alive || current !== generation) return;
     types.value = typeDict.dictDetailList || [];
-    statuses.value = statusDict.dictDetailList || [];
+    statuses.value = statusDict?.dictDetailList || [];
   } catch (e) {
     if (e.name !== 'PageInactiveError' && current === generation) optionsError.value = e.message;
   } finally {
@@ -319,6 +334,14 @@ async function load(refresh = false, filtering = false) {
   await Promise.all(requests);
   if (current === generation) refreshing.value = false;
 }
+function applyOrder(ids: string[]) {
+  for (const [id, state] of Object.entries(pages.value)) {
+    const rows = orderedItems(state.rows, ids);
+    // 切换分类时可能尚有旧续页在途，替换状态对象让旧请求无法写回。
+    pages.value[id] = { ...state, rows, loading: false, moreLoading: false,
+      stale: id !== typeFilter.value && (state.stale || state.loading || state.hasMore) };
+  }
+}
 function openFilters() {
   filterDraft.value = { ...filters.value };
   filtersOpen.value = true;
@@ -356,17 +379,27 @@ function open(item = null) {
   });
 }
 const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(devicePages, activePage, page => page.id);
+function openOrder() {
+  if (sortParam.value) {
+    uni.showToast({ title: '请先在筛选中取消价格或喜爱度排序', icon: 'none' });
+    return;
+  }
+  searchOpen.value = false;
+  orderOpen.value = true;
+}
 </script>
 <template>
   <MobilePage paged>
     <template #header>
       <PageSearch title="设备" back label="搜索设备" v-model="keyword" v-model:open="searchOpen"
-        :actions-min-width="spacing.controlMin" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
+        :actions-min-width="spacing.controlMin * 2" @dismiss="keyword = ''" @layout="updatePagerHeight" @back="uni.navigateBack()">
         <template #actions>
           <LoadingIndicator v-if="loaded && loading && !refreshing" compact class="device-update-progress" label="正在更新设备" />
           <MobileButton navigation v-else-if="statisticsError && !statisticsLoading" label="重试设备统计" icon="lucide:rotate-cw" variant="ghost" @click="loadStatistics" />
         </template>
         <template #trailing-actions>
+          <MobileButton navigation label="调整设备顺序" icon="lucide:list-ordered" variant="ghost"
+            :disabled="!canOrder" @click="openOrder" />
           <FilterTrigger navigation label="筛选设备" :open="filtersOpen" :active="hasFilters" @click="openFilters" />
         </template>
       </PageSearch>
@@ -446,6 +479,11 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
        </view
   >
     <template #fixed>
+      <ModalMotion>
+        <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整设备顺序" resource="/device"
+          :rows="orderRows(activeState?.rows || [], '/device')" :has-more="activeState?.hasMore" :loading="activeState?.moreLoading" :error="activeState?.moreError" @more="loadMore(activePage, $event)"
+          @ordered="applyOrder" @close="orderOpen = false" />
+      </ModalMotion>
       <FilterSheet :open="filtersOpen" :error="filterError"
         @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <view class="device-filter-sort ui-row">

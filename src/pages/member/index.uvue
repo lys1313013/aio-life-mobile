@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
+import { orderedItems, orderRows } from '../../services/item-order.ts';
+import MobileButton from '../../components/MobileButton.uvue';
+import ModalMotion from '../../components/ModalMotion.uvue';
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import PagerTabs from '../../components/PagerTabs.uvue';
 import ListBlock from '../../components/ListBlock.uvue';
@@ -8,7 +12,7 @@ import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageHeader from '../../components/PageHeader.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
@@ -28,6 +32,13 @@ import {
   fetchMembers,
   fetchMemberStats,
 } from './services/member.ts';
+const orderOpen = ref(false);
+const orderPanel = ref(null);
+onBackPress(event => {
+  if (event.from !== 'backbutton' || !orderOpen.value) return false;
+  orderPanel.value?.close();
+  return true;
+});
 const pager = ref(null);
 const categoryMotion = reactive({ progress: null as number | null });
 const loaded = ref(false);
@@ -42,14 +53,11 @@ const statusCodes = ['active', 'expiring', 'expired'],
   statusLabels = ['生效中', '即将到期', '已过期'];
 const selectedCategory = ref(''), includeExpired = ref(false);
 function categoryOf(item) { return categories.includes(item.category) ? item.category : 'other'; }
-// 全部与各分类使用相同顺序。一次排序后分组，每个分类独立保留触底展开进度。
+// 保留服务端顺序，各分类独立保留触底展开进度。
 const batch = 20;
 const limits = ref<Record<string, number>>({});
 const grouped = computed(() => {
-  const all = rows.value.filter(item => includeExpired.value || item.status !== 'expired').sort((a, b) =>
-    Number(b.isPinned === 1) - Number(a.isPinned === 1) ||
-    Number(a.status === 'expired') - Number(b.status === 'expired') ||
-    Number(a.remainingDays == null) - Number(b.remainingDays == null) || Number(a.remainingDays) - Number(b.remainingDays));
+  const all = rows.value.filter(item => includeExpired.value || item.status !== 'expired');
   const groups = new Map<string, MembershipVO[]>([['', all]]);
   for (const item of all) {
     const key = categoryOf(item);
@@ -58,6 +66,10 @@ const grouped = computed(() => {
   }
   return groups;
 });
+const orderMembers = computed(() => grouped.value.get(selectedCategory.value) || []);
+function applyOrder(ids: string[]) {
+  rows.value = orderedItems(rows.value, ids);
+}
 const categoryTabs = computed(() => [
   { value: '', label: '全部', count: grouped.value.get('')!.length },
   ...categories.filter(key => grouped.value.has(key)).map(value => ({
@@ -97,6 +109,7 @@ function more(index: number) {
   if (tab && limits.value[tab.value] < tab.count) limits.value[tab.value] += batch;
 }
 const scope = createRecordScope((clearData) => {
+  orderOpen.value = false;
   if (clearData) {
     selectedCategory.value = '';
     includeExpired.value = false;
@@ -181,12 +194,17 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 <template>
   <MobilePage paged>
     <template #header>
-      <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
+      <PageHeader title="订阅" :back="true" :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+        <template #actions>
+          <MobileButton navigation label="调整订阅顺序" icon="lucide:list-ordered" variant="ghost"
+            :disabled="loading || !!error || orderMembers.length < 2" @click="orderOpen = true" />
+        </template>
+      </PageHeader>
     </template>
     <view class="member-page ui-page-body">
       <PagerTabs label="会员分类" id-prefix="member-category" item-class="member-category-tab" :items="categoryTabs"
         :current="categoryIndex" :motion="categoryMotion" :loading="loading && !loaded" @change="selectCategory" />
-      <CategoryPager ref="pager" windowed track-progress local-paging reserve-for-floating-action
+      <CategoryPager ref="pager" :disabled="orderOpen" windowed track-progress local-paging reserve-for-floating-action
         @gridscroll="pagerScroll" @settled="pagerSettled"
         :items="pagerItems" :current="categoryIndex" :refreshing="refreshing"
         @progress="categoryMotion.progress = $event"
@@ -296,6 +314,10 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
       </CategoryPager>
     </view>
     <template #fixed>
+      <ModalMotion>
+        <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整订阅顺序" resource="/membership"
+          :rows="orderRows(orderMembers, '/membership')" @ordered="applyOrder" @close="orderOpen = false" />
+      </ModalMotion>
       <FloatingActionButton label="新增订阅" :disabled="loading" @click="open()" />
     </template>
   </MobilePage>

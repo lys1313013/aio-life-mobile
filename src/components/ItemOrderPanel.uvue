@@ -1,0 +1,223 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import AdaptiveModal from './AdaptiveModal.uvue'
+import AppIcon from './AppIcon.uvue'
+import LoadMore from './LoadMore.uvue'
+import MobileButton from './MobileButton.uvue'
+import { canMove, moveItem, type OrderResource, type OrderRow } from '../services/item-order.ts'
+import { createScrollLower } from '../services/scroll-lower.ts'
+import { session } from '../services/session.ts'
+import { themeClass } from '../services/theme.ts'
+import { useWindowResize } from '../services/window-resize.ts'
+import spacing from '../styles/spacing.json'
+
+const props = defineProps<{
+  label: string
+  resource: OrderResource
+  rows: OrderRow[]
+  loading?: boolean
+  hasMore?: boolean
+  error?: string
+}>()
+const emit = defineEmits(['close', 'more', 'ordered'])
+const instance = getCurrentInstance()
+const modal = ref(null)
+const rowHeight = spacing.controlMin + 2 * spacing.inline
+const panelHeight = computed(() => 2 * spacing.modal + spacing.controlMin + Math.min(props.rows.length, 10) * rowHeight
+  + (props.hasMore ? spacing.controlMin : 0))
+const preview = shallowRef<OrderRow[] | null>(null)
+const items = computed(() => preview.value ?? props.rows)
+const saving = ref('')
+const from = ref(-1), target = ref(-1), offset = ref(0), scrollTop = ref(0)
+const dragging = computed(() => from.value >= 0)
+const blocked = computed(() => !!saving.value || !!props.loading)
+let currentScroll = 0, initialScroll = 0, startY = 0, lastY = 0, revision = 0
+let autoScroll: ReturnType<typeof setInterval> | null = null
+let pendingMore = false
+const bottom = createScrollLower()
+
+function close() {
+  if (!saving.value && !dragging.value) modal.value?.close()
+}
+defineExpose({ close })
+
+function cancel() {
+  revision++
+  if (autoScroll) clearInterval(autoScroll)
+  autoScroll = null
+  from.value = target.value = -1
+  offset.value = 0
+  // #ifdef WEB
+  window.removeEventListener('mousemove', move)
+  window.removeEventListener('mouseup', finish)
+  window.removeEventListener('blur', cancel)
+  // #endif
+}
+useWindowResize(() => { if (dragging.value) cancel() })
+onUnmounted(cancel)
+watch(() => props.rows, (rows, old) => {
+  if (dragging.value && (rows.length !== old.length || rows.some((row, i) => row.id !== old[i].id))) cancel()
+})
+watch(() => session.token, () => { cancel(); emit('close') })
+
+function loadMore(retry = false) {
+  if (!props.hasMore || props.loading || (props.error && !retry)) return
+  if (dragging.value || saving.value) { pendingMore = true; return }
+  pendingMore = false
+  emit('more', retry)
+}
+function update() {
+  if (!dragging.value) return
+  const distance = lastY - startY + currentScroll - initialScroll
+  const index = Math.max(0, Math.min(items.value.length - 1, from.value + Math.round(distance / rowHeight)))
+  target.value = canMove(items.value, from.value, index) ? index : from.value
+  offset.value = Math.max(-from.value * rowHeight, Math.min(distance, (items.value.length - 1 - from.value) * rowHeight))
+}
+function scroll(event) {
+  currentScroll = event.detail.scrollTop
+  if (bottom.scroll(event)) loadMore()
+  update()
+}
+function lower() {
+  if (bottom.lower()) loadMore()
+}
+function start(index: number, event) {
+  if (event.touches?.length > 1) { if (dragging.value) cancel(); return }
+  if (blocked.value || dragging.value) return
+  // #ifdef WEB
+  if (event.type === 'mousedown') {
+    if (event.button !== 0 || event.sourceCapabilities?.firesTouchEvents) return
+    event.preventDefault()
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', finish)
+    window.addEventListener('blur', cancel)
+  }
+  // #endif
+  startY = lastY = (event.touches?.[0] ?? event).clientY
+  scrollTop.value = initialScroll = currentScroll
+  from.value = target.value = index
+  const current = ++revision
+  uni.createSelectorQuery().in(instance?.proxy).select('.order-scroll').boundingClientRect(rect => {
+    if (revision !== current || !rect || Array.isArray(rect)) return
+    const max = Math.max(0, items.value.length * rowHeight - rect.height)
+    autoScroll = setInterval(() => {
+      const step = lastY < rect.top + spacing.controlMin ? -spacing.inline
+        : lastY > rect.bottom - spacing.controlMin ? spacing.inline : 0
+      if (step) scrollTop.value = Math.max(0, Math.min(max, currentScroll + step))
+    }, 40)
+  }).exec()
+}
+function move(event) {
+  if (!dragging.value) return
+  if (event.touches?.length > 1) { cancel(); return }
+  lastY = (event.touches?.[0] ?? event).clientY
+  update()
+}
+async function finish(event) {
+  if (!dragging.value) return
+  const point = event.changedTouches?.[0] ?? event
+  if (Number.isFinite(point.clientY)) { lastY = point.clientY; update() }
+  const source = from.value, destination = target.value
+  cancel()
+  const current = revision
+  // 微信先清除原节点的拖动态，再按字符串 key 更新顺序。
+  if (instance?.proxy) await instance.proxy.$nextTick()
+  else await nextTick()
+  if (current !== revision) return
+  if (source !== destination) await save(source, destination)
+  else if (pendingMore) loadMore()
+}
+
+async function save(source: number, destination: number) {
+  if (blocked.value || dragging.value || !canMove(props.rows, source, destination)) return
+  const rows = [...props.rows]
+  const item = rows[source], targetId = rows[destination].id
+  const current = revision
+  rows.splice(source, 1)
+  rows.splice(destination, 0, item)
+  preview.value = rows
+  saving.value = item.id
+  try {
+    const ids = await moveItem(props.resource, { id: item.id, targetId, after: destination > source })
+    if (current === revision) emit('ordered', ids)
+  } catch (error) {
+    if (current === revision) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' })
+  } finally {
+    preview.value = null
+    saving.value = ''
+    if (current === revision && pendingMore) loadMore()
+  }
+}
+function rowStyle(index: number) {
+  let delta = 0
+  if (index === from.value) delta = offset.value
+  else if (index > from.value && index <= target.value) delta = -rowHeight
+  else if (index < from.value && index >= target.value) delta = rowHeight
+  return { transform: 'translateY(' + delta + 'px)', zIndex: index === from.value ? 1 : 0 }
+}
+</script>
+
+<template>
+  <AdaptiveModal ref="modal" fill plain :label="label" :busy="!!saving || dragging" :max-width="480" :fill-max-height="panelHeight" @close="emit('close')">
+    <view class="order-head">
+      <text class="order-hint" :class="themeClass('order-hint')">{{ saving ? '保存中' : '拖动左侧手柄，松开即保存' }}</text>
+      <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" :interaction-locked="!!saving" @click="close" />
+    </view>
+    <scroll-view class="order-scroll" direction="vertical" scroll-y enhanced :scroll-top="scrollTop" :show-scrollbar="false"
+      @scroll="scroll" @scrolltolower="lower">
+      <view v-for="(row, index) in items" :key="row.id" class="order-row" :aria-busy="saving === row.id"
+        :class="[themeClass('order-row'), { 'order-dragging': from === index }]" :style="rowStyle(index)">
+        <button class="order-handle" hover-class="none" role="button" :aria-label="'拖动排序：' + row.name"
+          @touchstart.stop="start(index, $event)" @touchmove.stop.prevent="move" @touchend.stop="finish" @touchcancel.stop="cancel"
+          @mousedown="start(index, $event)" @keydown.up.stop.prevent="save(index, index - 1)" @keydown.down.stop.prevent="save(index, index + 1)">
+          <AppIcon name="lucide:grip-vertical" :size="24" />
+        </button>
+        <view class="order-label">
+          <text class="order-name" :class="themeClass('order-name')" :max-lines="1">{{ row.name }}</text>
+          <text v-if="row.detail" class="order-detail" :class="themeClass('order-detail')" :max-lines="1">{{ row.detail }}</text>
+        </view>
+        <view v-if="row.isPinned === 1" role="img" aria-label="已固定"><AppIcon name="lucide:pin" :size="16" /></view>
+        <MobileButton :label="'上移：' + row.name" icon="ant-design:arrow-up-outlined" variant="ghost"
+          :disabled="!canMove(items, index, index - 1)" :interaction-locked="blocked || dragging" @click="save(index, index - 1)" />
+        <MobileButton :label="'下移：' + row.name" icon="ant-design:arrow-down-outlined" variant="ghost"
+          :disabled="!canMove(items, index, index + 1)" :interaction-locked="blocked || dragging" @click="save(index, index + 1)" />
+      </view>
+      <LoadMore :loading="loading" :has-more="hasMore" :error="error" @load="loadMore(true)" />
+    </scroll-view>
+  </AdaptiveModal>
+</template>
+
+<style scoped lang="scss">
+@use '../styles/spacing-tokens' as *;
+@use '../styles/platform' as *;
+@use '../styles/theme-tokens' as *;
+@use '../styles/typography' as *;
+.order-head, .order-row { display: flex; flex-direction: row; align-items: center; }
+.order-head { flex-shrink: 0; justify-content: space-between; min-height: $space-controlMin; }
+.order-hint { @include type-style('body'); color: $theme-text-secondary-light; }
+.order-scroll { flex: 1; height: 0; }
+.order-row { position: relative; height: $space-controlMin + 2 * $space-inline; border-radius: 10px; background-color: $theme-surface-light; }
+.order-row-dark { background-color: $theme-surface-dark; }
+.order-dragging { box-shadow: 0 2px 12px rgba(0,0,0,.16); }
+.order-handle {
+  @include button-background(transparent);
+  width: $space-controlMin;
+  height: $space-controlMin;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  @include borderless-button;
+}
+.order-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.order-name { @include type-style('body-strong'); color: $theme-navigation-light; }
+.order-name-dark { color: $theme-navigation-dark; }
+.order-detail { @include type-style('caption'); color: $theme-text-secondary-light; }
+.order-hint-dark, .order-detail-dark { color: $theme-text-secondary-dark; }
+/* #ifdef WEB */
+.order-handle { touch-action: none; cursor: grab; user-select: none; }
+.order-name, .order-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* #endif */
+</style>

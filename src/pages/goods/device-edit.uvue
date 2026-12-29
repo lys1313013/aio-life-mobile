@@ -93,7 +93,7 @@ async function loadOptions(current = generation) {
     const [typeDict, statusDict] = await scope.wait(fetchDeviceEditorOptions());
     if (current !== generation) return;
     types.value = typeDict.dictDetailList || [];
-    statuses.value = statusDict.dictDetailList || [];
+    statuses.value = statusDict?.dictDetailList || [];
     // 只补新增记录的默认分类，不重建表单或覆盖用户已输入内容。
     if (form.value && !form.value.id && !form.value.type) form.value.type = types.value[0]?.id || '';
   } catch (error) {
