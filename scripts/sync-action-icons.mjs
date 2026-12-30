@@ -17,7 +17,7 @@ const names = new Set([
   'ant-design:import-outlined', 'ant-design:tags-outlined', 'ant-design:unlock-outlined',
   'ant-design:zoom-in-outlined', 'ant-design:zoom-out-outlined',
   'ant-design:border-outlined', 'ant-design:check-square-filled', 'ant-design:check-square-outlined',
-  'lucide:list-ordered',
+  'ant-design:check-circle-outlined', 'ant-design:clock-circle-outlined', 'ant-design:loading-outlined',
 ])
 // 保留公共操作图标集合中的导航图形；底栏使用独立手绘源文件。
 const tabs = { 'home-house': 'lucide:house', time: 'lucide:clock', life: 'lucide:layout-grid', profile: 'lucide:user' }
@@ -71,7 +71,7 @@ icons['aio:search'] = {
   body: '<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
     '<circle cx="9.65" cy="9.65" r="7.85"/><path d="M15.2 15.2L20.2 20.2"/></g>',
 }
-// 调整顺序使用右下角单勾，区别于多选入口的左侧双勾。
+// 排序设置和调整顺序共用右下角单勾，区别于多选入口的左侧双勾。
 icons['aio:list-check'] = {
   width: 24,
   height: 24,

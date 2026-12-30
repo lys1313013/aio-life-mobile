@@ -32,7 +32,7 @@ test('顶部导航和编辑页使用自绘搜索、通用编辑、调整顺序�
         assert.ok(attrs.navigation, `${location} 缺少 navigation`);
         for (const name of String(attrs.icon || attrs.name).match(/[\w-]+:[\w-]+/g) || []) {
           assert.notEqual(name, 'lucide:search', location);
-          if (/^调整.+顺序$/.test(attrs.label)) assert.equal(name, 'aio:list-check', location);
+          if (/^调整.+顺序$/.test(attrs.label) || attrs.label === '排序设置') assert.equal(name, 'aio:list-check', location);
           else if (name === 'aio:edit-square') assert.equal(file, 'pages/goods/wardrobe-outfit.uvue', location);
           else if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
           assert.match(icons[name]?.body || '', /stroke-width=/, `${location} ${name}`);
@@ -43,6 +43,18 @@ test('顶部导航和编辑页使用自绘搜索、通用编辑、调整顺序�
     for (const node of parse(source).descriptor.template.ast.children) check(node, false);
   }
   assert.deepEqual(timeToolIcons, ['lucide:clock', 'lucide:layout-grid', 'ant-design:filter-outlined']);
+});
+
+test('字典排序与导航栏调整顺序共用唯一的右下角单勾图标', () => {
+  const { icons } = read('catalog.generated');
+  const sortIcon = icons['aio:list-check'];
+  assert.ok(sortIcon?.body);
+  assert.equal(Object.values(icons).filter(icon => icon.body === sortIcon.body).length, 1);
+  assert.equal(icons['lucide:list-ordered'], undefined);
+  const admin = readFileSync(new URL('../src/pages/admin/index.uvue', import.meta.url), 'utf8');
+  assert.match(admin, /<MobileButton\b[^>]*navigation[^>]*label="排序设置"[^>]*icon="aio:list-check"/);
+  const panel = readFileSync(new URL('../src/pages/admin/DictListPanel.uvue', import.meta.url), 'utf8');
+  assert.match(panel, /<button\b[^>]*aria-label="排序设置"[^>]*>\s*<AppIcon\b[^>]*name="aio:list-check"/);
 });
 
 test('搭配名称和正文编辑操作使用方框细笔，保留动态分类可选的原图标', () => {
