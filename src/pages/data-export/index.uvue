@@ -12,9 +12,12 @@ import AppIcon from "../../components/AppIcon.uvue";
 import LoadMore from "../../components/LoadMore.uvue";
 import FormActions from "../../components/FormActions.uvue";
 import FormField from "../../components/FormField.uvue";
+import FormSkeleton from "../../components/FormSkeleton.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import NumericPasswordPad from "../../components/NumericPasswordPad.uvue";
+import { fetchUser } from "../../services/api.ts";
 import { useModalInput } from "../../services/modal-keyboard.ts";
+import { pushPage } from "../../services/page-push.ts";
 import { session } from "../../services/session.ts";
 import { themeClass } from "../../services/theme.ts";
 import * as api from "./service.ts";
@@ -27,6 +30,9 @@ const selected = ref<string[]>([]);
 const password = ref("");
 const target = ref<ExportJob | null>(null);
 const verifying = ref(false);
+const checkingPassword = ref(false);
+const passwordCheckError = ref("");
+let passwordCheckId = 0;
 const verifyModal = ref<{ close: () => void } | null>(null);
 const modalInput = useModalInput({ selector: ".export-input" });
 const expanded = ref(false);
@@ -47,6 +53,10 @@ const active = computed(() =>
   jobs.value.some((job) => ["QUEUED", "RUNNING"].includes(job.status)),
 );
 const multipleFiles = computed(() => jobs.value.filter(downloadable).length > 1);
+// 目录返回 PASSWORD 只表示没有二级密码，微信账号可能也未设置登录密码。
+const needsPasswordSetup = computed(
+  () => catalog.value?.verificationMethod === "PASSWORD" && session.user?.hasPassword === false,
+);
 const canCreate = computed(
   () =>
     selected.value.length > 0 &&
@@ -155,6 +165,9 @@ function statusClasses(job: ExportJob) {
   return [tone, themeClass(tone)];
 }
 function closeVerification() {
+  passwordCheckId++;
+  checkingPassword.value = false;
+  passwordCheckError.value = "";
   verifying.value = false;
   password.value = "";
   errorText.value = "";
@@ -165,9 +178,27 @@ function verify(job: ExportJob | null = null) {
   verifying.value = true;
   password.value = "";
   errorText.value = "";
+  if (catalog.value?.verificationMethod === "PASSWORD" && !session.user?.hasPassword)
+    checkPasswordStatus();
+}
+async function checkPasswordStatus() {
+  if (checkingPassword.value) return;
+  const id = ++passwordCheckId;
+  checkingPassword.value = true;
+  passwordCheckError.value = "";
+  try {
+    await fetchUser(() => id === passwordCheckId);
+  } catch (error) {
+    if (id === passwordCheckId) passwordCheckError.value = error.message || "无法确认密码状态，请重试";
+  } finally {
+    if (id === passwordCheckId) checkingPassword.value = false;
+  }
+}
+function openPasswordSettings() {
+  pushPage({ url: "/pages/profile-settings/security" });
 }
 async function submit() {
-  if (!password.value || busy.value) return;
+  if (needsPasswordSetup.value || !password.value || busy.value) return;
   const version = revision,
     token = session.token;
   const job = target.value;
@@ -232,9 +263,8 @@ function reset() {
   quota.value = null;
   jobs.value = [];
   selected.value = [];
-  password.value = "";
   busy.value = "";
-  verifying.value = false;
+  closeVerification();
   loading.value = false;
   page.value = 1;
   total.value = 0;
@@ -242,7 +272,6 @@ function reset() {
   nextPageError.value = "";
   exhausted.value = false;
   loadError.value = "";
-  errorText.value = "";
   appending.value = false;
 }
 watch(
@@ -261,10 +290,9 @@ onHide(() => {
   revision++;
   pendingChange.value = null;
   stop();
-  password.value = "";
   loading.value = false;
   busy.value = "";
-  verifying.value = false;
+  if (verifying.value) closeVerification();
 });
 onUnload(() => {
   visible = false;
@@ -366,12 +394,16 @@ onUnload(() => {
     <template #fixed>
       <ModalMotion>
         <AdaptiveModal v-if="verifying" ref="verifyModal" label="验证导出身份" :busy="!!busy"
+          :loading="checkingPassword" :load-error="passwordCheckError" @retry="checkPasswordStatus"
           :max-width="catalog?.verificationMethod === 'SECONDARY_PASSWORD' ? 320 : 420" dense @close="closeVerification">
+          <template #loading><FormSkeleton :rows="['section', 'text']" label="正在确认密码状态" /></template>
           <NumericPasswordPad v-if="catalog?.verificationMethod === 'SECONDARY_PASSWORD'" v-model="password"
+            :title="target ? '下载 · 二级密码' : '生成 Excel · 二级密码'"
             :busy="!!busy" :error="errorText" @update:modelValue="errorText = ''" @submit="submit" />
           <template v-else>
             <text class="export-title ui-mb-section" :class="themeClass('ink')">{{ target ? '验证身份并下载' : '验证身份并生成 Excel' }}</text>
-            <FormField label="登录密码" :error="errorText">
+            <text v-if="needsPasswordSetup" class="export-option ui-mb-section" :class="themeClass('ink')">当前账号还没有登录密码。请先到「菜单锁」设置二级密码，再返回验证。无需锁定菜单。</text>
+            <FormField v-else label="登录密码" :error="errorText">
               <input v-model="password" class="export-input" :class="themeClass('export-input')" password
                 :adjust-position="modalInput.adjustPosition" :always-embed="modalInput.alwaysEmbed"
                 @touchstart="modalInput.touch" @focus="modalInput.focus" @blur="modalInput.blur"
@@ -379,7 +411,8 @@ onUnload(() => {
             </FormField>
             <FormActions>
               <MobileButton label="取消" variant="quiet" :disabled="!!busy" @click="verifyModal?.close()" />
-              <MobileButton prevent-repeat label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
+              <MobileButton v-if="needsPasswordSetup" prevent-repeat label="去设置二级密码" @click="openPasswordSettings" />
+              <MobileButton v-else prevent-repeat label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
             </FormActions>
           </template>
         </AdaptiveModal>

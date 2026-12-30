@@ -16,7 +16,7 @@ async function setup(page, remaining = 5, jobs = []) {
     const req = route.request(); const path = new URL(req.url()).pathname; const method = req.method();
     let data = dashboardFixture(path);
     if (path === '/api/auth/login') data = { accessToken: 'export-fixture' };
-    if (path === '/api/user/info') data = { id: '9223372036854775807', accountUsername: 'fixture', nickname: '测试用户' };
+    if (path === '/api/user/info') data = { id: '9223372036854775807', accountUsername: 'fixture', nickname: '测试用户', hasPassword: true, wechatBound: false };
     if (path === '/api/me/data-exports/catalog') data = state.catalog;
     if (path === '/api/me/data-exports/quota') data = { remaining: state.remaining, limit: 5, month: '2026-10' };
     if (path === '/api/me/data-exports/authorizations') {
@@ -118,4 +118,76 @@ test('核验失败不建单，正确核验后携带凭证和幂等键，排队�
 test('月额度用完禁用生成', async ({ page }) => {
   await setup(page, 0);
   await expect(page.getByRole('button', { name: '生成 Excel', exact: true })).toBeDisabled();
+});
+
+test('微信账号没有密码时引导设置二级密码，返回后仍需独立验证导出', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem('aio-life-mobile.access-token.v1', 'export-wechat-fixture');
+    localStorage.setItem('aio-life-mobile.theme.v1', 'dark');
+  });
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const job = { id: '9223372036854775806', status: 'SUCCEEDED', createTime: '2026-10-25 12:00:00',
+    expiresAt: '2026-10-26 12:00:00', artifactStatus: 'AVAILABLE', rowCount: 12 };
+  let secondary = false;
+  let unavailable = true;
+  const checks = [];
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/all': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/user/info': () => unavailable ? { json: { code: 4001, message: '账号信息暂不可用' } }
+      : ok({ id: '42', accountUsername: 'wechat-fixture', wechatBound: true, hasPassword: false }),
+    'GET /api/me/data-exports/catalog': () => ok({
+      verificationMethod: secondary ? 'SECONDARY_PASSWORD' : 'PASSWORD', version: 'v1', artifactHours: 24,
+      datasets: [{ key: 'user', title: '个人资料', state: 'AVAILABLE' }], exclusions: [],
+    }),
+    'GET /api/me/data-exports/quota': ok({ remaining: 5, limit: 5, month: '2026-10' }),
+    'GET /api/me/data-exports': ok({ items: [job], total: 1 }),
+    'GET /api/auth/secondary-password/status': () => ok({ hasPassword: secondary }),
+    'PUT /api/auth/secondary-password': request => {
+      expect(request.postDataJSON()).toEqual({ password: '0012' });
+      secondary = true;
+      return ok(null);
+    },
+    'POST /api/me/data-exports/authorizations': request => {
+      checks.push(request.postDataJSON());
+      return { status: 403, json: { code: 4001, message: '二级密码错误' } };
+    },
+  });
+  await page.goto('/#/pages/data-export/index');
+  const button = (root, name) => root.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog', { name: '验证导出身份', exact: true });
+  await button(page, '生成 Excel').click();
+  await expect(dialog).toContainText('账号信息暂不可用');
+  unavailable = false;
+  await button(dialog, '重试').click();
+  await expect(dialog).toContainText('验证身份并生成 Excel');
+  await expect(dialog).toContainText('设置二级密码');
+  await expect(dialog.locator('input')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('export-no-password-dark.png') });
+  await button(dialog, '取消').click();
+  await expect(dialog).toBeHidden();
+  await button(page, '下载').click();
+  await expect(dialog).toContainText('验证身份并下载');
+  await expect(dialog.locator('input')).toHaveCount(0);
+  await button(dialog, '去设置二级密码').click();
+  await button(page, '设置二级密码').click();
+  const editor = page.getByRole('dialog', { name: '二级密码', exact: true });
+  for (const title of ['设置数字二级密码', '再次输入密码']) {
+    await expect(editor).toContainText(title);
+    await editor.locator('input').fill('0012');
+    await button(editor, '确认密码').click();
+  }
+  await expect(button(page, '修改二级密码')).toBeVisible();
+  const catalog = page.waitForResponse(response => new URL(response.url()).pathname === '/api/me/data-exports/catalog');
+  await button(page, '返回').click();
+  await catalog;
+  await button(page, '下载').click();
+  await expect(dialog).toContainText('下载 · 二级密码');
+  expect(checks).toEqual([]);
+  await dialog.locator('input').fill('0013');
+  await button(dialog, '确认密码').click();
+  await expect(dialog.getByRole('alert')).toHaveText('二级密码错误');
+  expect(checks).toEqual([{ purpose: 'DOWNLOAD', jobId: job.id, password: '0013' }]);
 });
