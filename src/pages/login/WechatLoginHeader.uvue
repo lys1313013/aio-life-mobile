@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import AppIcon from '../../components/AppIcon.uvue'
 import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts'
 import { useWindowResize } from '../../services/window-resize.ts'
 import spacing from '../../styles/spacing.json'
 
-const props = defineProps<{ spacerOnly: boolean }>()
+const props = defineProps<{ spacerOnly: boolean; registration?: boolean; busy?: boolean }>()
+const emit = defineEmits(['back'])
 
 function measure() {
   return navigationLayout(uni.getWindowInfo(), readNavigationCapsule(), spacing, props.spacerOnly)
@@ -23,7 +25,11 @@ const barStyle = computed(() => ({
 
 <template>
   <view :style="{ height: barStyle.height }" class="brand-placeholder">
-    <view v-if="!spacerOnly" class="brand-bar" :style="barStyle">
+    <view v-if="!spacerOnly" class="brand-bar" :class="{ 'registration-bar': registration }" :style="barStyle">
+      <button v-if="registration" class="registration-back" hover-class="none" role="button" aria-label="返回微信登录"
+        :disabled="busy" :aria-disabled="busy" :style="{ height: layout.navigationHeight + 'px' }" @click="emit('back')">
+        <AppIcon navigation appearance="dark" name="lucide:chevron-left" color="#ffffff" />
+      </button>
       <image class="brand-icon" src="/static/login-logo.png" mode="aspectFit" />
       <text class="brand-title">人生仪表盘</text>
     </view>
@@ -33,6 +39,7 @@ const barStyle = computed(() => ({
 <style scoped lang="scss">
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
 .brand-placeholder { flex-shrink: 0; }
 .brand-bar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
@@ -41,4 +48,13 @@ const barStyle = computed(() => ({
 }
 .brand-icon { width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0; }
 .brand-title { @include type-style('title'); color: #f5f6f7; white-space: nowrap; }
+.registration-bar { background-color: transparent; }
+.registration-back {
+  position: absolute; bottom: 0; left: $space-detail;
+  display: flex; align-items: center; justify-content: center;
+  width: $space-controlMin; margin: 0; padding: 0; border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.registration-back:focus-visible { outline: $space-micro solid #fff; outline-offset: -$space-micro; }
 </style>

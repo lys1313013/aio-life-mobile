@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { pushPage } from '../../services/page-push.ts'
 import { buttonLabelClasses } from '../../services/button-label.ts'
-import MobileSwitch from '../../components/MobileSwitch.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import { fetchLegalPolicies, openLegalPolicy, registrationConsent } from '../../services/legal.ts'
 import AppIcon from '../../components/AppIcon.uvue'
@@ -47,6 +46,8 @@ mode.value = 'checking'
 // #endif
 const wechatEnabled = ref(false)
 const wechatRegistrationEnabled = ref(false)
+const isWechatRegistration = computed(() => mode.value === 'register' && wechatRegistrationEnabled.value)
+const showWechatScene = computed(() => isWechatLanding.value || isWechatRegistration.value)
 const wechatCapabilityFailed = ref(false)
 const loginTicket = ref('')
 const ticketExpiresAt = ref(0)
@@ -161,6 +162,20 @@ async function wechatLogin() {
   finally { busy.value = false }
 }
 
+// #ifdef MP-WEIXIN
+function toggleConsent() {
+  if (busy.value) return
+  agreedPolicy.value = !agreedPolicy.value
+  errorText.value = ''
+}
+
+function onConsentKeydown(event) {
+  if (event.key !== ' ' && event.key !== 'Enter') return
+  event.preventDefault?.()
+  if (!event.repeat) toggleConsent()
+}
+// #endif
+
 async function registerWechat() {
   if (busy.value || !wechatRegistrationEnabled.value) return
   errorText.value = ''
@@ -224,13 +239,13 @@ async function setPassword() {
   <!-- #ifdef MP-WEIXIN -->
   <page-meta background-color="#080e17" background-color-top="#080e17" background-color-bottom="#080e17" root-background-color="#080e17" page-style="background-color: #080e17;" />
   <!-- #endif -->
-  <view class="page login-page" :class="[themeClass('login-page'), { 'wechat-landing': isWechatLanding }]">
+  <view class="page login-page" :class="[themeClass('login-page'), { 'wechat-landing': showWechatScene }]">
     <!-- #ifdef MP-WEIXIN -->
-    <view v-if="isWechatLanding" class="login-scene" aria-hidden="true">
-      <image class="login-scene-image" :src="blueHourImage" mode="aspectFill" />
-      <view class="login-scene-shade" />
+    <view v-if="showWechatScene" class="login-scene" aria-hidden="true">
+      <image class="login-scene-image" :class="{ 'registration-image': isWechatRegistration }" :src="blueHourImage" mode="aspectFill" />
+      <view class="login-scene-shade" :class="{ 'registration-shade': isWechatRegistration }" />
     </view>
-    <WechatLoginHeader :spacer-only="isWechatLanding" />
+    <WechatLoginHeader :spacer-only="isWechatLanding" :registration="isWechatRegistration" :busy="busy" @back="switchMode('wechat')" />
     <!-- #endif -->
     <!-- #ifdef APP -->
     <PageHeader title="人生仪表盘">
@@ -251,20 +266,25 @@ async function setPassword() {
     </view>
     <!-- #endif -->
     <!-- #endif -->
-    <view class="login-main" :class="{ 'landing-main': isWechatLanding }">
+    <view class="login-main" :class="{ 'landing-main': isWechatLanding, 'registration-main': isWechatRegistration }">
       <view class="login-content" :class="{ 'landing-content': isWechatLanding }">
         <!-- #ifdef MP-WEIXIN -->
         <view v-if="isWechatLanding" class="landing-intro">
           <text class="landing-title">人生仪表盘</text>
           <text class="landing-subtitle">{{ appSlogan }}</text>
         </view>
+        <view v-else-if="isWechatRegistration" class="registration-intro">
+          <text class="registration-title">创建账号</text>
+          <text v-if="errorText && !policyError" class="registration-subtitle error-text" role="alert">{{ errorText }}</text>
+          <text v-else class="registration-subtitle">注册后可直接用微信登录</text>
+        </view>
         <!-- #endif -->
-        <template v-if="!isWechatLanding">
+        <template v-if="!showWechatScene">
           <text class="login-title ink" :class="themeClass('ink')">{{ mode === 'set-password' ? '设置登录密码' : mode === 'bind' ? '绑定已有账号' : mode === 'register' ? '创建账号' : '欢迎回来' }}</text>
           <text class="login-subtitle muted" :class="themeClass('muted')">{{ mode === 'set-password' ? '设置密码，下次也可使用账号登录。' : mode === 'bind' ? '登录后，将微信绑定到你的账号。' : appSlogan }}</text>
         </template>
 
-        <view class="login-form" :class="{ 'landing-form': isWechatLanding }">
+        <view class="login-form" :class="{ 'landing-form': isWechatLanding, 'registration-form': isWechatRegistration }">
           <!-- #ifdef MP-WEIXIN -->
           <view v-if="isWechatLanding" class="login-methods">
             <button hover-class="none" role="button" aria-label="微信登录" class="primary-button wechat-primary-button" :loading="busy" :disabled="busy || mode === 'checking'" @click="wechatLogin">
@@ -273,19 +293,30 @@ async function setPassword() {
             </button>
             <button hover-class="none" role="button" class="text-button account-action" :disabled="busy" @click="switchMode('password')"><text class="account-action-label">账号密码登录</text></button>
           </view>
-          <view v-if="mode === 'register'">
-            <view v-if="wechatRegistrationEnabled" class="consent-row ui-field-row">
-              <MobileSwitch appearance="dark" :checked="agreedPolicy" :disabled="busy" aria-label="同意隐私政策和服务条款" @change="event => agreedPolicy = event.detail.value" />
-              <text class="consent-label">我已阅读并同意</text>
-              <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="consent-link">隐私政策</text></button>
-              <text class="consent-label">和</text>
-              <button hover-class="none" role="button" class="text-button" aria-label="服务条款" @click="openLegalPolicy('terms')"><text class="consent-link">服务条款</text></button>
+          <view v-if="isWechatRegistration" class="registration-actions">
+            <view v-if="policyError" class="registration-retry">
+              <text class="error-text registration-error" role="alert">{{ policyError }}</text>
+              <MobileButton appearance="dark" label="重新加载协议" variant="quiet" compact :loading="policyLoading" @click="loadPolicy" />
             </view>
+            <button hover-class="none" role="button" class="primary-button wechat-primary-button" aria-label="注册新账号"
+              :loading="busy" :aria-busy="busy" :disabled="busy" :aria-disabled="busy" @click="registerWechat">
+              <AppIcon v-if="!busy" name="ant-design:wechat-outlined" :size="24" color="#242321" />
+              <text class="wechat-primary-label">注册新账号</text>
+            </button>
+            <button hover-class="none" role="button" class="text-button registration-bind" aria-label="已有账号，登录并绑定"
+              :disabled="busy" :aria-disabled="busy" @click="switchMode('bind')">
+              <view class="registration-bind-copy">
+                <text class="registration-bind-title">已有账号，登录并绑定</text>
+                <text class="registration-bind-note">保留原账号的记录和设置</text>
+              </view>
+              <AppIcon name="lucide:chevron-right" appearance="dark" navigation />
+            </button>
+          </view>
+          <view v-else-if="mode === 'register'">
             <text v-if="policyError" class="error-text" :class="themeClass('error-text')" role="alert">{{ policyError }}</text>
             <MobileButton v-if="policyError" appearance="dark" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" />
-            <button hover-class="none" role="button" v-if="wechatRegistrationEnabled" class="primary-button" :loading="busy" :disabled="busy" @click="registerWechat"><text :class="buttonLabelClasses(['primary-button'])">注册新账号</text></button>
-            <text class="wechat-note muted ui-mt-section" :class="themeClass('muted')">{{ wechatRegistrationEnabled ? '已有账号请先登录绑定，保留原有数据。' : '微信注册暂未开放，可先注册账号后绑定微信。' }}</text>
-            <button hover-class="none" role="button" v-if="!wechatRegistrationEnabled" class="primary-button ui-mt-section" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['primary-button ui-mt-section'])">注册账号</text></button>
+            <text class="wechat-note muted ui-mt-section" :class="themeClass('muted')">微信注册暂未开放，可先注册账号后绑定微信。</text>
+            <button hover-class="none" role="button" class="primary-button ui-mt-section" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['primary-button ui-mt-section'])">注册账号</text></button>
             <button hover-class="none" role="button" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('bind')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">已有账号，登录并绑定</text></button>
             <button hover-class="none" role="button" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">返回微信登录</text></button>
           </view>
@@ -332,11 +363,11 @@ async function setPassword() {
             <button hover-class="none" role="button" v-if="wechatEnabled" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">微信登录</text></button>
             <!-- #endif -->
           </view>
-          <view v-if="errorText" class="form-message">
+          <view v-if="errorText && !isWechatRegistration" class="form-message">
             <text class="error-text" role="alert" :class="themeClass('error-text')">{{ errorText }}</text>
           </view>
         </view>
-        <view v-if="mode !== 'register' || !wechatRegistrationEnabled" class="login-policies" :class="{ 'landing-policies': isWechatLanding }" aria-label="隐私与服务协议">
+        <view v-if="!isWechatRegistration" class="login-policies" :class="{ 'landing-policies': isWechatLanding }" aria-label="隐私与服务协议">
           <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="policy-label muted" :class="themeClass('muted')">隐私政策</text></button>
           <!-- #ifdef MP-WEIXIN -->
           <view class="policy-divider" aria-hidden="true" />
@@ -350,6 +381,26 @@ async function setPassword() {
     <text class="login-footer muted" :class="themeClass('muted')">All in One · 人生仪表盘</text>
     <!-- #endif -->
     </scroll-view>
+    <!-- #ifdef MP-WEIXIN -->
+    <view v-if="isWechatRegistration" class="consent-row">
+      <button hover-class="none" class="text-button consent-choice" role="checkbox" aria-role="checkbox"
+        aria-label="同意隐私政策和服务条款" :aria-checked="agreedPolicy" :aria-disabled="busy"
+        :disabled="busy" :tabindex="busy ? -1 : 0"
+        @click="toggleConsent" @keydown="onConsentKeydown">
+        <view class="consent-mark" :class="{ 'consent-mark-checked': agreedPolicy, 'consent-mark-error': errorText && !agreedPolicy }" aria-hidden="true">
+          <view :class="{ 'consent-tick-hidden': !agreedPolicy }">
+            <AppIcon name="lucide:check" :size="14" color="#242321" />
+          </view>
+        </view>
+        <text class="consent-label" :class="{ 'error-text': errorText && !agreedPolicy }">我已阅读并同意</text>
+      </button>
+      <view class="consent-links">
+        <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="consent-link">隐私政策</text></button>
+        <text class="consent-label">和</text>
+        <button hover-class="none" role="button" class="text-button" aria-label="服务条款" @click="openLegalPolicy('terms')"><text class="consent-link">服务条款</text></button>
+      </view>
+    </view>
+    <!-- #endif -->
     <!-- #ifdef WEB -->
     <SecondaryUnlock v-if="fromAnnualReport" />
     <!-- #endif -->
@@ -427,6 +478,7 @@ height: 100vh;
 .primary-button-label { color: $theme-on-accent-light !important; }
 .primary-button-dark-label { color: $theme-on-accent-dark !important; }
 /* #ifdef MP-WEIXIN */
+$wechat-action: #fbe8c3;
 .login-page, .login-page-dark { background-color: #080e17; }
 .wechat-landing { position: relative; }
 .login-scene {
@@ -464,19 +516,74 @@ height: 100vh;
 .primary-button {
   display: flex; flex-direction: row; align-items: center; justify-content: center;
   box-sizing: border-box; width: 100%; height: 52px; border-radius: 26px; gap: $space-inline;
-  // 微信登录使用固定深色背景，与协议开关的 appearance 保持一致。
+  // 微信登录使用固定深色背景。
   @include button-background($theme-accent-dark); border: 1.5px solid #f5f6f7; color: $theme-on-accent-dark !important;
 }
 .primary-button-label { color: $theme-on-accent-dark !important; }
 .wechat-primary-button {
   border: 0; border-radius: 14px;
-  @include button-background(#fbe8c3);
+  @include button-background($wechat-action);
   @include borderless-button;
 }
 .wechat-primary-label { @include type-style('heading'); color: #242321; }
-.consent-row { align-items: center; flex-wrap: wrap; gap: $space-detail; }
+// 注册页将窗景上移，让灯光落在标题上方，操作区渐变到微信登录页底色。
+.registration-image { transform: translateY(-24%); }
+.registration-shade {
+  background: linear-gradient(180deg, rgba(8, 14, 23, .55), transparent 24%, rgba(8, 14, 23, .12) 40%, #080e17 73%);
+}
+.registration-main {
+  position: relative; flex-direction: column; justify-content: flex-end;
+  padding: $space-overlayBlock $space-modal $space-section;
+}
+.registration-intro { display: flex; flex-direction: column; align-items: center; gap: $space-detail; text-align: center; }
+.registration-title { @include type-style('hero'); font-weight: type-weight('strong'); color: $theme-accent-dark; }
+.registration-subtitle { @include type-style('body'); color: #d3d8e0; }
+.registration-actions { display: flex; flex-direction: column; gap: $space-section; }
+.registration-retry { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: $space-inline; }
+// 协议固定在滚动区外，矮屏滚动时仍能看到同意状态，底部只在这里避让安全区。
+.consent-row, .consent-links {
+  display: flex; flex-direction: row; align-items: center; justify-content: center; gap: $space-detail;
+}
+.consent-row {
+  position: relative; flex-shrink: 0; flex-wrap: wrap; row-gap: 0;
+  padding: $space-detail $space-page calc($space-section + env(safe-area-inset-bottom));
+}
+// 保留链接的焦点框，避免 WebKit 将末尾不足一个像素的点击区裁掉。
+.consent-links { overflow: visible; }
+.consent-choice { gap: $space-fieldLabel; }
+.consent-mark {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid #bdc0c5;
+}
+.consent-mark-checked { background-color: $wechat-action; border-color: $wechat-action; }
+// 提前加载本地图标，选中时圆底与对勾同步显示。
+.consent-tick-hidden { opacity: 0; }
+.consent-mark-error { border-color: #ffb4aa; }
 .consent-label { @include type-style('label'); color: #bdc0c5; }
-.consent-link { @include type-style('label-strong'); color: $theme-accent-dark; text-decoration: underline; }
+.consent-link { min-width: $space-controlMin; text-align: center; @include type-style('label-strong'); color: $wechat-action; text-decoration: underline; }
+.registration-error { @include type-style('label'); text-align: center; }
+.registration-bind {
+  width: 100%; box-sizing: border-box; justify-content: space-between;
+  border-radius: 14px; padding: $space-section $space-modal;
+  @include button-background(rgba(255, 255, 255, .06));
+}
+.registration-bind-copy { display: flex; flex-direction: column; gap: $space-micro; text-align: left; }
+.registration-bind-title { @include type-style('card-title'); color: #f4f5f6; }
+.registration-bind-note { @include type-style('caption'); color: #bdc0c5; }
+@media (max-height: 620px) {
+  .registration-image { transform: translateY(-34%); }
+  .registration-shade { background: linear-gradient(180deg, rgba(8, 14, 23, .55), transparent 20%, #080e17 65%); }
+}
+@media (max-height: 540px) {
+  .registration-shade { background: linear-gradient(180deg, rgba(8, 14, 23, .6), #080e17 58%); }
+}
+@media (max-height: 380px) {
+  .registration-main, .registration-bind { padding-top: $space-inline; padding-bottom: $space-inline; }
+  .registration-intro { gap: 0; }
+  .registration-form { margin-top: $space-inline; }
+  .registration-actions { gap: $space-inline; }
+}
 .account-action { width: auto; margin-top: $space-detail; padding: 0 $space-card; }
 .account-action-label { @include type-style('label'); color: #f0ebe5; }
 .login-policies { margin-top: $space-overlayBlock; gap: $space-modal; }

@@ -47,12 +47,44 @@ server.stdout.on('data', chunk => { logs += chunk; });
 server.stderr.on('data', chunk => { logs += chunk; });
 let browser;
 const button = (page, label) => page.locator('uni-button').filter({ has: page.getByText(label, { exact: true }) });
+const consent = page => page.getByRole('checkbox', { name: '同意隐私政策和服务条款', exact: true });
 const fixtureLogin = { status: 'LOGGED_IN', id: '9223372036854775807', accessToken: 'wechat-fixture-token',
   hasPassword: false, accountUsername: 'u_fixture', newUser: true };
 // 登录后会预取二级锁配置，模拟会话的请求也要留在测试内。
 const authRoute = /\/api\/(?:auth\/(?:wechat\/mini\/(?:capabilities|login|register|phone-login|bind|password)|username|email-binding(?:\/(?:code|current-code|verify))?|login|logout|legal|secondary-lock\/menus)|user\/info)(?:\?.*)?$/;
 const legalFixture = { version: '2026-10-27', effectiveDate: '2026-10-27', operator: 'Fixture Operator', contactEmail: 'privacy@example.test', privacy: [['信息用途', '模拟政策']], terms: [['服务范围', '模拟条款']] };
 const pending = { status: 'REGISTRATION_REQUIRED', loginTicket: 'fixture-ticket', expiresIn: 300 };
+
+async function checkCompactRegistration(page) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 650 });
+  const choice = consent(page);
+  const privacy = page.getByRole('button', { name: '隐私政策', exact: true });
+  const terms = page.getByRole('button', { name: '服务条款', exact: true });
+  const row = await Promise.all([choice, privacy, terms].map(control => control.boundingBox()));
+  const bind = await button(page, '已有账号，登录并绑定').boundingBox();
+  for (const box of row) {
+    assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 320);
+    assert.ok(box.y >= bind.y + bind.height && box.y + box.height <= 650 && Math.abs(box.y - row[0].y) < 1);
+  }
+  assert.equal(await choice.isChecked(), false);
+  await page.screenshot({ path: path.join(output, 'register-320-dark.png') });
+  await button(page, '注册新账号').click();
+  await page.getByRole('alert').filter({ hasText: '请阅读并同意隐私政策和服务条款' }).waitFor();
+  for (const [link, content] of [[privacy, legalFixture.privacy], [terms, legalFixture.terms]]) {
+    await link.click();
+    await page.getByText(content[0][1], { exact: true }).waitFor();
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await choice.waitFor();
+    assert.equal(await choice.isChecked(), false);
+  }
+  await choice.click();
+  assert.equal(await choice.isChecked(), true);
+  await choice.click();
+  assert.equal(await choice.isChecked(), false);
+  await page.setViewportSize(viewport);
+}
+
 try {
   let ready = false;
   for (let i = 0; i < 120; i++) {
@@ -138,7 +170,8 @@ try {
       assert.equal(await page.locator('[open-type="getPhoneNumber"]').count(), 0);
       assert.equal(await page.getByText('授权手机号并注册', { exact: true }).count(), 0);
       await page.screenshot({ path: path.join(output, `register-${width}-${colorScheme}.png`), fullPage: true });
-      await page.getByRole('switch', { name: '同意隐私政策和服务条款' }).click();
+      if (width === 390 && colorScheme === 'dark') await checkCompactRegistration(page);
+      await consent(page).click();
       await button(page, '注册新账号').click();
       await page.getByText('设置登录密码', { exact: true }).first().waitFor();
       assert.equal(calls.filter(call => call.url.endsWith('/phone-login')).length, 0);
@@ -249,12 +282,12 @@ try {
     await button(page, '微信登录').click();
     await page.getByText('创建账号', { exact: true }).waitFor();
     if (direct) {
-      await page.getByRole('switch', { name: '同意隐私政策和服务条款' }).click();
+      await consent(page).click();
       await button(page, '注册新账号').click();
       await page.getByText('登录票据已失效，请重新微信登录', { exact: true }).waitFor();
       assert.equal(await page.evaluate(() => uni.getStorageSync('aio-life-mobile.access-token.v1') || ''), '');
       await button(page, '微信登录').click();
-      await page.getByRole('switch', { name: '同意隐私政策和服务条款' }).click();
+      await consent(page).click();
       await button(page, '注册新账号').click();
     } else {
       assert.equal(await page.getByText('注册新账号', { exact: true }).count(), 0);
@@ -350,7 +383,7 @@ try {
       await button(scanPage, '微信登录').waitFor();
       await scanPage.evaluate(() => { uni.login = options => options.success({ code: 'fixture-fresh-code' }); });
       await button(scanPage, '微信登录').click();
-      await scanPage.getByRole('switch', { name: '同意隐私政策和服务条款' }).click();
+      await consent(scanPage).click();
       await button(scanPage, '注册新账号').click();
       await button(scanPage, '暂不设置').click();
       await scanPage.getByText('扫码测试用户', { exact: true }).waitFor();
