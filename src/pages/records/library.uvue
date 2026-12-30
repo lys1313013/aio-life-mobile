@@ -24,6 +24,7 @@ import CategoryPager from '../../components/CategoryPager.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import FormField from '../../components/FormField.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -33,7 +34,7 @@ import LibraryCover from '../../components/LibraryCover.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import { session } from '../../services/session.ts';
-import { isDark, themePalette } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { recordId } from '../../services/records/contracts.ts';
 import { chooseImportFile } from './services/import-file.ts';
@@ -142,6 +143,8 @@ const filterGroups = computed<Array<{ key: keyof typeof defaultFilters; label: s
   { key: 'ranking', label: '榜单', options: rankingLabels.value },
 ]);
 const advancedImport = ref(false);
+const importHelp = ref(false);
+const importLabel = computed(() => kind.value === 'read' ? '豆瓣阅读导入' : '豆瓣观影导入');
 const importingOpen = ref(false);
 const importRequest = shallowRef<any>(null);
 const preview = shallowRef<any>(null);
@@ -431,6 +434,7 @@ function openImport() {
   coverResult.value = '';
   searchOpen.value = false;
   advancedImport.value = false;
+  importHelp.value = false;
   importText.value = '';
   importingOpen.value = true;
 }
@@ -575,7 +579,7 @@ const listBlocks = useListBlocks();
               <view v-if="moviePage.rows.length" class="ui-gap-md ui-section">
                 <ListBlock v-for="block in listBlocks(moviePage.rows, movieBlockSize, moviePage.id)" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="moviePage.rows.length > movieBlockSize * 3">
                   <view class="library-grid ui-gap-md">
-                    <view v-for="(item, index) in block.rows" :key="item.id" class="library-card ui-gap-sm"
+                    <view v-for="(item, index) in block.rows" :key="item.id" class="library-card"
                       :style="appGridCell(index, block.rows.length, 3, 'section', movieGridBreakpoints, 'page')">
                       <view
                         class="library-poster"
@@ -594,16 +598,15 @@ const listBlocks = useListBlocks();
                           :kind="kind"
                         />
                       </view>
+                      <text v-if="item.finishDate" class="library-date" :class="{ 'record-secondary-dark': isDark }">{{ item.finishDate.slice(0, 10) }}</text>
                       <template v-for="badge in (item.rankings ?? [])" :key="badge.rankingListId">
-                        <Top250Badge v-if="badge.name === '豆瓣电影Top250'" kind="movie" :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
-                        <view v-else class="library-ranking" :aria-label="rankingDisplayName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')">
-                          <text v-if="badge.rank != null" class="library-rank">No.{{ badge.rank }}</text>
-                          <text class="library-rank-name">{{ rankingDisplayName(badge.name) }}</text>
+                        <Top250Badge v-if="badge.name === '豆瓣电影Top250'" compact :short-rank="windowWidth <= 335" kind="movie"
+                          :list-id="badge.rankingListId" :work-id="item.creativeWorkId" :rank="badge.rank" />
+                        <view v-else class="library-ranking" :class="{ 'library-ranking-dark': isDark }" :aria-label="rankingDisplayName(badge.name) + (badge.rank == null ? '' : ' 第' + badge.rank + '名')">
+                          <text v-if="badge.rank != null" class="library-rank" :class="{ 'library-rank-dark': isDark }">No.{{ badge.rank }}</text>
+                          <text class="library-rank-name" :class="{ 'library-rank-name-dark': isDark }">{{ rankingDisplayName(badge.name) }}</text>
                         </view>
                       </template>
-                      <text v-if="item.finishDate" class="library-date" :class="{ 'record-secondary-dark': isDark }">{{
-                        item.finishDate.slice(0, 10)
-                      }}</text>
                     </view>
                   </view>
                 </ListBlock>
@@ -672,49 +675,74 @@ const listBlocks = useListBlocks();
       </FilterSheet>
       <ModalMotion><AdaptiveModal
         v-if="importingOpen"
-        :label="kind === 'read' ? '豆瓣阅读导入' : '豆瓣观影导入'"
+        :label="importLabel" dense
         :busy="importBusy"
-        :content-key="[importName, visibleCount, issues.length, importError, !!preview, !!importResult, advancedImport].join('|')"
+        :content-key="[importName, visibleCount, issues.length, importError, !!preview, !!importResult, advancedImport, importHelp, coverResult].join('|')"
         @reachbottom="showMorePreview"
         @close="importingOpen = false"
       >
-        <text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ kind === 'read' ? '书名以导入内容为准。' : '片名以导入内容为准，缺失的封面会在后台补齐。' }}</text>
-        <MobileButton label="选择 Excel" variant="quiet" :loading="importActivity === 'file'" :disabled="importBusy" @click="chooseWorkbook" />
-        <text v-if="importName" class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ importName }}</text>
-        <template v-if="kind === 'movie'">
-          <MobileButton label="补齐已有影片封面" variant="quiet" :loading="queuingCovers" @click="backfillCovers" />
-          <text v-if="coverResult" class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ coverResult }}</text>
-          <MobileButton :label="advancedImport ? '收起 JSON 导入' : '更多方式：JSON 导入'" variant="quiet" :disabled="importBusy" @click="advancedImport = !advancedImport" />
-          <view v-if="advancedImport">
-            <text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">粘贴与 Excel 导入请求相同的 JSON 对象：format 为 aio-life-movie-import，version 为 1，source 为 douban，另含 doubanUserId 和 records 数组。每条记录包含 rowNumber、doubanSubjectId、title、type、status；type 可为 movie / series / animation / documentary / other，status 可为 not_started / in_progress / completed / on_hold，markedDate 使用 yyyy-MM-dd。</text>
-            <FormField label="JSON 导入内容" kind="textarea" v-model="importText" />
-            <view class="ui-toolbar">
-              <MobileButton label="粘贴导入内容" icon="lucide:clipboard-paste" variant="quiet" :disabled="importBusy" @click="pasteImport" />
-              <MobileButton label="预览内容" :loading="importActivity === 'json'" :disabled="importBusy" @click="previewText" />
-            </view>
+        <view class="ui-gap-md">
+          <view class="ui-gap-xs">
+            <text class="ui-type-title import-label" :class="themeClass('import-label')">{{ importLabel }}</text>
+            <text class="library-secondary" :class="themeClass('record-secondary')">{{ kind === 'read' ? '书名以导入内容为准。' : '片名以导入内容为准，缺失的封面会在后台补齐。' }}</text>
           </view>
-        </template>
+          <MobileButton label="选择 Excel" variant="quiet" :loading="importActivity === 'file'" :disabled="importBusy" @click="chooseWorkbook">
+            <view class="ui-row import-file">
+              <AppIcon name="lucide:upload" :size="18" :color="themePalette().accentColor" />
+              <text class="ui-type-body import-label" :class="themeClass('import-label')">选择 Excel</text>
+            </view>
+          </MobileButton>
+          <text v-if="importName" class="library-secondary" :class="themeClass('record-secondary')">{{ importName }}</text>
+          <template v-if="kind === 'movie'">
+            <view class="import-tools ui-row">
+              <MobileButton label="补齐已有影片封面" variant="ghost" :loading="queuingCovers" @click="backfillCovers">
+                <text class="library-secondary" :class="themeClass('record-secondary')">补齐影片封面</text>
+              </MobileButton>
+              <MobileButton :label="advancedImport ? '收起 JSON 导入' : '更多方式：JSON 导入'" variant="ghost"
+                :aria-expanded="advancedImport" :disabled="importBusy" @click="advancedImport = !advancedImport">
+                <text class="library-secondary" :class="themeClass('record-secondary')">JSON 导入</text>
+                <AppIcon :name="advancedImport ? 'ant-design:up-outlined' : 'lucide:chevron-down'" :size="14" :color="themePalette().secondaryTextColor" />
+              </MobileButton>
+            </view>
+            <text v-if="coverResult" role="status" class="library-secondary" :class="themeClass('record-secondary')">{{ coverResult }}</text>
+            <view v-if="advancedImport" class="ui-gap-sm">
+              <view class="import-tools ui-row">
+                <text class="ui-type-label import-label" :class="themeClass('import-label')">JSON 导入内容</text>
+                <MobileButton label="JSON 格式说明" icon="ant-design:question-circle-outlined" variant="ghost"
+                  :aria-expanded="importHelp" @click="importHelp = !importHelp" />
+              </view>
+              <text v-if="importHelp" class="library-secondary" :class="themeClass('record-secondary')">粘贴与 Excel 导入请求相同的 JSON 对象。format 为 aio-life-movie-import，version 为 1，source 为 douban，另含 doubanUserId 和 records 数组。每条记录包含 rowNumber、doubanSubjectId、title、type、status。type 可为 movie / series / animation / documentary / other，status 可为 not_started / in_progress / completed / on_hold，markedDate 使用 yyyy-MM-dd。</text>
+              <FormField label="JSON 导入内容" hide-label compact kind="textarea" placeholder="粘贴导入内容" v-model="importText" :disabled="importBusy" />
+              <view class="ui-row import-preview">
+                <MobileButton label="粘贴导入内容" icon="lucide:clipboard-paste" variant="ghost" :disabled="importBusy" @click="pasteImport" />
+                <MobileButton label="预览内容" variant="quiet" :loading="importActivity === 'json'" :disabled="importBusy" @click="previewText" />
+              </view>
+            </view>
+          </template>
+        </view>
         <text v-if="importError" role="alert" class="library-error ui-section ui-type-body">{{ importError }}</text>
         <MobileButton v-if="importRequest && !preview && !localIssues.length && (importError || importActivity === 'retry')"
           label="重试预览" variant="quiet" :loading="importActivity === 'retry'" @click="retryPreview" />
         <text v-if="importResult" role="status" class="library-content ui-section">新增 {{ importResult.createdCount }} · 覆盖 {{ importResult.updatedCount }} · 跳过 {{ importResult.skippedCount }}</text>
         <template v-else>
-          <view v-if="preview" class="metrics ui-row ui-section">
+          <view v-if="preview" class="metrics ui-row ui-section ui-mt-md">
             <MetricCard label="可新增" :value="preview.newCount" />
             <MetricCard label="重复" :value="preview.duplicateCount" />
             <MetricCard label="错误" :value="issues.length" />
           </view>
           <text v-for="issue in issues.slice(0, visibleCount)" :key="issue.rowNumber + issue.message"
             class="library-error ui-section ui-type-body">{{ issue.rowNumber ? '第' + issue.rowNumber + '行：' : '' }}{{ issue.message }}</text>
-          <FormField v-if="preview?.duplicateCount && !issues.length" label="重复处理" kind="selector"
+          <CategoryField v-if="preview?.duplicateCount && !issues.length" label="重复处理"
             v-model="policy" :disabled="importBusy" :options="['跳过重复', '覆盖重复']" />
-          <view v-for="record in previewRows" :key="record.rowNumber" class="import-row ui-section ui-gap-sm">
-            <text class="library-content">{{ record.rowNumber }} · {{ record.title }}</text>
+          <view v-for="record in previewRows" :key="record.rowNumber" class="import-row ui-section ui-gap-xs">
+            <text class="library-content import-label" :class="themeClass('import-label')">{{ record.rowNumber }} · {{ record.title }}</text>
             <text class="library-secondary" :class="{ 'record-secondary-dark': isDark }">{{ record.result }}{{ record.statusLabel ? ' · ' + record.statusLabel : '' }}{{ record.markedDate ? ' · ' + record.markedDate : '' }}</text>
           </view>
         </template>
         <template #footer><FormActions>
-          <MobileButton label="关闭导入" variant="quiet" :disabled="importBusy" @click="importingOpen = false" />
+          <MobileButton label="关闭导入" variant="ghost" :disabled="importBusy" @click="importingOpen = false">
+            <text class="ui-type-body import-label" :class="themeClass('import-label')">关闭</text>
+          </MobileButton>
           <MobileButton prevent-repeat v-if="!importResult" label="导入" :loading="importActivity === 'submit'"
             :disabled="importBusy || !preview || !!issues.length" @click="submitImport" />
         </FormActions></template>
@@ -760,9 +788,12 @@ const listBlocks = useListBlocks();
   flex-direction: row;
   align-items: center;
 }
-.library-ranking { align-self: center; flex-direction: row; max-width: 100%; border-radius: 3px; background-color: #ffe298; }
+.library-ranking { margin-top: $space-detail; align-self: center; flex-direction: row; max-width: 100%; border-radius: 3px; background-color: #ffe298; }
+.library-ranking-dark { background-color: #46381e; }
 .library-rank, .library-rank-name { @include type-style('badge'); color: #624407; padding: 0 $space-detail; }
 .library-rank { background-color: #ffd365; }
+.library-rank-dark { background-color: #624407; }
+.library-rank-dark, .library-rank-name-dark { color: #ffdc96; }
 .library-rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-filter-options { flex-wrap: wrap; }
 .library-filter-option {
@@ -826,8 +857,9 @@ const listBlocks = useListBlocks();
   padding-top: ($cover-width * math.div(4, 3));
 }
 .library-date {
-  @include type-style('badge');
-
+  @include type-style('caption');
+  font-variant-numeric: tabular-nums;
+  margin-top: $space-fieldLabel;
   text-align: center;
   color: $text-secondary-light;
 }
@@ -867,7 +899,13 @@ const listBlocks = useListBlocks();
 .library-secondary {
   color: $text-secondary-light;
   @include type-style('label');
+  @include wrap-long-text;
 }
+.import-label { color: $theme-navigation-light; @include wrap-long-text; }
+.import-label-dark { color: $theme-navigation-dark; }
+.import-file { align-items: center; }
+.import-tools { align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.import-preview { align-items: center; justify-content: flex-end; }
 .library-error {
   color: #e05252;
 }

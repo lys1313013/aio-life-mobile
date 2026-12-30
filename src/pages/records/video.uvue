@@ -17,7 +17,8 @@ import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import FloatingActionButton from '../../components/FloatingActionButton.uvue';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
+import { displayError } from '../../services/display-error.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
@@ -135,13 +136,20 @@ async function retryCover(item) {
   try { await scope.wait(retryVideoCover(item.id)); pollCovers(); }
   catch (e) { item.coverState = 'FAILED'; if (e.name !== 'PageInactiveError') uni.showToast({ title: e.message || '重试失败', icon: 'none' }); }
 }
-function formatSeconds(value) {
+function durationMetric(label: string, value: number) {
   const seconds = Math.max(0, Math.floor(Number(value) || 0));
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor(seconds / 60) % 60;
-  return hours ? hours + '小时' + (minutes ? minutes + '分' : '')
-    : minutes ? minutes + '分钟' : seconds + '秒';
+  if (hours) return { label, value: hours, unit: minutes ? '小时' + minutes + '分' : '小时' };
+  if (minutes) return { label, value: minutes, unit: seconds % 60 ? '分' + (seconds % 60) + '秒' : '分钟' };
+  return { label, value: seconds, unit: '秒' };
 }
+// 各状态数量已在分类栏展示，这里与 Web 一样只保留总数和两种时长。
+const summaryMetrics = computed(() => [
+  { label: '学习总数', value: Object.values(counts.value).reduce<number>((sum, count) => sum + Number(count), 0), unit: '部' },
+  durationMetric('已学时长', statistics.value.studiedSeconds),
+  durationMetric('剩余预估', statistics.value.unstudiedSeconds),
+]);
 function videoProgress(item) {
   if (item.status === 'completed') return 100;
   return Math.max(0, Math.min(100, Math.round(item.durationSeconds
@@ -270,7 +278,28 @@ const listBlocks = useListBlocks();
       <PageSearch v-model="keyword" v-model:open="searchOpen" title="视频观看" label="搜索视频" back @layout="pager?.measure()" @back="uni.navigateBack()" />
     </template>
     <view class="video-page ui-page-body" :class="{ 'video-page-dark': isDark }">
-      <view class="video-summary ui-section" :class="{ 'summary-pending': !summaryLoaded, 'summary-pending-dark': !summaryLoaded && isDark }" :aria-busy="summaryLoading"><view class="summary-panel ui-pad-card" :class="{ 'summary-panel-dark': isDark }"><text class="secondary" :class="{ 'record-secondary-dark': isDark }">学习总数</text><text class="summary-number video-primary" :aria-hidden="!summaryLoaded" :class="{ 'video-primary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ Object.values(counts).reduce((sum, count) => sum + Number(count), 0) }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ counts.completed || 0 }} 已完成 · {{ counts.in_progress || 0 }} 进行中 · {{ counts.not_started || 0 }} 未开始</text></view><view class="summary-panel summary-panel-next ui-pad-card" :class="{ 'summary-panel-dark': isDark }"><text class="secondary" :class="{ 'record-secondary-dark': isDark }">已学时长</text><text class="summary-number summary-duration video-primary" :aria-hidden="!summaryLoaded" :class="{ 'video-primary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">{{ formatSeconds(statistics.studiedSeconds) }}</text><text class="secondary" :class="{ 'record-secondary-dark': isDark, 'summary-value-pending': !summaryLoaded, 'summary-value-pending-dark': !summaryLoaded && isDark }">剩余预估 {{ formatSeconds(statistics.unstudiedSeconds) }}</text></view><LoadingIndicator v-if="summaryLoading" label="正在加载视频统计" announce-only /><MobileButton v-if="summaryError && !summaryLoading" class="summary-retry" label="重试视频统计" variant="quiet" @click="loadSummary" /></view>
+      <view class="video-summary ui-section ui-pad-card" :class="themeClass('video-summary')" role="group" aria-label="观看统计" :aria-busy="summaryLoading">
+        <view v-if="summaryError && !summaryLoaded" class="summary-error" role="alert">
+          <text class="summary-label" :class="themeClass('record-secondary')">{{ displayError(summaryError) }}</text>
+        </view>
+        <template v-else>
+          <view v-for="(metric, index) in summaryMetrics" :key="metric.label" class="summary-panel"
+            :class="{ 'summary-count': !index, 'summary-next': index > 0, 'summary-next-dark': index > 0 && isDark }">
+            <text class="summary-label" :class="themeClass('record-secondary')">{{ metric.label }}</text>
+            <view class="summary-value">
+              <template v-if="summaryLoaded">
+                <text class="summary-number video-primary" :class="themeClass('video-primary')">{{ metric.value }}</text>
+                <text class="summary-unit" :class="themeClass('record-secondary')">{{ metric.unit }}</text>
+              </template>
+              <view v-else-if="summaryLoading" class="summary-placeholder" :class="themeClass('summary-placeholder')" aria-hidden="true" />
+              <text v-else class="summary-number" :class="themeClass('record-secondary')">—</text>
+            </view>
+          </view>
+        </template>
+        <LoadingIndicator v-if="summaryLoading" label="正在加载视频统计" announce-only />
+        <MobileButton v-if="summaryError && !summaryLoading" :class="{ 'summary-retry': summaryLoaded }"
+          label="重试视频统计" icon="ant-design:reload-outlined" variant="ghost" @click="loadSummary" />
+      </view>
       <PagerTabs item-class="status-tab" label="视频状态" id-prefix="video-status" :items="statusCategories" :current="statusIndex"
         :motion="statusMotion" @change="pageChanged" />
       <CategoryPager windowed @gridscroll="pagerScroll" @settled="pagerSettled" ref="pager" class="video-pager" :items="pagerItems" :current="statusIndex" reserve-for-floating-action :refreshing="refreshing" :layout-key="summaryLayout"
@@ -282,23 +311,62 @@ const listBlocks = useListBlocks();
         <template #default="{ item: videoPage, index }">
         <!-- #endif -->
           <view v-if="videoPage.mounted" class="video-page-content" :class="{ 'video-page-active': videoPage.active }">
-      <PageState skeleton="media" :loading="videoPage.loading || (!videoPage.loaded && !videoPage.error)" :has-content="videoPage.loaded" :error="videoPage.error" :empty="!videoPage.rows.length" @retry="retryPage(index)"
-        >
-<template #loading><view v-if="!videoPage.loaded" class="video-grid"><view v-for="n in 6" :key="n" class="video-card" :style="videoCell(n - 1, 6)" :class="{ 'video-card-dark': isDark }"><view class="video-poster"><ContentSkeleton variant="cover" /></view><view class="video-body video-skeleton-body" aria-hidden="true"><text class="video-title video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位标题</text><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">占位作者</text><text class="episode">&#160;</text></view><view class="video-meta"><text class="video-meta-text video-skeleton-line" :class="{ 'video-skeleton-line-dark': isDark }">00:00:00 / 00:00:00</text><text class="episode">&#160;</text></view><view class="progress-track" :class="{ 'progress-track-dark': isDark }" /></view></view></view></template>
-<view class="ui-gap-md">
-        <ListBlock v-for="block in listBlocks(videoPage.rows, 12, videoPage.id)" :key="block.id" :block-id="block.id" :recycle="videoPage.rows.length > 12 * 3">
-          <view class="video-grid"><view v-for="(item, itemIndex) in block.rows" :key="item.id" class="video-card" :style="videoCell(itemIndex, block.rows.length)" :class="{ 'video-card-dark': isDark }" role="button" tabindex="0" :aria-label="'编辑视频：' + item.title" @click="open(item)" @keydown.enter="open(item)" @keydown.space.prevent="open(item)"><view class="video-poster" :class="{ 'video-poster-dark': isDark }"><VideoCover :file-id="item.coverFileId" :state="item.coverState" :title="item.title" @retry="retryCover(item)" /><view class="video-duration-overlay"><text class="video-duration">{{ clockDuration(item.durationSeconds) }}</text></view></view><view class="video-body"><text :max-lines="2" class="video-title video-primary" :class="{ 'video-primary-dark': isDark }">{{ item.title }}</text><view class="video-meta"><text class="video-meta-text" :class="{ 'record-secondary-dark': isDark }">{{ item.ownerName || '' }}</text><text class="episode">{{ item.currentEpisode || 1 }}/{{ item.episodes || 1 }}</text></view><view class="video-meta"><text class="video-meta-text" :class="{ 'record-secondary-dark': isDark }">{{ clockDuration(item.watchedDurationSeconds) }} / {{ clockDuration(item.durationSeconds) }}</text><text class="episode">{{ videoProgress(item) }}%</text></view><view class="progress-track" :class="{ 'progress-track-dark': isDark }"><view class="progress-fill" :style="{ width: (videoProgress(item)) + '%' }" /></view></view></view></view>
-        </ListBlock>
-      </view>
-      <LoadMore :loading="videoPage.moreLoading" :has-more="videoPage.hasMore" :error="videoPage.moreError" @load="loadMore(index, true)" /></PageState
-      ></view>
+            <PageState skeleton="media" :loading="videoPage.loading || (!videoPage.loaded && !videoPage.error)"
+              :has-content="videoPage.loaded" :error="videoPage.error" :empty="!videoPage.rows.length" @retry="retryPage(index)">
+              <template #loading>
+                <view v-if="!videoPage.loaded" class="video-grid">
+                  <view v-for="n in 6" :key="n" class="video-card" :style="videoCell(n - 1, 6)" :class="themeClass('video-card')">
+                    <view class="video-poster"><ContentSkeleton variant="cover" /></view>
+                    <view class="video-body video-skeleton-body" aria-hidden="true">
+                      <view class="video-title video-skeleton-line" :class="themeClass('video-skeleton-line')" />
+                      <view v-for="line in 2" :key="line" class="video-meta">
+                        <view class="video-meta-text video-skeleton-line" :class="themeClass('video-skeleton-line')" />
+                        <view class="episode video-skeleton-line video-skeleton-count" :class="themeClass('video-skeleton-line')" />
+                      </view>
+                      <view class="progress-track" :class="themeClass('progress-track')" />
+                    </view>
+                  </view>
+                </view>
+              </template>
+              <view class="ui-gap-md">
+                <ListBlock v-for="block in listBlocks(videoPage.rows, 12, videoPage.id)" :key="block.id" :block-id="block.id" :recycle="videoPage.rows.length > 12 * 3">
+                  <view class="video-grid">
+                    <view v-for="(item, itemIndex) in block.rows" :key="item.id" class="video-card" :style="videoCell(itemIndex, block.rows.length)"
+                      :class="themeClass('video-card')" role="button" tabindex="0" :aria-label="'编辑视频：' + item.title"
+                      @click="open(item)" @keydown.enter="open(item)" @keydown.space.prevent="open(item)">
+                      <view class="video-poster" :class="themeClass('video-poster')">
+                        <VideoCover :file-id="item.coverFileId" :state="item.coverState" :title="item.title" @retry="retryCover(item)" />
+                        <view class="video-duration-overlay"><text class="video-duration">{{ clockDuration(item.durationSeconds) }}</text></view>
+                      </view>
+                      <view class="video-body">
+                        <text :max-lines="2" class="video-title video-primary" :class="themeClass('video-primary')">{{ item.title }}</text>
+                        <view class="video-meta">
+                          <text class="video-meta-text" :max-lines="1" :class="themeClass('record-secondary')">{{ item.ownerName || '未知UP主' }}</text>
+                          <text class="episode" :class="themeClass('record-secondary')">{{ item.currentEpisode || 1 }}/{{ item.episodes || 1 }} 集</text>
+                        </view>
+                        <view class="video-meta">
+                          <text class="video-meta-text" :class="themeClass('record-secondary')">已学 {{ clockDuration(item.watchedDurationSeconds) }}</text>
+                          <text class="episode video-progress" :class="themeClass('video-progress')">{{ videoProgress(item) }}%</text>
+                        </view>
+                        <view class="progress-track" :class="themeClass('progress-track')">
+                          <view class="progress-fill" :class="themeClass('progress-fill')" :style="{ width: videoProgress(item) + '%' }" />
+                        </view>
+                      </view>
+                    </view>
+                  </view>
+                </ListBlock>
+              </view>
+              <LoadMore :loading="videoPage.moreLoading" :has-more="videoPage.hasMore" :error="videoPage.moreError" @load="loadMore(index, true)" />
+            </PageState>
+          </view>
         <!-- #ifndef MP-WEIXIN -->
         </template>
         <!-- #endif -->
         <!-- #ifdef MP-WEIXIN -->
         </view>
         <!-- #endif -->
-      </CategoryPager></view>
+      </CategoryPager>
+    </view>
     <template #fixed><FloatingActionButton label="新增视频" :disabled="loading || !!error" @click="open()" /></template>
   </MobilePage>
 </template>
@@ -307,73 +375,65 @@ const listBlocks = useListBlocks();
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
-
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
 
-.video-page {
-  color: #27272a;
-  overflow: visible;
-}
-.video-page-dark {
-  color: #eeeeef;
-}
-.toolbar,
-.metrics {
+.video-page { color: #27272a; overflow: visible; }
+.video-page-dark { color: #eeeeef; }
+.video-summary {
+  position: relative;
   flex-direction: row;
   align-items: center;
+  border-radius: 12px;
+  background-color: $theme-surface-light;
+}
+.video-summary-dark { background-color: $theme-surface-dark; }
+.summary-panel { min-width: 0; flex: 1; gap: $space-detail; }
+.summary-count { flex: .65; }
+.summary-next { padding-left: $space-card; border-left: $space-hairline solid $theme-skeleton-light; }
+.summary-next-dark { border-left-color: $theme-skeleton-dark; }
+.summary-value {
+  min-height: type-line('metric-compact');
+  flex-direction: row;
   flex-wrap: wrap;
+  gap: $space-micro;
+  /* #ifndef APP */
+  align-items: baseline;
+  /* #endif */
+  /* #ifdef APP */
+  align-items: flex-end;
+  /* #endif */
 }
-.card {
-  border-radius: 16px;
-  background-color: #ffffff;
-}
-.card-dark {
-  background-color: #1c1e22;
-}
-.title {
+.summary-number { @include type-style('metric-compact'); font-variant-numeric: tabular-nums; color: $text-secondary-light; }
+.summary-label, .summary-unit { @include type-style('caption'); color: $text-secondary-light; }
+.summary-unit { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.summary-placeholder { @include skeleton.metric('metric-compact', $space-controlMin); @include skeleton.pulse; }
+.summary-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.summary-placeholder');
+.summary-error {
   flex: 1;
-  @include type-style('title');
-
+  min-height: type-line('caption') + $space-detail + type-line('metric-compact');
+  justify-content: center;
 }
-.secondary {
-  @include type-style('label');
-  color: $text-secondary-light;
-}
-.cover {
-  width: 100%;
-  height: 120px;
-  flex-shrink: 0;
-}
-.error {
-  color: #e05252;
-}
-</style>
-
-<style scoped lang="scss">
-@use '../../styles/platform' as *;
-@use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
-@use '../../styles/spacing-tokens' as *;
-@include type-utilities('label', 'body');
-
-.video-summary { position: relative; display: flex; flex-direction: row; align-items: stretch; }
-.summary-panel { flex: 1; min-width: 0; background-color: #fff; border-radius: 12px; }
-.summary-panel-next { margin-left: $space-inline; }
-.summary-panel-dark { background-color: #1c1e22; }
-.summary-number { @include type-style('metric'); margin-top: $space-inline; margin-bottom: $space-inline; }
+.summary-retry { position: absolute; right: 0; top: 0; }
 .video-primary { color: #27272a; }
 .video-primary-dark { color: #eeeeef; }
+@media (max-width: 359px) {
+  .summary-next { padding-left: $space-inline; }
+  .summary-number { @include type-style('metric-small'); }
+}
 
 .video-grid { display: flex; flex-direction: row; flex-wrap: wrap; }
-.video-card { box-sizing: border-box; background-color: #fff; border-radius: 8px; overflow: hidden; }
+.video-card { box-sizing: border-box; background-color: $theme-surface-light; border-radius: 12px; overflow: hidden; }
 /* #ifndef APP */
 .video-grid { gap: $space-section; }
 .video-card { width: calc((100% - #{$space-section}) / 2); }
 @media (min-width: 600px) { .video-card { width: calc((100% - #{$space-section} * 2) / 3); } }
 @media (min-width: 1000px) { .video-card { width: calc((100% - #{$space-section} * 3) / 4); } }
 /* #endif */
-.video-card-dark { background-color: #1c1e22; }
-.video-poster { position: relative; height: 0; padding-top: 62.5%; background-color: #eef0f3; }
+.video-card-dark { background-color: $theme-surface-dark; }
+.video-poster { position: relative; height: 0; padding-top: 62.5%; background-color: $theme-skeleton-light; }
 .video-duration-overlay {
   position: absolute;
   left: 0;
@@ -395,32 +455,43 @@ const listBlocks = useListBlocks();
   font-variant-numeric: tabular-nums;
   @include type-style('badge-strong');
 }
-.video-body { padding: $space-card; display: flex; flex-direction: column; }
+.video-body { padding: $space-card; }
 .video-title {
-@include clamp-text(2);
- overflow: hidden; @include type-style('body-strong'); min-height: type-line('body-strong') * 2; }
-.video-meta { display: flex; flex-direction: row; justify-content: space-between; margin-top: $space-inline; }
-.video-meta-text { color: $text-secondary-light; @include type-style('caption'); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.episode { flex-shrink: 0; margin-left: $space-detail; color: #427bea; @include type-style('badge'); }
-.progress-track { height: 5px; margin-top: $space-inline; background-color: #eef0f3; border-radius: 5px; overflow: hidden; }
-.progress-fill { height: 5px; background-color: #427bea; }
+  @include type-style('body-strong');
+  @include clamp-text(2);
+  @include wrap-long-text;
+  min-height: type-line('body-strong') * 2;
+}
+.video-meta {
+  flex-direction: row;
+  align-items: center;
+  min-height: type-line('caption');
+  margin-top: $space-detail;
+  gap: $space-detail;
+}
+.video-meta-text {
+  flex: 1;
+  min-width: 0;
+  @include type-style('caption');
+  color: $text-secondary-light;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.episode { flex-shrink: 0; color: $text-secondary-light; @include type-style('badge'); font-variant-numeric: tabular-nums; }
+.video-progress { color: $theme-info-light; @include type-style('badge-strong'); }
+.video-progress-dark { color: $theme-info-dark; }
+.progress-track { height: $space-detail; margin-top: $space-fieldLabel; background-color: $theme-skeleton-light; border-radius: 5px; overflow: hidden; }
+.progress-fill { height: 100%; background-color: $theme-info-light; }
+.progress-fill-dark { background-color: $theme-info-dark; }
+.video-poster-dark, .progress-track-dark { background-color: $theme-skeleton-dark; }
+.record-secondary-dark { color: $text-secondary-dark; }
+.video-skeleton-body { @include skeleton.pulse; }
+@include skeleton.motion('.video-skeleton-body');
+.video-skeleton-line { @include skeleton.shape; height: type-line('caption') - $space-inline; }
+.video-skeleton-line-dark { @include skeleton.dark; }
+.video-skeleton-count { width: 20%; }
 /* #ifdef WEB */
 .video-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: $space-micro; }
 /* #endif */
-.summary-duration { @include type-style('metric-compact'); }
-.cover { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.video-cover-empty { position: absolute; left: 0; right: 0; top: 0; bottom: 0; align-items: center; justify-content: center; }
-.video-poster-dark, .progress-track-dark { background-color: #292d35; }
-
-.record-secondary-dark { color: $text-secondary-dark; }
-</style>
-
-<style scoped lang="scss">
-@use '../../styles/spacing-tokens' as *;
-.summary-pending { opacity: 0.65; }
-.summary-value-pending { color: transparent; background-color: #e8ecf1; border-radius: 4px; }
-.summary-value-pending-dark { background-color: #30343c; }
-.summary-retry { position: absolute; right: $space-detail; top: $space-detail; }
-.video-skeleton-line { color: transparent; background-color: #e8ecf1; border-radius: 4px; }
-.video-skeleton-line-dark { background-color: #30343c; }
 </style>

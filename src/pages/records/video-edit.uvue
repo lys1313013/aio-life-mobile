@@ -4,6 +4,7 @@ import { onBackPress, onLoad, onShow } from '@dcloudio/uni-app';
 import RecordEditPage from '../../components/RecordEditPage.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
+import CategoryField from '../../components/CategoryField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import { session } from '../../services/session.ts';
@@ -216,14 +217,16 @@ function play(url) {
     <template v-if="!!form">
       <view class="ui-field-row video-link-row">
         <FormField :required="isRequired('video', 'url')" compact stretch label="视频链接" placeholder="粘贴 B 站视频链接" v-model="form.url" />
-        <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse" />
+        <MobileButton label="解析视频" variant="quiet" :loading="parsing" :disabled="saving" @click="parse">
+          <text class="ui-type-label" :style="appTextColor()">解析</text>
+        </MobileButton>
+        <MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined"
+          variant="quiet" :disabled="working" @click="play(form.url)" />
       </view>
       <FormField :required="isRequired('video', 'title')" label="标题" v-model="form.title" />
       <view class="ui-field-row">
-        <FormField compact stretch label="状态" kind="selector"
-          :model-value="statusLabels[form.status]"
-          :options="statuses.map((code) => statusLabels[code])"
-          @update:model-value="form.status = statuses.find((code) => statusLabels[code] === $event) || 'not_started'" />
+        <CategoryField compact stretch label="状态" :disabled="working" v-model="form.status"
+          :options="statuses.map(code => ({ id: code, name: statusLabels[code] }))" />
         <FormField compact stretch label="当前集数" input-type="number" :model-value="form.currentEpisode" @update:model-value="updateEpisode">
           <template #labelAction><text class="video-field-context" :class="{ 'record-secondary-dark': isDark }">共 {{ form.episodes }} 集</text></template>
         </FormField>
@@ -250,7 +253,10 @@ function play(url) {
     </template>
     <template #actions>
       <FormActions v-if="!!form">
-        <template #secondary><ConfirmAction v-if="form.id" label="删除视频" :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="canPlay(form.url)" label="播放视频" icon="ant-design:play-circle-outlined" variant="quiet" @click="play(form.url)" /></template>
+        <template #secondary>
+          <ConfirmAction v-if="form.id" label="删除视频" :message="'确定删除“' + form.title + '”？删除后无法恢复。'"
+            :action="() => remove(form)" :trigger-disabled="working" @success="finish" />
+        </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="working"
           @click="cancel" />
         <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving" :disabled="parsing || deleting" @click="save" />
@@ -264,6 +270,7 @@ function play(url) {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
+@include type-utilities('label');
 .video-link-row { align-items: flex-end; }
 .video-field-context { @include type-style('caption'); color: $text-secondary-light; }
 .video-more-toggle {

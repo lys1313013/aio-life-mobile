@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
 const { setup } = require('./qa-records-fixtures.js');
 const path = require('node:path');
 
@@ -16,6 +17,39 @@ async function openVideo(page) {
   await expect(page.getByRole('region', { name: '编辑学习视频' })).toBeVisible();
   return state;
 }
+
+test('320px 视频列表保留完整进度，编辑底栏操作在同一行', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const item = {
+    id: '81', title: '从零开始拍一部完整的纪录片', ownerName: '城市记录与影像创作工作室',
+    url: 'https://www.bilibili.com/video/BV1234567890', status: 'in_progress', coverState: 'NONE',
+    currentEpisode: 42, episodes: 72, durationSeconds: 43200, watchedDurationSeconds: 25920,
+  };
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'video-narrow-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟用户' }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/b-video/getStatusCount': ok({ in_progress: 1, not_started: 13, completed: 24, on_hold: 4 }),
+    'GET /api/b-video/statistics': ok({ studiedSeconds: 561425, unstudiedSeconds: 492341 }),
+    'GET /api/b-video/query': () => ok({ items: [item], total: 1 }),
+  });
+  await page.goto('/#/pages/records/video');
+  const summary = page.getByRole('group', { name: '观看统计' });
+  await expect(summary).toContainText('155小时57分');
+  await expect(summary).toContainText('136小时45分');
+  const card = page.getByRole('button', { name: '编辑视频：' + item.title, exact: true });
+  for (const text of ['42/72 集', '已学 07:12:00', '60%', '12:00:00']) {
+    await expect(card.getByText(text, { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await card.click();
+  const editor = page.getByRole('region', { name: '编辑学习视频' });
+  await expect(editor.getByRole('button', { name: '播放视频' })).toBeInViewport({ ratio: 1 });
+  const [remove, save] = await Promise.all(['删除视频', '保存'].map(name =>
+    stableBox(editor.getByRole('button', { name, exact: true }))));
+  expect(remove.y + remove.height / 2).toBeCloseTo(save.y + save.height / 2, 0);
+});
 
 for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark']) {
   test(`视频编辑精简和展开布局 ${width} ${colorScheme}`, async ({ page }) => {
@@ -119,7 +153,7 @@ test('视频编辑链接按记录状态定位，详情失败可重试', async ({
   await page.getByRole('button', { name: '重试', exact: true }).click();
   const dialog = page.getByRole('region', { name: '编辑学习视频' });
   await expect(dialog.locator('input[aria-label="标题"]')).toHaveValue(row.title);
-  await expect(dialog.locator('uni-picker[aria-label="状态"]')).toContainText('已暂停');
+  await expect(dialog.getByRole('button', { name: '状态', exact: true })).toContainText('已暂停');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   const tabs = page.getByRole('group', { name: '视频状态', exact: true });
   await expect(tabs.getByRole('button', { name: '已暂停', exact: true })).toHaveAttribute('aria-pressed', 'true');

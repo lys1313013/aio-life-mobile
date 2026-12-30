@@ -113,16 +113,16 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
         expect(large.every(box => box.top === large[0].top)).toBe(true);
         const title = await featured.locator('.shelf-title').first().boundingBox();
         expect(title.y).toBeGreaterThan(large[0].bottom);
-        if (width <= 480) {
-          const hit = featured.getByRole('button', { name: '查看豆瓣 Top250 第156名' });
-          const hitBox = await hit.boundingBox();
-          const badge = await hit.locator('.shelf-badge').boundingBox();
-          expect(hitBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
-          expect(hitBox.y + hitBox.height).toBeLessThanOrEqual((await shelf.boundingBox()).y);
-          expect(badge.y - title.y - title.height).toBeCloseTo(spacing.detail, 0);
-          expect(badge.height).toBeLessThanOrEqual(title.height);
-          expect(badge.x + badge.width / 2).toBeCloseTo(large[0].x + large[0].width / 2, 0);
-        }
+        // 平板和桌面单行展示更多书，三位名次也应和榜单名排在同一行。
+        const hit = featured.getByRole('button', { name: '查看豆瓣 Top250 第156名' });
+        await expect(hit.locator('.shelf-rank')).toHaveText(width <= 480 ? 'No.156' : '#156');
+        const hitBox = await hit.boundingBox();
+        const badge = await hit.locator('.shelf-badge').boundingBox();
+        expect(hitBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
+        expect(hitBox.y + hitBox.height).toBeLessThanOrEqual((await shelf.boundingBox()).y);
+        expect(badge.y - title.y - title.height).toBeCloseTo(spacing.detail, 0);
+        expect(badge.height).toBeLessThanOrEqual(title.height);
+        expect(badge.x + badge.width / 2).toBeCloseTo(large[0].x + large[0].width / 2, 0);
         const timeline = await shelf.locator('.shelf-book').evaluateAll(rows => rows.map(row => {
           const box = selector => row.querySelector(selector).getBoundingClientRect();
           return { date: box('.shelf-date').right, dot: box('.shelf-dot').left,

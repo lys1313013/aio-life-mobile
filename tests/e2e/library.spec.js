@@ -197,7 +197,8 @@ for (const kind of ['movie', 'read'])
           );
         if (kind === 'movie') {
           const badge = page.locator('.library-ranking').first();
-          await expect(badge).toContainText('No.34');
+          await expect(badge).toContainText(width === 320 ? '#34' : 'No.34');
+          await expect(page.getByRole('button', { name: '查看豆瓣 Top250 第34名', exact: true })).toBeVisible();
           await expect(badge.getByText('豆瓣 Top250', { exact: true })).toBeVisible();
           const card = await page.locator('.library-card').filter({ has: page.getByRole('button', { name: '编辑记录', exact: true }) }).first().boundingBox();
           expect(boxes[0].width / card.width).toBeCloseTo(0.88, 2);

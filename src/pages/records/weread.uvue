@@ -812,28 +812,27 @@ function openLink(url) {
             <!-- #ifdef MP-WEIXIN -->
             </view>
             <!-- #endif -->
-          </CategoryPager></template
-        ><view v-if="!loading && !error && !connection.connected" class="weread-binding-panel"
-          ><FormField :required="isRequired('weread', 'keyInput')"
-          label="微信读书 Key"
-          v-model="keyInput"
-          :password="true"
-          :disabled="saving" /><text class="secondary ui-section"
-           :class="{ 'record-secondary-dark': isDark }">凭证保存在账号绑定中，仅用于读取你的微信读书数据。</text
-        ><MobileButton
-          class="weread-key-link ui-section"
-          label="获取微信读书 Key"
-          variant="quiet"
-          @click="openLink('https://weread.qq.com/r/weread-skills')" /><text
-          v-if="settingsError"
-          class="error ui-section ui-type-body"
-          >{{ settingsError }}</text
-        ><FormActions
-          ><MobileButton prevent-repeat
-            label="验证并保存"
-            :loading="saving"
-            @click="saveConnection" /></FormActions></view></PageState
-      ><ModalMotion>
+          </CategoryPager>
+        </template>
+        <view v-if="!loading && !error && !connection.connected" class="weread-binding-panel card" :class="themeClass('card')">
+          <FormField v-model="keyInput" label="微信读书 Key" placeholder="粘贴 Key" :required="isRequired('weread', 'keyInput')"
+            :password="true" :disabled="saving">
+            <template #labelAction>
+              <button role="button" class="weread-key-link" hover-class="none" aria-label="获取微信读书 Key"
+                @click="openLink('https://weread.qq.com/r/weread-skills')">
+                <text class="weread-link-text" :class="themeClass('weread-link-text')">获取 Key</text>
+                <AppIcon name="ant-design:export-outlined" :size="14" :color="themePalette().accentColor" />
+              </button>
+            </template>
+          </FormField>
+          <text class="secondary ui-section" :class="themeClass('record-secondary')">凭证保存在账号绑定中，仅用于读取你的微信读书数据。</text>
+          <text v-if="settingsError" role="alert" class="error ui-section ui-type-body">{{ settingsError }}</text>
+          <FormActions>
+            <MobileButton prevent-repeat pill variant="contrast" label="验证并保存" :loading="saving" @click="saveConnection" />
+          </FormActions>
+        </view>
+      </PageState>
+      <ModalMotion>
         <WereadNotebookPicker v-if="notebookPickerOpen" :items="notebookOptions" :selected-id="selectedBook"
           @cover-error="failedCovers[$event] = true" @select="chooseNotebook" @close="notebookPickerOpen = false" />
       </ModalMotion>
@@ -894,7 +893,21 @@ function openLink(url) {
 .title { min-width: 0; overflow-wrap: anywhere; @include type-style('title'); flex: 1; }
 .secondary { @include type-style('label'); color: $text-secondary-light; }
 .error { color: #e05252; }
-.weread-key-link { width: 100%; box-sizing: border-box; }
+.weread-binding-panel { padding: $space-detail $space-card $space-card; }
+.weread-key-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: $space-detail;
+  min-height: $space-controlMin;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.weread-link-text { color: $theme-accent-light; @include type-style('label-strong'); }
+.weread-link-text-dark { color: $theme-accent-dark; }
 
 .dashboard-filters {
   display: flex;
