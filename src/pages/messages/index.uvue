@@ -113,6 +113,8 @@ const adminSummaries = computed(() => adminRows.value.map(item => ({
     ? '系统通知 · 发给 ' + (item.receiverId || '未知用户')
     : '私信 · ' + (item.senderId || '未知用户') + ' → ' + (item.receiverId || '未知用户'),
   system: isSystemMessage(item),
+  senderId: item.senderId,
+  receiverId: item.receiverId,
   time: messageTime(item.createTime),
   last: previewText(item),
 })));
@@ -368,7 +370,7 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
         <FormField compact stretch hide-label label="用户 ID" v-model="adminSearch" placeholder="按用户 ID 筛选" />
         <MobileButton v-if="adminSearch || adminUser" label="清除筛选" icon="ant-design:close-outlined" variant="ghost"
           @click="adminSearch = ''; filterAdmin()" />
-        <MobileButton label="筛选" icon="ant-design:search-outlined" :loading="loading && !refreshing" @click="filterAdmin" />
+        <MobileButton label="筛选" icon="aio:search" variant="ghost" :loading="loading && !refreshing" @click="filterAdmin" />
       </view>
       <MessageList :key="adminUser" :rows="adminSummaries" :loading="loading" :loaded="adminLoaded" :error="error"
         :empty-text="adminUser ? '没有匹配的消息' : '暂无消息'" :remove="adminRemove" @retry="load()" @open="inspectMessage" />
@@ -476,7 +478,7 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
         <AdaptiveModal v-if="detail" label="消息详情" dense :max-width="520" @close="detail = null">
           <view class="detail-heading">
             <text class="bubble-title" :class="themeClass('bubble-title')">{{ isSystemMessage(detail) ? '系统通知' : '私信' }}</text>
-            <text class="detail-meta" :class="themeClass('detail-meta')">{{ detail.isRead ? '已读' : '未读' }}</text>
+            <text class="detail-meta detail-state" :class="[themeClass('detail-meta'), themeClass({ 'detail-unread': !detail.isRead }), { 'detail-unread': !detail.isRead }]">{{ detail.isRead ? '已读' : '未读' }}</text>
             <MobileButton label="关闭" icon="ant-design:close-outlined" variant="ghost" @click="detail = null" />
           </view>
           <view class="ui-gap-xs ui-mb-section">
@@ -543,9 +545,12 @@ function sent(row: Message | null, recipient: UserBasicInfoVO) {
 .welcome-icon-dark { background-color: $theme-surface-dark; }
 .welcome-text { @include type-style('body'); color: $text-secondary-light; }
 .welcome-text-dark { color: $text-secondary-dark; }
-.detail-heading { justify-content: space-between; gap: $space-inline; }
+.detail-heading { gap: $space-inline; }
+.detail-state { flex: 1; }
 .detail-meta { @include type-style('label'); color: $text-secondary-light; }
 .detail-meta-dark { color: $text-secondary-dark; }
+.detail-unread { color: $theme-info-light; }
+.detail-unread-dark { color: $theme-info-dark; }
 .bubble-title, .bubble-text { max-width: 100%; color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; @include wrap-long-text; }
 .bubble-title { @include type-style('card-title'); }
 .bubble-text { @include type-style('prose'); }

@@ -15,6 +15,8 @@ const props = defineProps<{
     time: string;
     last: string;
     system: boolean;
+    senderId?: string | null;
+    receiverId?: string | null;
     avatar?: string;
     draft?: string;
     unread?: number;
@@ -43,9 +45,9 @@ function removalPrompt(name: string, last: string) {
   <PageState :loading="loading" :has-content="loaded" :show-refresh-indicator="false"
     :error="error" :empty="!!remove && !rows.length" :empty-text="emptyText" @retry="$emit('retry')">
     <template #loading>
-      <view v-if="!loaded" class="conversation-list" :class="themeClass('conversation-list')" role="status" :aria-label="remove ? '正在加载消息' : '正在加载会话'">
-        <view v-for="n in 4" :key="n" class="conversation conversation-skeleton" aria-hidden="true">
-          <view class="conversation-placeholder avatar-placeholder" :class="themeClass('conversation-placeholder')" />
+      <view v-if="!loaded" class="conversation-list" :class="[themeClass('conversation-list'), { 'managed-list': !!remove }]" role="status" :aria-label="remove ? '正在加载消息' : '正在加载会话'">
+        <view v-for="n in 4" :key="n" class="conversation conversation-skeleton" :class="{ 'managed-conversation': !!remove }" aria-hidden="true">
+          <view class="conversation-placeholder avatar-placeholder" :class="[themeClass('conversation-placeholder'), { 'managed-avatar': !!remove }]" />
           <view class="conversation-info">
             <view class="conversation-line">
               <view class="conversation-placeholder name-placeholder" :class="themeClass('conversation-placeholder')" />
@@ -56,25 +58,30 @@ function removalPrompt(name: string, last: string) {
         </view>
       </view>
     </template>
-    <view v-if="rows.length" class="conversation-list" :class="themeClass('conversation-list')">
+    <view v-if="rows.length" class="conversation-list" :class="[themeClass('conversation-list'), { 'managed-list': !!remove }]">
       <ListBlock v-for="block in blocks" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="recycle">
         <view v-for="(item, index) in block.rows" :key="item.id" class="list-row"
           :class="[{ 'message': !!remove, 'selected': item.id === selected }, themeClass({ selected: item.id === selected })]">
-          <button hover-class="none" class="conversation" role="button"
+          <button hover-class="none" class="conversation" :class="{ 'managed-conversation': !!remove }" role="button"
             :aria-label="remove ? '查看消息：' + item.name : '与' + item.name + '的会话'"
             :aria-current="item.id === selected ? true : null"
             :aria-description="(item.unread > 0 ? item.unread + ' 条未读，' : '') + (item.draft ? '草稿，' + item.draft : item.last)"
             @click="$emit('open', item.id)">
-            <view v-if="remove && !item.system" class="message-icon" :class="themeClass('message-icon')">
-              <AppIcon name="ant-design:message-outlined" :size="22" />
+            <view v-if="remove && !item.system" class="message-icon managed-avatar" :class="themeClass('message-icon')">
+              <AppIcon name="ant-design:message-outlined" :size="18" :color="themePalette().secondaryTextColor" />
             </view>
-            <MessageAvatar v-else :name="item.name" :system="item.system" :url="item.avatar" />
+            <MessageAvatar v-else :small="!!remove" :name="item.name" :system="item.system" :url="item.avatar" />
             <view class="conversation-info">
               <view class="conversation-line">
-                <text :max-lines="1" class="conversation-name" :class="themeClass('conversation-name')">{{ item.name }}</text>
+                <text v-if="remove" :max-lines="2" class="managed-preview" :class="themeClass('managed-preview')">{{ item.last || (item.system ? '系统通知' : '私信') }}</text>
+                <text v-else :max-lines="1" class="conversation-name" :class="themeClass('conversation-name')">{{ item.name }}</text>
                 <text class="meta" :class="[themeClass('meta'), { 'unread-time': item.unread > 0 }, themeClass({ 'unread-time': item.unread > 0 })]">{{ item.time }}</text>
               </view>
-              <view class="conversation-line">
+              <view v-if="remove" class="message-participants">
+                <text v-if="!item.system" class="message-party" :class="themeClass('message-party')">发件人 {{ item.senderId || '未知用户' }}</text>
+                <text class="message-party" :class="themeClass('message-party')">收件人 {{ item.receiverId || '未知用户' }}</text>
+              </view>
+              <view v-else class="conversation-line">
                 <text v-if="item.draft" class="draft-label" :class="themeClass('draft-label')">[草稿]</text>
                 <text :max-lines="1" class="conversation-preview"
                   :class="[{ 'unread-preview': item.unread > 0 }, themeClass(['conversation-preview', { 'unread-preview': item.unread > 0 }])]">{{ item.draft || item.last }}</text>
@@ -85,7 +92,7 @@ function removalPrompt(name: string, last: string) {
           <!-- 小程序视图层只能接收布尔值，函数本身不会随 setData 下发。 -->
           <ConfirmAction v-if="!!remove" label="管理员删除" :action="() => remove(item.id)"
             :message="removalPrompt(item.name, item.last)" />
-          <view v-if="block.start + index" class="row-divider" :class="themeClass('row-divider')" aria-hidden="true" />
+          <view v-if="block.start + index" class="row-divider" :class="[themeClass('row-divider'), { 'managed-divider': !!remove }]" aria-hidden="true" />
         </view>
       </ListBlock>
     </view>
@@ -126,6 +133,7 @@ function removalPrompt(name: string, last: string) {
 .empty-text-dark { color: $text-secondary-dark; }
 .conversation-list { background-color: $theme-surface-light; }
 .conversation-list-dark { background-color: $theme-surface-dark; }
+.managed-list { border-radius: 16px; }
 .list-row, .conversation, .conversation-line {
   display: flex;
   flex-direction: row;
@@ -166,6 +174,9 @@ function removalPrompt(name: string, last: string) {
   background-color: $theme-skeleton-light;
 }
 .message-icon-dark { background-color: $theme-skeleton-dark; }
+.managed-avatar { width: $space-compactRowMin; height: $space-compactRowMin; }
+.managed-conversation { padding: $space-card $space-detail $space-card $space-card; }
+.managed-divider { left: $space-card * 2 + $space-compactRowMin; right: $space-card; }
 .conversation-info { display: flex; flex-direction: column; gap: $space-detail; flex: 1; min-width: 0; overflow: hidden; }
 .conversation-line { gap: $space-inline; justify-content: space-between; }
 .conversation-name, .conversation-preview {
@@ -178,6 +189,18 @@ function removalPrompt(name: string, last: string) {
 }
 .conversation-name { @include type-style('title'); color: $theme-navigation-light; height: type-line('title'); }
 .conversation-name-dark { color: $theme-navigation-dark; }
+.managed-preview {
+  @include type-style('body-strong');
+  @include clamp-text(2);
+  @include wrap-long-text;
+  color: $theme-navigation-light;
+  flex: 1;
+  min-width: 0;
+}
+.managed-preview-dark { color: $theme-navigation-dark; }
+.message-participants { display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-micro $space-card; }
+.message-party { @include type-style('caption'); color: $text-secondary-light; max-width: 100%; @include wrap-long-text; }
+.message-party-dark { color: $text-secondary-dark; }
 .conversation-preview { @include type-style('body'); color: $text-secondary-light; height: type-line('body'); }
 .meta { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; white-space: nowrap; }
 .conversation-preview-dark, .meta-dark { color: $text-secondary-dark; }
