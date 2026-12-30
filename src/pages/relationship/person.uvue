@@ -18,7 +18,7 @@ import PageState from '../../components/PageState.uvue';
 import type { PersonBasicVO, PersonCompanyVO, PersonDetailVO, RelationshipDetailVO, UniversityDetailVO } from '../../services/api-payload.ts';
 import { useDomainPage } from '../../services/domains/page-session.ts';
 import { isRequired } from '../../services/form-required.ts';
-import { isDark, themeClass } from '../../services/theme.ts';
+import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { schoolFields } from './services/person-fields.ts';
 import { categoryColor, isOneWayType, relationDirection } from './services/relationship-layout.ts';
 import { deleteRelationship, fetchGraph, fetchPerson, fetchUniversity, saveRelationship } from './services/relationship.ts';
@@ -61,6 +61,10 @@ const labels: Array<{ key: string; label: string; idKey?: keyof PersonDetailVO }
   { key: 'socialLinks', label: '社交链接' },
   { key: 'notes', label: '备注' },
 ];
+function tagParts(value: string) {
+  const parts = value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
+  return parts.length ? parts : [value];
+}
 const fields = computed(() => labels
   .map(field => ({
     ...field,
@@ -321,12 +325,37 @@ function relationRemoved() {
     <view class="ui-page-body">
       <PageState skeleton="form" :loading="loading" :has-content="!!person" :error="error" @retry="load()">
         <template #loading>
-          <view class="profile-card" :class="themeClass('profile-card')">
-            <ContentSkeleton variant="profile-row" label="正在加载人物详情" />
+          <view class="profile-body profile-loading" role="status" aria-label="正在加载人物详情">
+            <view class="profile-card person-info" :class="themeClass('profile-card')" aria-hidden="true">
+              <view class="profile-identity">
+                <view class="profile-avatar profile-placeholder" :class="themeClass('profile-placeholder')" />
+                <view class="profile-summary ui-gap-sm">
+                  <view class="placeholder-name" :class="themeClass('profile-placeholder')" />
+                  <view class="placeholder-label" :class="themeClass('profile-placeholder')" />
+                </view>
+              </view>
+              <view class="profile-fields" :class="themeClass('profile-fields')">
+                <view v-for="n in 6" :key="n" class="profile-field placeholder-row">
+                  <view class="placeholder-label" :class="themeClass('profile-placeholder')" />
+                  <view class="placeholder-value" :class="themeClass('profile-placeholder')" />
+                </view>
+              </view>
+            </view>
+            <view class="profile-relations" aria-hidden="true">
+              <view class="placeholder-heading">
+                <view class="placeholder-label" :class="themeClass('profile-placeholder')" />
+              </view>
+              <view class="relation-list">
+                <view v-for="n in 3" :key="n" class="profile-card ui-gap-sm" :class="themeClass('profile-card')">
+                  <view class="placeholder-name" :class="themeClass('profile-placeholder')" />
+                  <view class="placeholder-value" :class="themeClass('profile-placeholder')" />
+                </view>
+              </view>
+            </view>
           </view>
         </template>
         <view v-if="person" class="profile-body">
-          <view class="profile-card" :class="themeClass('profile-card')">
+          <view class="profile-card person-info" :class="themeClass('profile-card')">
             <button class="profile-button" :class="themeClass('profile-button')" hover-class="none"
               role="button" aria-label="编辑人物" @click="editPerson">
               <view class="profile-identity">
@@ -340,21 +369,26 @@ function relationRemoved() {
                     <text class="profile-caption" :class="themeClass('profile-caption')">{{ person.category }}</text>
                   </view>
                 </view>
-                <AppIcon name="aio:edit-square" />
+                <AppIcon name="aio:edit-square" :color="themePalette().secondaryTextColor" />
               </view>
               <text v-if="person.description" class="profile-description profile-ink" :class="themeClass('profile-ink')">{{ person.description }}</text>
             </button>
-            <view v-if="fields.length" class="profile-fields">
+            <view v-if="fields.length" class="profile-fields" :class="themeClass('profile-fields')">
               <view v-for="field in fields" :key="field.key" class="profile-field" :class="{ 'school-field': !!field.universityId }">
                 <text class="profile-label" :class="themeClass('profile-label')">{{ field.label }}</text>
                 <button v-if="field.universityId" class="school-link" hover-class="none" role="button"
                   @click="openUniversity(field.universityId, field.value)">
                   <text class="profile-value school-link-text" :class="themeClass('school-link-text')">{{ field.value }}</text>
+                  <AppIcon name="lucide:chevron-right" :size="16" :color="themePalette().secondaryTextColor" />
                 </button>
+                <view v-else-if="field.key === 'tags'" class="profile-tags">
+                  <text v-for="(tag, index) in tagParts(field.value)" :key="index" class="profile-tag"
+                    :class="themeClass('profile-tag')">{{ tag }}</text>
+                </view>
                 <text v-else class="profile-value profile-ink" :class="themeClass('profile-ink')">{{ field.value }}</text>
               </view>
             </view>
-            <view v-if="companies.length" class="profile-field">
+            <view v-if="companies.length" class="profile-field company-field" :class="themeClass('company-field')">
               <text class="profile-label" :class="themeClass('profile-label')">公司经历</text>
               <view class="company-list">
                 <view v-for="(company, index) in companies" :key="index" class="company-entry">
@@ -380,12 +414,17 @@ function relationRemoved() {
                 :class="themeClass('profile-card')" hover-class="none" role="button" :aria-label="'编辑关系：' + item.target.name"
                 @click="editRelation(item)">
                 <view class="relation-copy">
-                  <text class="relation-name profile-ink" :class="themeClass('profile-ink')">{{ item.target.name }}</text>
-                  <text class="profile-caption" :class="themeClass('profile-caption')">{{ item.relationType }} · {{ relationDirection(item.relationType, item.direction) }}</text>
-                  <text v-if="item.description" class="relation-description profile-ink" :class="themeClass('profile-ink')">{{ item.description }}</text>
-                  <text v-if="item.tags" class="profile-caption" :class="themeClass('profile-caption')">{{ item.tags }}</text>
+                  <view class="relation-heading">
+                    <text class="relation-person profile-ink" :class="themeClass('profile-ink')">{{ item.target.name }}</text>
+                    <text class="profile-caption" :class="themeClass('profile-caption')">{{ item.relationType }} · {{ relationDirection(item.relationType, item.direction) }}</text>
+                  </view>
+                  <view v-if="item.description || item.tags" class="relation-context">
+                    <text v-if="item.description" class="relation-description profile-ink" :class="themeClass('profile-ink')">{{ item.description }}</text>
+                    <text v-for="(tag, index) in (item.tags ? tagParts(item.tags) : [])" :key="index" class="profile-tag"
+                      :class="themeClass('profile-tag')">{{ tag }}</text>
+                  </view>
                 </view>
-                <AppIcon name="aio:edit-square" />
+                <AppIcon name="aio:edit-square" :color="themePalette().secondaryTextColor" />
               </button>
             </view>
             <view v-else class="profile-card relation-empty" :class="themeClass('profile-card')">
@@ -584,9 +623,44 @@ function relationRemoved() {
 .profile-name { @include type-style('heading'); @include wrap-long-text; }
 .profile-category { display: flex; flex-direction: row; align-items: center; margin-top: $space-detail; }
 .category-dot { width: $space-inline; height: $space-inline; margin-right: $space-detail; border-radius: 50%; }
+.profile-loading { @include skeleton.pulse; }
+.placeholder-heading { height: $space-controlMin; justify-content: center; align-items: flex-start; }
+.placeholder-row { min-height: type-line('body'); align-items: center; gap: $space-inline; }
+.profile-placeholder { background-color: $theme-skeleton-light; }
+.placeholder-name { @include skeleton.metric('card-title', 40%); align-self: flex-start; }
+.placeholder-label { @include skeleton.metric('label', $space-controlMin); align-self: flex-start; }
+.placeholder-value { @include skeleton.metric('body', 64%); align-self: flex-start; }
+.profile-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.profile-loading');
 .profile-description { @include type-style('prose'); @include wrap-long-text; margin-top: $space-card; }
-.profile-fields { display: flex; flex-direction: column; margin-top: $space-detail; }
-.profile-field { display: flex; flex-direction: row; align-items: flex-start; margin-top: $space-inline; }
+.profile-fields, .company-field {
+  border-top: $space-hairline solid $theme-skeleton-light;
+  margin-top: $space-card;
+  padding-top: $space-card;
+}
+.profile-fields-dark, .company-field-dark { border-top-color: $theme-skeleton-dark; }
+.profile-fields { display: flex; flex-direction: column; gap: $space-inline; }
+.profile-field { display: flex; flex-direction: row; align-items: flex-start; }
+.profile-tags, .relation-heading, .relation-context {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: $space-inline;
+}
+.profile-tags { flex: 1; }
+.profile-tag {
+  @include type-style('caption');
+  @include wrap-long-text;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: $space-micro $space-inline;
+  border-radius: 6px;
+  background-color: $theme-page-light;
+  color: $text-secondary-light;
+}
+.profile-tag-dark { background-color: $theme-skeleton-dark; color: $text-secondary-dark; }
 .profile-label {
   width: map.get(type-role('body'), size) * 4;
   flex-shrink: 0;
@@ -596,8 +670,8 @@ function relationRemoved() {
 }
 .profile-label-dark { color: $text-secondary-dark; }
 .profile-value { flex: 1; min-width: 0; @include type-style('body'); @include wrap-long-text; }
-.profile-ink { color: #263248; }
-.profile-ink-dark { color: #e7e9ee; }
+.profile-ink { color: $theme-navigation-light; }
+.profile-ink-dark { color: $theme-navigation-dark; }
 .company-list { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: $space-inline; }
 .company-entry { display: flex; flex-direction: column; gap: $space-detail; }
 .profile-caption { @include type-style('label'); @include wrap-long-text; color: $text-secondary-light; }
@@ -607,10 +681,18 @@ function relationRemoved() {
 .relations-heading, .relations-heading-text { display: flex; flex-direction: row; align-items: center; }
 .relations-heading { justify-content: space-between; }
 .relations-title { @include type-style('title'); margin-right: $space-inline; }
-.relation-button { flex-direction: row; align-items: center; min-height: $space-controlMin; margin-bottom: $space-inline; }
+.relation-list { display: flex; flex-direction: column; gap: $space-inline; }
+.relation-button { flex-direction: row; align-items: center; min-height: $space-controlMin; }
 .relation-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; margin-right: $space-card; }
 .relation-name { @include type-style('body-strong'); @include wrap-long-text; }
-.relation-description { @include type-style('body'); @include wrap-long-text; margin-top: $space-detail; }
+.relation-person { @include type-style('card-title'); @include wrap-long-text; max-width: 100%; }
+.relation-context { margin-top: $space-detail; }
+.relation-description { @include type-style('body'); @include wrap-long-text; max-width: 100%; }
+@media (min-width: 760px) {
+  .profile-body { flex-direction: row; align-items: flex-start; gap: $space-section; }
+  .person-info, .profile-relations { width: auto; flex: 1; min-width: 0; }
+  .profile-relations { margin-top: 0; }
+}
 .relation-empty { align-items: center; }
 .target-trigger, .target-option {
   display: flex;
