@@ -161,6 +161,14 @@ const shown = computed(() => {
     (searchQuery.value || !row.parentId || !collapsed.value.includes(row.parentId)),
   );
 });
+// 搜索和折叠可能让父项离开列表。只连接实际相邻的父子、同级子项。
+function connected(index: number) {
+  if (searchQuery.value || index < 1) return false;
+  const parentId = shown.value[index]?.parentId;
+  const previous = shown.value[index - 1];
+  return !!parentId && (parentId === previous.id || parentId === previous.parentId);
+}
+const parentNames = computed(() => new Map(rows.value.map(row => [row.id, row.name])));
 const canInheritParent = computed(() => !admin.value && original.value && !privateCategory(original.value));
 const parents = computed(() => {
   const options = form.value.id && hasChildren(form.value) ? [] :
@@ -383,17 +391,20 @@ function privateCategory(row) {
       <PageState :has-content="loaded" :loading="loading" :error="error" :empty="!shown.length" :empty-text="searchQuery ? '未找到匹配分类' : '暂无分类'" @retry="load()">
         <template #loading>
           <view class="category-loading" role="status" aria-label="正在加载分类" aria-live="polite">
-            <view v-for="skeletonRowIndex in 5" :key="skeletonRowIndex" class="category-card category-card-skeleton" :class="themeClass('category-card')" aria-hidden="true">
-              <view class="category-placeholder category-art" :class="themeClass('category-placeholder')" />
+            <view v-for="n in 12" :key="n" class="category-card category-card-skeleton"
+              :class="[themeClass('category-card'), { 'category-attached': n % 3 !== 1, 'category-continued': n % 3 !== 0 }]" aria-hidden="true">
+              <view class="category-placeholder category-art" :class="[themeClass('category-placeholder'), { 'category-art-child': n % 3 !== 1, 'category-art-offset': n % 3 !== 1 }]" />
               <view class="category-summary"><view class="category-placeholder category-placeholder-name" :class="themeClass('category-placeholder')" /></view>
-              <view class="category-actions"><view v-for="skeletonActionIndex in 2" :key="skeletonActionIndex" class="category-placeholder-action"><view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" /></view></view>
+              <view class="category-actions"><view v-for="i in (n % 3 === 1 ? 2 : 1)" :key="i" class="category-placeholder-action"><view class="category-placeholder category-placeholder-icon" :class="themeClass('category-placeholder')" /></view></view>
             </view>
           </view>
         </template>
         <view v-if="searchQuery && !shown.length && !loading && !error" class="category-search-empty">
           <MobileButton label="清空搜索" variant="quiet" @click="search = ''" />
         </view>
-        <view v-for="row in shown" :key="row.id" class="category-card" :class="themeClass('category-card')">
+        <view v-for="(row, index) in shown" :key="row.id" class="category-card"
+          :class="[themeClass('category-card'), { 'category-attached': connected(index), 'category-continued': connected(index + 1) }]">
+          <view v-if="connected(index)" class="category-divider" :class="themeClass('category-divider')" />
           <CategorySwipeRow :name="row.name" :enabled="canSwipeDelete(row)" :revealed="revealedId === row.id"
             :menu-open="expandedActions === row.id" @reveal="dismissActions(); reveal($event ? row.id : '')"
             @remove="askRemoval(row, $event)">
@@ -409,13 +420,14 @@ function privateCategory(row) {
                 @keydown.enter.prevent="edit(row)"
                 @keydown.space.prevent="edit(row)"
               >
-                <view class="category-art" :style="{ backgroundColor: categoryIconTint(row.color, isThemeDark(), themePalette().backgroundColor) }">
-                  <CategoryIcon :icon="row.icon" :color="row.color" :size="22" />
+                <AppIcon v-if="row.parentId" name="lucide:corner-down-right" :size="16" :color="themePalette().secondaryTextColor" />
+                <view class="category-art" :class="{ 'category-art-child': !!row.parentId }" :style="{ backgroundColor: categoryIconTint(row.color, isThemeDark(), themePalette().backgroundColor) }">
+                  <CategoryIcon :icon="row.icon" :color="row.color" :size="row.parentId ? 18 : 22" />
                 </view>
-                <AppIcon v-if="row.parentId" name="lucide:corner-down-right" :size="16" />
                 <view class="category-summary">
                   <text class="category-name" :class="themeClass('category-name')">{{ row.name }}</text>
-                  <view v-if="row.isTrackTime === 1 || row.isEnabled === 0" class="category-summary-meta">
+                  <view v-if="row.isTrackTime === 1 || row.isEnabled === 0 || (searchQuery && parentNames.has(row.parentId))" class="category-summary-meta">
+                    <text v-if="searchQuery && parentNames.has(row.parentId)" class="category-meta" :class="themeClass('category-meta')">{{ parentNames.get(row.parentId) }}</text>
                     <text v-if="row.isTrackTime === 1" class="category-meta" :class="themeClass('category-meta')">参与统计</text>
                     <text v-if="row.isEnabled === 0" class="category-meta" :class="themeClass('category-meta')">已隐藏</text>
                   </view>
@@ -601,6 +613,7 @@ function privateCategory(row) {
   min-height: 0;
 }
 .category-card {
+  position: relative;
   background-color: $theme-surface-light;
   border-radius: 14px;
   padding: $space-inline $space-card;
@@ -608,6 +621,10 @@ function privateCategory(row) {
   overflow: visible;
 }
 .category-card-dark { background-color: $theme-surface-dark; }
+.category-attached { border-top-left-radius: 0; border-top-right-radius: 0; padding-top: $space-detail; padding-bottom: $space-detail; }
+.category-continued { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; }
+.category-divider { position: absolute; top: 0; left: $space-card + $space-overlayBlock; right: $space-card; height: $space-hairline; background-color: $theme-page-light; }
+.category-divider-dark { background-color: $theme-skeleton-dark; }
 .category-card-content, .category-card-skeleton {
   flex-direction: row;
   align-items: center;
@@ -622,6 +639,8 @@ function privateCategory(row) {
   justify-content: center;
   border-radius: 14px;
 }
+.category-art-child { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 10px; }
+.category-art-offset { margin-left: $space-overlayBlock; }
 .category-heading {
   display: flex;
   flex: 1;
@@ -640,19 +659,21 @@ function privateCategory(row) {
 .category-summary { flex: 1; min-width: 0; gap: $space-detail; }
 .category-summary-meta { flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-inline; }
 .category-name {
-  color: #27272a;
+  color: $theme-navigation-light;
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
   @include type-style('body-strong');
 }
-.category-name-dark { color: #eeeeef; }
+.category-name-dark { color: $theme-navigation-dark; }
 .category-meta {
-  color: #808692;
+  color: $theme-text-secondary-light;
+  min-width: 0;
+  overflow-wrap: anywhere;
   @include type-style('caption');
 
 }
-.category-meta-dark { color: #a0a6b1; }
+.category-meta-dark { color: $theme-text-secondary-dark; }
 .category-actions {
   flex-direction: row;
   align-items: center;
@@ -661,12 +682,12 @@ function privateCategory(row) {
   overflow: visible;
 }
 .category-loading { @include skeleton.pulse; }
-.category-card-skeleton { min-height: $space-controlMin + $space-inline * 2; box-sizing: border-box; }
+.category-card-skeleton { box-sizing: border-box; }
 .category-placeholder { @include skeleton.shape; flex-shrink: 0; }
 .category-placeholder-dark { @include skeleton.dark; }
 .category-placeholder-icon { width: 24px; height: 24px; }
 .category-placeholder-name { width: 72%; height: 16px; }
-.category-placeholder-action { width: $space-controlMin; align-items: center; justify-content: center; }
+.category-placeholder-action { width: $space-controlMin; height: $space-controlMin; align-items: center; justify-content: center; }
 .category-menu-anchor { position: relative; overflow: visible; }
 .category-more {
   display: flex;

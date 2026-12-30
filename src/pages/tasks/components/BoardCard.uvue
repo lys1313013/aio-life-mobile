@@ -33,17 +33,21 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
         <AppIcon name="ant-design:right-outlined" :size="12" />
       </view>
       <view class="grow" />
-      <MobileButton :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost" :interaction-locked="busy" @click="emit('state', { isStarred: 1 - task.isStarred })" />
+      <MobileButton :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'"
+        :icon-color="task.isStarred ? themePalette().pinnedIconColor : undefined" variant="ghost" :interaction-locked="busy"
+        @click="emit('state', { isStarred: 1 - task.isStarred })" />
     </view>
-    <view class="card-line">
+    <view class="card-line task-main">
       <MobileButton :label="task.status === 2 ? '重新打开' : '完成任务'" :icon="task.status === 2 ? 'lucide:circle-check' : 'lucide:circle'" variant="ghost" :interaction-locked="busy" @click="emit('state', { status: task.status === 2 ? 0 : 2 })" />
       <view class="task-title" role="button" tabindex="0" :aria-label="'编辑任务：' + task.title" @click="emit('edit')" @keydown.enter.prevent="emit('edit')">
         <text class="title" :class="[themeClass('title'), { struck: task.status === 2 }]">{{ task.title }}</text>
+        <text v-if="task.dueDate" class="detail-text" :class="[themeClass('detail-text'), { overdue }]">{{ overdue ? '已逾期' : '截止' }} {{ task.dueDate }}</text>
       </view>
-      <view v-if="task.priority" :aria-label="priorities[task.priority] + '优先级'"><AppIcon name="mdi:flag-variant" :size="16" :color="task.priority === 2 ? '#e15c64' : '#dd9133'" /></view>
-      <MobileButton v-if="detail || !project" :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost" :interaction-locked="busy" @click="emit('state', { isStarred: 1 - task.isStarred })" />
+      <view v-if="task.priority" class="priority" :aria-label="priorities[task.priority] + '优先级'"><AppIcon name="mdi:flag-variant" :size="16" :color="task.priority === 2 ? '#e15c64' : '#dd9133'" /></view>
+      <MobileButton v-if="detail || !project" :label="task.isStarred ? '取消关注' : '关注'" :icon="task.isStarred ? 'ant-design:star-filled' : 'ant-design:star-outlined'"
+        :icon-color="task.isStarred ? themePalette().pinnedIconColor : undefined" variant="ghost" :interaction-locked="busy"
+        @click="emit('state', { isStarred: 1 - task.isStarred })" />
     </view>
-    <text v-if="task.dueDate" class="detail-text" :class="[themeClass('detail-text'), { overdue }]">{{ overdue ? '已逾期' : '截止' }} {{ task.dueDate }}</text>
     <view v-if="task.steps.length" class="track" :class="themeClass('track')">
       <view class="fill" :style="{ width: (100 * completed / task.steps.length) + '%', backgroundColor: project?.color || themePalette().infoColor }" />
     </view>
@@ -79,17 +83,20 @@ function openCover() { if (props.project) emit('project'); else emit('edit') }
 @media (min-width: 768px) { .task-card { width: calc((100% - #{$space-section}) / 2); } }
 .card-art { @include cover-frame(460, 210); overflow: hidden; border-radius: 12px; }
 .picture { position: absolute; top: 0; left: 0; height: 100%; width: 100%; }
-.card-line { flex-direction: row; align-items: center; }
+.card-line { flex-direction: row; align-items: center; margin-right: -$space-card; }
+// 触控区延伸到卡片内沿，勾选、项目图标和底部日历按图形中心对齐。
+.task-main { margin-left: -$space-card; }
+.priority { width: $space-controlMin; align-items: center; }
 .wrap { flex-wrap: wrap; gap: $space-inline; }
 .grow { flex: 1; }
 .project-tag, .meta, .step { min-height: $space-controlMin; flex-direction: row; align-items: center; gap: $space-detail; }
-.project-tag { max-width: 80%; }
+.project-tag { max-width: 80%; gap: $space-inline; }
 .meta { min-width: $space-controlMin; }
 .project-mark { width: 22px; height: 22px; border-radius: 7px; align-items: center; justify-content: center; }
 .mark { width: 15px; height: 15px; }
 .tag-name { flex-shrink: 1; min-width: 0; @include type-style('label'); color: $theme-text-secondary-light; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.task-title { flex: 1; min-width: 0; min-height: $space-controlMin; justify-content: center; }
-.title { @include type-style('body-strong'); color: #27272a; overflow-wrap: anywhere; }
+.task-title { flex: 1; min-width: 0; min-height: $space-controlMin; justify-content: center; gap: $space-detail; }
+.title { @include type-style('card-title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
 .step { gap: $space-inline; }
 .step-title { flex: 1; min-width: 0; @include type-style('body'); color: #27272a; overflow-wrap: anywhere; }
 .title-dark, .step-title-dark { color: #eeeeef; }

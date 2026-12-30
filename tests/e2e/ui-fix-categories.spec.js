@@ -70,6 +70,8 @@ for (const admin of [false, true]) {
     await expect(menu).toHaveCount(0);
     await page.getByRole('searchbox', { name: '搜索分类', exact: true }).fill('模拟子分类');
     await expect(page.locator('.category-card')).toHaveCount(1);
+    const match = page.getByRole('button', { name: '编辑分类：模拟子分类', exact: true });
+    await expect(match.getByText('模拟一级分类', { exact: true })).toBeVisible();
     await page.getByRole('searchbox', { name: '搜索分类', exact: true }).fill('没有这个分类的模拟搜索');
     await expect(page.getByText('未找到匹配分类', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '清空搜索', exact: true }).click();
