@@ -30,7 +30,7 @@
                 android:layout_gravity="center_vertical"
                 android:visibility="gone" android:divider="@null" android:scrollbars="none" android:listSelector="@android:color/transparent" />
             <TextView android:id="@+id/aio_time_empty" style="@style/AioWidgetCaption" android:layout_width="match_parent"
-                android:layout_height="match_parent" android:gravity="center" android:visibility="gone" android:text="今日暂无记录" />
+                android:layout_height="match_parent" android:gravity="center" android:visibility="gone" android:text="暂无记录" />
         </FrameLayout>
     </LinearLayout>
     <TextView android:id="@+id/aio_time_title" style="@style/AioWidgetBody" android:layout_width="match_parent"

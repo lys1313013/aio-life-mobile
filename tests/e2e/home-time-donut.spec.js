@@ -280,7 +280,7 @@ for (const width of [320, 390, 440, 820, 1440]) for (const theme of ['light', 'd
         await (count === 0 ? retry : refresh).click();
         await expect(count === 0 ? refresh : card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'true');
         await expect(rows).toHaveCount(previous);
-        if (count === 1) await expect(card.getByText('今日暂无记录', { exact: true })).toBeVisible();
+        if (count === 1) await expect(card.locator('.time-date-active').getByText('暂无记录', { exact: true })).toBeVisible();
         expect(await geometry()).toEqual(initial);
         release({ code: 0, message: null, data: records.slice(0, count) });
         await expect(card.locator('.dashboard-action')).toHaveAttribute('aria-busy', 'false');
@@ -288,7 +288,7 @@ for (const width of [320, 390, 440, 820, 1440]) for (const theme of ['light', 'd
         // 仅有加号和带待记录时长时共用底栏玻璃，行内胶囊的投影更短。
         expect(await add.locator('.action-content').evaluate(glass)).toEqual(tabGlass);
         if (!count) {
-          await expect(card.locator('.time-date-active .empty-label')).toHaveText('今日暂无记录');
+          await expect(card.locator('.time-date-active .empty-label')).toHaveText('暂无记录');
           await expect(add).toBeEnabled();
           await card.screenshot({ path: info.outputPath('time-empty.png') });
         } else {
@@ -542,7 +542,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await page.reload();
     const pane = page.locator('.time-date-active');
     const label = pane.locator('.empty-label');
-    await expect(label).toHaveText('今日暂无记录');
+    await expect(label).toHaveText('暂无记录');
     await expect(pane.locator('.timeline-labels, .donut, .recent-times, img, canvas')).toHaveCount(0);
     const rgb = palette[theme].secondaryTextColor.match(/[\da-f]{2}/gi).map(pair => parseInt(pair, 16));
     await expect(label).toHaveCSS('color', `rgb(${rgb.join(', ')})`);

@@ -83,7 +83,7 @@ test('空账号不伪造统计和记录，不请求未绑定 GitHub，手机可�
     const empty = { '/api/dashboard/tasks': [], '/api/quick-nav/my': [], '/api/thought/dashboard': [], '/api/tasks/watched': [], '/api/exerciseRecord/dashboardSummary': { days: [] }, '/api/timeRecord/query': [] };
     if (path in empty) { await route.fulfill({ json: { code: 0, data: empty[path] } }); return true; }
   });
-  await expect(page.getByText('今日暂无记录')).toBeVisible();
+  await expect(page.locator('.time-date-active').getByText('暂无记录', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '添加常用功能', exact: true })).toBeVisible();
   await expect(page.locator('.quick-link')).toHaveCount(0);
   await page.getByText('闪念', { exact: true }).scrollIntoViewIfNeeded();

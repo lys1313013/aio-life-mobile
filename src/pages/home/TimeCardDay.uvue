@@ -16,7 +16,7 @@ defineEmits<{ edit: [id: string] }>()
 </script>
 <template>
   <view v-if="!day.recent.length" class="time-empty" :style="{ height: height + 'px' }">
-    <text class="empty-label" :class="themeClass('empty-label')">{{ dayDate === today ? '今日暂无记录' : '暂无记录' }}</text>
+    <text class="empty-label" :class="themeClass('empty-label')">暂无记录</text>
   </view>
   <view v-else class="time-layout" :style="{ height: height + 'px' }">
     <view class="donut-stage">

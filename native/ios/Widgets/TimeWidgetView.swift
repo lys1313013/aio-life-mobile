@@ -130,7 +130,7 @@ struct TimeWidgetView: View {
 
     @ViewBuilder private func records(_ rows: [TimeDay.Row], _ lines: Int) -> some View {
         if rows.isEmpty {
-            Text("今日暂无记录").font(TimeStyle.caption).foregroundColor(TimeStyle.secondaryTextColor)
+            Text("暂无记录").font(TimeStyle.caption).foregroundColor(TimeStyle.secondaryTextColor)
         } else {
             let columns = wide && rows.count > lines ? 2 : 1
             let count = min(lines, (rows.count + columns - 1) / columns)
