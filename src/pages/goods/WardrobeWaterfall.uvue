@@ -1,0 +1,146 @@
+<script setup lang="ts">
+import type { WardrobeItemVO } from '../../services/api-payload.ts';
+import { appTextColor } from '../../services/app-layout.ts';
+import { type PhotoPreview, usePhotoOrigin } from '../../services/photo/preview.ts';
+import { themeClass } from '../../services/theme.ts';
+import RatingHearts from '../../components/RatingHearts.uvue';
+import ItemPreferenceStatus from './ItemPreferenceStatus.uvue';
+import WardrobeItemSkeleton from './WardrobeItemSkeleton.uvue';
+import WardrobePhoto from './WardrobePhoto.uvue';
+import { useGoodsWaterfall } from './services/goods-waterfall.ts';
+import { wardrobeStatusLabel } from './services/wardrobe/contract.ts';
+
+type Item = WardrobeItemVO & { id: string };
+const props = defineProps<{
+  items: Item[];
+  active: boolean;
+  columns: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  scrollOffset: number;
+  appending: boolean;
+  transferring: { originId: string; ratio: number } | null;
+  open: (row: Item, photo?: Pick<PhotoPreview, 'originId' | 'locate'> & { ratio: number }) => void;
+}>();
+const { layout, rendered, cellStyle } = useGoodsWaterfall(props);
+const { photoId, liftedPhoto, showPhoto, locatePhoto } = usePhotoOrigin();
+const photoRatios = new Map<string, number>();
+
+// 同件衣物可同时出现在「全部」和分类页，预览和编辑都在被点击的组件内定位。
+function edit(row: Item) {
+  const ratio = row.fileId && photoRatios.get(row.fileId);
+  const originId = photoId(row.id);
+  props.open(row, ratio ? { originId, ratio, locate: () => locatePhoto(originId) } : undefined);
+}
+function hasPriceOrRating(row: Item) {
+  return row.purchasePrice != null || (row.rating ?? 0) > 0;
+}
+// 续页骨架紧接每列末卡，排除按钮避让留白，不参与真实卡片的测量。
+function loadingStyle(column: number) {
+  const placed = layout.value;
+  const style = cellStyle((placed?.cells.length ?? 0) + column);
+  if (!placed || placed.bottoms.length !== props.columns) return style;
+  return { ...style, top: (placed.bottoms[column] - placed.height) + 'px' };
+}
+</script>
+
+<template>
+  <view class="item-grid goods-waterfall" :data-loaded-count="items.length">
+    <view v-if="layout != null" class="goods-extent" :style="{ height: layout.height + 'px' }" />
+    <view v-for="entry in rendered" :key="entry.item.id" class="goods-cell item-card ui-pad-card ui-gap-sm"
+      :data-goods-id="entry.item.id" :style="cellStyle(entry.index)"
+      :class="[themeClass('item-card'), {
+        'goods-pending': !layout?.cells[entry.index],
+        'item-card-no-footer': !hasPriceOrRating(entry.item),
+      }]">
+      <view :id="photoId(entry.item.id)" :class="{ 'photo-lifted': liftedPhoto === photoId(entry.item.id) }">
+        <WardrobePhoto :file-id="entry.ready ? entry.item.fileId : undefined" :placeholder="!entry.ready" :name="entry.item.name"
+          :snapshot-ratio="transferring?.originId === photoId(entry.item.id) ? transferring.ratio : 0"
+          @ratio="photoRatios.set(entry.item.fileId, $event)" @preview="showPhoto($event, (entry.item.name || '衣物') + '照片', entry.item.id)" />
+      </view>
+      <view v-if="entry.item.isPinned === 1" class="item-pin">
+        <ItemPreferenceStatus :is-pinned="entry.item.isPinned" />
+      </view>
+      <button hover-class="none" role="button" class="item-details"
+        :aria-label="'编辑衣物' + entry.item.name" @click="edit(entry.item)">
+        <text class="item-title" :style="appTextColor()" :max-lines="2">{{ entry.item.name }}</text>
+        <view class="muted">
+          <view v-if="entry.item.categoryName || entry.item.season?.length || entry.item.status" class="item-meta">
+            <text class="item-attribute" :class="themeClass('secondary-text')">{{ [entry.item.categoryName, entry.item.season?.join('')].filter(Boolean).join(' · ') }}</text>
+            <text v-if="wardrobeStatusLabel(entry.item.status)" class="status-tag item-status"
+              :class="['status-' + entry.item.status, themeClass('status-' + entry.item.status)]">{{ wardrobeStatusLabel(entry.item.status) }}</text>
+          </view>
+          <text v-if="entry.item.brand || entry.item.color || entry.item.size" class="item-attribute" :class="themeClass('secondary-text')">{{ [entry.item.brand, entry.item.color, entry.item.size].filter(Boolean).join(' · ') }}</text>
+        </view>
+        <view v-if="hasPriceOrRating(entry.item)" class="goods-price-row">
+          <text v-if="entry.item.purchasePrice != null" class="item-price" :style="appTextColor()">¥ {{ entry.item.purchasePrice }}</text>
+          <view v-if="entry.item.rating > 0" class="goods-rating">
+            <RatingHearts compact :rating="entry.item.rating" />
+          </view>
+        </view>
+      </button>
+    </view>
+    <template v-if="appending">
+      <view v-for="n in columns" :key="'more-' + n" class="item-card ui-pad-card" :class="themeClass('item-card')" :style="loadingStyle(n - 1)">
+        <WardrobeItemSkeleton />
+      </view>
+    </template>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use './goods-waterfall';
+@use './wardrobe-card';
+@use './item-pin';
+@use './goods-price';
+@use './item-status';
+@use '../../styles/typography' as *;
+@use '../../styles/text-colors' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+
+/* #ifdef WEB */
+.item-grid { overflow-anchor: none; }
+/* #endif */
+.item-card-no-footer { padding-bottom: $space-card + $space-inline; }
+.photo-lifted { opacity: 0; }
+.item-title {
+  @include type-style('card-title');
+  font-weight: type-weight('strong');
+  @include wrap-long-text;
+  @include clamp-text(2);
+  @include shrink-content;
+  /* #ifdef WEB */
+  text-wrap: balance;
+  /* #endif */
+}
+.muted { gap: $space-micro; }
+.item-meta { flex-direction: row; align-items: center; gap: $space-detail; }
+.item-attribute {
+  color: $text-secondary-light;
+  min-width: 0;
+  flex-shrink: 1;
+  @include wrap-long-text;
+  @include type-style('caption');
+}
+.item-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: $space-detail;
+  width: 100%;
+  min-height: $space-controlMin;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  /* #ifndef APP */
+  color: inherit;
+  /* #endif */
+  text-align: left;
+  @include borderless-button;
+}
+.item-price { @include type-style('body-strong'); }
+.secondary-text-dark { color: $text-secondary-dark; }
+</style>

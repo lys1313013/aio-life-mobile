@@ -117,7 +117,8 @@ for (const width of [390, 768, 1440]) {
       await expect.poll(async () => (await lens.boundingBox()).x)
         .toBeCloseTo(initialLens.x + (next.x + spacing.detail - initialLens.x) * progress, 0);
       const shot = await page.screenshot({ path: `test-results/device-page-drag-${width}-${colorScheme}.png` });
-      await expectSwipeEdges(metrics.locator('.metric-card').first(), shot, spacing.inline);
+      // 三项共用统计区表面，按外层上内边距取样，避开横滑时经过屏幕边缘的指标文字。
+      await expectSwipeEdges(metrics, shot, spacing.inline);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(page.getByRole('button', { name: '手机', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(async () => Math.abs((await panes.nth(1).boundingBox()).x - pagerBox.x)).toBeLessThan(1);

@@ -1,0 +1,9 @@
+.goods-waterfall {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.goods-extent { width: 100%; }
+.goods-cell { min-width: 0; }

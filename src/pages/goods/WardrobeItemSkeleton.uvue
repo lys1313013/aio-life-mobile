@@ -7,7 +7,11 @@ import WardrobePhoto from './WardrobePhoto.uvue';
     <WardrobePhoto placeholder />
     <view class="item-details-skeleton" aria-hidden="true">
       <view class="item-skeleton-bar item-skeleton-title" :class="themeClass('item-skeleton-bar')" />
-      <view class="item-skeleton-bar item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+      <view class="item-skeleton-group">
+        <view class="item-skeleton-bar item-skeleton-meta" :class="themeClass('item-skeleton-bar')" />
+        <view class="item-skeleton-bar item-skeleton-status" :class="themeClass('item-skeleton-bar')" />
+      </view>
+      <view class="item-skeleton-bar item-skeleton-attributes" :class="themeClass('item-skeleton-bar')" />
       <view class="item-skeleton-bar item-skeleton-price" :class="themeClass('item-skeleton-bar')" />
     </view>
   </view>
@@ -20,8 +24,11 @@ import WardrobePhoto from './WardrobePhoto.uvue';
 .item-details-skeleton { @include skeleton.pulse; gap: $space-detail; min-height: $space-controlMin; }
 .item-skeleton-bar { @include skeleton.shape; margin:$space-detail 0; }
 .item-skeleton-bar-dark { @include skeleton.dark; }
-.item-skeleton-title { width: 76%; height: type-line('body-strong') - 2 * $space-detail; }
-.item-skeleton-meta { width: 88%; height: type-line('caption') - 2 * $space-detail; }
+.item-skeleton-title { width: 76%; height: type-line('card-title') - 2 * $space-detail; }
+.item-skeleton-group { flex-direction: row; justify-content: space-between; }
+.item-skeleton-meta { width: 52%; height: type-line('caption') - 2 * $space-detail; }
+.item-skeleton-status { width: 28%; height: type-line('caption'); margin: 0; border-radius: 12px; }
+.item-skeleton-attributes { width: 74%; height: type-line('caption') - 2 * $space-detail; }
 .item-skeleton-price { width: 40%; height: type-line('body-strong') - 2 * $space-detail; }
 @include skeleton.motion('.item-details-skeleton');
 </style>

@@ -275,6 +275,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
         await expect(option).toHaveCSS('border-top-color', selected ? selectedBorder : idleBorder);
         await expect(option).toHaveCSS('background-color', dark ? 'rgb(73, 75, 82)' : 'rgb(255, 255, 255)');
         await expect(option).toHaveCSS('box-shadow', 'none');
+        await expect(option.locator('.category-icon')).toHaveCount(selected ? 1 : 0);
         await expect(option.locator('.season-label')).toHaveCSS('color', dark ? 'rgb(255, 255, 255)' : 'rgb(34, 35, 38)');
       }
       // 扁平按钮仍须完整显示，逐层检查底边是否被裁切。
@@ -302,6 +303,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button('适用季节冬')).toHaveAttribute('aria-pressed', 'true');
       await expect(button('适用季节春')).toHaveCSS('border-top-color', idleBorder);
       await expect(button('适用季节冬')).toHaveCSS('border-top-color', selectedBorder);
+      await expect(button('适用季节冬').locator('.category-icon')).toHaveCount(1);
+      await expect(button('适用季节春').locator('.category-icon')).toHaveCount(0);
       await button('吃灰中').click();
       await expect(button('使用中')).toHaveCSS('border-top-color', idleBorder);
       await expect(button('吃灰中')).toHaveCSS('border-top-color', selectedBorder);

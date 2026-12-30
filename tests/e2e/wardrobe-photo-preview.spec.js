@@ -48,6 +48,64 @@ async function prepare(page, apiMock, rows = [shirt, shoe], detail = null) {
   return downloads;
 }
 
+test('衣物瀑布流按实高补最短列，长标题不撑高邻卡，转屏后保持照片比例和间距', async ({ page, apiMock }, info) => {
+  await page.setViewportSize({ width: 440, height: 956 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  const rows = [
+    { ...shirt, name: '春秋通勤宽松版型米白色棉麻长袖衬衫', isPinned: 1, brand: '模拟品牌', color: '米白' },
+    { ...shoe, isPinned: 1 },
+    { ...shirt, id: '22', name: '短袖衬衫', purchasePrice: null, rating: 0 },
+    { ...shirt, id: '23', name: '休闲开衫', color: '燕麦白', brand: '模拟品牌', purchasePrice: null },
+    { ...shoe, id: '24', name: '日常训练轻量缓震运动鞋', rating: 5, purchasePrice: 199.99 },
+    { ...shirt, id: '25', name: '翻领上衣', purchasePrice: 0 },
+    { ...shoe, id: '26', name: '慢跑鞋', purchasePrice: null, rating: null },
+    { ...shirt, id: '27', name: '落肩长袖衬衣', color: '米白', brand: '模拟品牌', purchasePrice: null, rating: 0 },
+  ];
+  await prepare(page, apiMock, rows);
+  const cards = page.locator('.wardrobe-page-active .item-card');
+  await expect(cards.locator('.item-photo.goods-media-loaded')).toHaveCount(rows.length);
+  await expect(cards.locator('.item-title')).toHaveText(rows.map(row => row.name));
+  await expect(cards.nth(2).locator('.goods-price-row')).toHaveCount(0);
+  await expect(cards.nth(3).locator('.item-price')).toHaveCount(0);
+  await expect(cards.nth(3).getByRole('img', { name: '喜爱度 4 颗红心' })).toBeVisible();
+  await expect(cards.nth(5).locator('.item-price')).toHaveText('¥ 0');
+  for (const [width, columns] of [[440, 2], [390, 2], [820, 3], [1440, 4], [350, 2]]) {
+    await page.setViewportSize({ width, height: 956 });
+    const first = await stableBox(cards.first());
+    const body = Math.min(width, spacing.contentMax) - 2 * spacing.page;
+    expect(first.width).toBeCloseTo((body - spacing.section * (columns - 1)) / columns, 0);
+    const boxes = await cards.evaluateAll(nodes => nodes.map(node => {
+      const { left, top, bottom, height } = node.getBoundingClientRect();
+      const photo = node.querySelector('.item-photo').getBoundingClientRect();
+      const lastLine = node.querySelector('.goods-price-row') || node.querySelector('.muted');
+      return { left, top, bottom, height, ratio: photo.width / photo.height, padding: bottom - lastLine.getBoundingClientRect().bottom };
+    }));
+    expect(boxes[0].height).toBeGreaterThan(boxes[1].height);
+    expect(boxes[columns].top).toBeLessThan(boxes[0].bottom + spacing.section);
+    const bottoms = Array(columns).fill(first.y - spacing.section);
+    for (const [index, box] of boxes.entries()) {
+      const column = bottoms.indexOf(Math.min(...bottoms));
+      const row = rows[index];
+      const extraPadding = row.purchasePrice == null && !row.rating ? spacing.inline : 0;
+      expect(box.ratio).toBeCloseTo(4 / 3, 2);
+      expect(box.padding).toBeCloseTo(spacing.card + extraPadding, 0);
+      expect(box.left).toBeCloseTo(first.x + column * (first.width + spacing.section), 0);
+      expect(box.top - bottoms[column]).toBeCloseTo(spacing.section, 0);
+      bottoms[column] = box.bottom;
+    }
+    await page.screenshot({ path: info.outputPath('wardrobe-waterfall-' + width + '.png') });
+  }
+  await page.locator('.wardrobe-pager').hover();
+  await page.mouse.wheel(0, 10000);
+  const add = page.getByRole('button', { name: '新增', exact: true });
+  await expect.poll(async () => {
+    const button = await add.boundingBox();
+    const bottom = await cards.evaluateAll((nodes, x) => Math.max(...nodes.map(node => node.getBoundingClientRect())
+      .filter(rect => rect.right > x).map(rect => rect.bottom)), button.x);
+    return button.y - bottom;
+  }).toBeGreaterThanOrEqual(spacing.detail - 1);
+});
+
 async function opened(page, name) {
   const dialog = page.getByRole('dialog', { name: name + '照片', exact: true });
   const tint = dialog.locator('.viewer-tint');

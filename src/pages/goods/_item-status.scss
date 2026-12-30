@@ -1,0 +1,28 @@
+@use '../../styles/status-tag';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+// 设备、衣物的使用状态码一致。深色模式保留语义底色，提高小字对比度。
+$damaged: #bd5050;
+.status-tag { @include status-tag.base; }
+.item-status {
+  @include type-style('badge');
+  padding: $space-micro $space-fieldLabel;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.status-1 { @include status-tag.positive($theme-navigation-light); }
+.status-1-dark { @include status-tag.ink(status-tag.$positive, $theme-navigation-dark); }
+.status-4 { @include status-tag.warning($theme-navigation-light); }
+.status-4-dark { @include status-tag.ink(status-tag.$warning, $theme-navigation-dark); }
+.status-2 {
+  background-color: rgba($damaged, .14);
+  @include status-tag.ink($damaged, $theme-navigation-light);
+}
+.status-2-dark { @include status-tag.ink($damaged, $theme-navigation-dark); }
+.status-3 {
+  background-color: rgba($theme-text-secondary-light, .14);
+  @include status-tag.ink($theme-text-secondary-light, $theme-navigation-light);
+}
+.status-3-dark { color: $theme-text-secondary-dark; }

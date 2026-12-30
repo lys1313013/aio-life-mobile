@@ -405,6 +405,7 @@ function chooseCategory(categoryId: string) {
               <button v-for="option in seasonOptions" :key="option.value" hover-class="none" role="button"
                 class="season-option" :class="choiceClasses(option.selected)"
                 :aria-label="'适用季节' + option.value" :aria-pressed="option.selected" :disabled="busy" @click="toggleSeason(option.value)">
+                <AppIcon v-if="option.selected" name="ant-design:check-outlined" :size="14" :color="themePalette().accentColor" />
                 <text class="season-label" :class="themeClass('season-label')">{{ option.value }}</text>
               </button>
             </view>
@@ -417,6 +418,7 @@ function chooseCategory(categoryId: string) {
             hover-class="none" role="button" :aria-label="option.label" :disabled="busy"
             :class="choiceClasses(form.status === option.value)"
             :aria-pressed="form.status === option.value" @click="form.status = option.value">
+            <AppIcon v-if="form.status === option.value" name="ant-design:check-outlined" :size="14" :color="themePalette().accentColor" />
             <text class="season-label" :class="themeClass('season-label')">{{ option.label }}</text>
           </button>
         </view>
@@ -592,6 +594,7 @@ function chooseCategory(categoryId: string) {
 .season-option {
   @include button-background($theme-surface-light);
   box-sizing: border-box;
+  gap: $space-micro;
   border: $space-hairline solid #e0e2e6;
   border-radius: $space-controlMin * 0.5;
   flex: 1;

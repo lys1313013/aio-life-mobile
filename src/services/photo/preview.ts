@@ -68,5 +68,5 @@ export function usePhotoOrigin() {
   onUnmounted(() => {
     if (preview.value?.originId.startsWith(prefix)) clearPreview();
   });
-  return { photoId, liftedPhoto, showPhoto, discardPhoto };
+  return { photoId, liftedPhoto, showPhoto, discardPhoto, locatePhoto: locate };
 }

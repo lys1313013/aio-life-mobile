@@ -7,6 +7,7 @@ import { parse } from '@vue/compiler-sfc'
 import { buildSync, transformSync } from 'esbuild'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import { wardrobePage } from './e2e/support/wardrobe-page.js'
+import { setup } from './support/uvue-setup.mjs'
 
 const require = createRequire(import.meta.url)
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
@@ -26,7 +27,7 @@ const wardrobe = component('src/pages/goods/wardrobe.uvue')
 const pager = component('src/components/CategoryPager.uvue')
 const services = buildSync({
   stdin: { contents: `export { wardrobeQuery, readWardrobePage } from './src/pages/goods/services/wardrobe/contract.ts'
-    export { useWardrobeWindow } from './src/pages/goods/services/wardrobe/grid-window.ts'
+    export { useWardrobeWindow, useOutfitWindow } from './src/pages/goods/services/wardrobe/grid-window.ts'
     export { mergePageResult } from './src/services/pagination.ts'`, resolveDir: process.cwd() },
   bundle: true, external: ['vue'], write: false, format: 'cjs',
 })
@@ -124,12 +125,84 @@ test('微信衣橱按分类 ID 对齐滑块、卡片和统计，分类插入及�
   assert.deepEqual(queries, [undefined, ...[2, 1, 3, 4].map(i => categories[i].id)])
 })
 
-test('微信衣橱只渲染相邻分类和可见行，远端跳转、回滑、筛选与横竖屏保持正确窗口', async t => {
+test('微信衣物瀑布流扣除统计区后更新可见窗口，返回分类和切回衣物时恢复精确滚动位置', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const current = ref(0)
+  const window = scope.run(() => api.useWardrobeWindow(current))
+  const pane = (hidden = false) => window.pane('0', 0, hidden)
+  window.scroll('0', 3100, 640)
+  window.measureHeader('0', 96)
+  assert.equal(pane().scrollOffset, 3004)
+  window.scroll('0', 3110, 640)
+  assert.equal(pane().scrollOffset, 3004)
+  assert.equal(pane(true).mounted, false)
+  assert.equal(pane().scrollTop, 3110)
+  current.value = 6
+  await nextTick()
+  window.settled()
+  assert.equal(pane().mounted, false)
+  current.value = 0
+  await nextTick()
+  assert.equal(pane().scrollTop, 3110)
+  window.resize(390)
+  assert.equal(pane().viewportHeight, 390)
+  window.clear()
+  assert.equal(pane().scrollTop, 0)
+  assert.equal(pane().scrollOffset, 0)
+})
+
+test('微信衣物复用同一列表的实测瀑布流，重建时首帧包含末列避让，换宽或换列表重新测量', async t => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const spacing = require('../src/styles/spacing.json')
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: String(i + 1), height: i === 0 ? 248 : 226 }))
+  let mount, measurements = 0
+  const deps = {
+    spacing, getCurrentInstance: () => ({ proxy: {} }), onMounted: fn => { mount = fn },
+    usePhotoOrigin: noopObject,
+    uni: { createSelectorQuery: () => ({
+      in() { return this }, selectAll() { return this }, exec: noop,
+      boundingClientRect(callback) {
+        measurements++
+        callback(items.map(row => ({ width: 177, height: row.height })))
+        return this
+      },
+    }) },
+  }
+  const goodsCardWidth = setup('pages/goods/services/goods-grid.ts', deps, 'goodsCardWidth')
+  const useGoodsWaterfall = setup('pages/goods/services/goods-waterfall.ts', { ...deps, goodsCardWidth }, 'useGoodsWaterfall')
+  const render = (changes = {}) => scope.run(() => setup('pages/goods/WardrobeWaterfall', {
+    ...deps, useGoodsWaterfall,
+    defineProps: () => ({ items, columns: 2, active: true, viewportWidth: 390, viewportHeight: 700, scrollOffset: 0, ...changes }),
+  }, '{ layout, rendered, loadingStyle }'))
+  const first = render()
+  assert.ok(first.rendered.value.every(row => !row.ready))
+  await mount()
+  const placed = first.layout.value
+  assert.equal(placed.cells[2].left, placed.cells[1].left)
+  assert.equal(placed.cells[2].y, placed.cells[1].bottom + spacing.section)
+  assert.equal(placed.height, placed.bottoms[1] + spacing.floatingActionCompactSize + spacing.detail)
+  for (const [column, bottom] of placed.bottoms.entries()) {
+    const style = first.loadingStyle(column)
+    assert.equal(placed.height + parseFloat(style.top) + parseFloat(style.marginTop), bottom + spacing.section)
+  }
+  const restored = render({ scrollOffset: placed.height - 700 })
+  assert.equal(restored.layout.value, placed)
+  assert.equal(restored.rendered.value.at(-1).item.id, '30')
+  assert.ok(restored.rendered.value.length < items.length)
+  await mount()
+  assert.equal(measurements, 1)
+  assert.equal(render({ viewportWidth: 440 }).layout.value, null)
+  assert.equal(render({ items: items.slice().reverse() }).layout.value, null)
+})
+
+test('微信搭配只渲染相邻场景和可见行，远端跳转、回滑、筛选与横竖屏保持正确窗口', async t => {
   const scope = effectScope()
   t.after(() => scope.stop())
   const current = ref(0), width = ref(390), columns = ref(2)
   const rows = Array.from({ length: 360 }, (_, i) => ({ id: String(i + 1) }))
-  const window = scope.run(() => api.useWardrobeWindow(current, columns, width))
+  const window = scope.run(() => api.useOutfitWindow(current, columns, width))
   const pages = () => Array.from({ length: 13 }, (_, i) => window.grid(String(i), i, rows))
   const mounted = () => pages().filter(pane => pane.mounted)
   window.resize(640)

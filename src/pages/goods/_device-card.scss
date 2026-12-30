@@ -1,24 +1,14 @@
-@use '../../styles/status-tag';
+@use '../../styles/theme-tokens' as *;
+@use './item-status';
 
 .goods-card {
   position: relative;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
   border-radius: 16px;
 }
 .goods-card-dark {
-  background-color: #1c1e22;
-}
-.status-tag { @include status-tag.base; }
-.status-1 { @include status-tag.positive; }
-.status-4 { @include status-tag.warning; }
-.status-2 {
-  background-color: rgba(189, 80, 80, 0.14);
-  color: #bd5050;
-}
-.status-3 {
-  background-color: rgba(104, 115, 133, 0.14);
-  color: #687385;
+  background-color: $theme-surface-dark;
 }

@@ -391,6 +391,7 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   await page.setViewportSize({ width: 390, height: 800 });
   const items = Array.from({ length: 32 }, (_, i) => ({
     id: String(i + 1), name: '衣物' + (i + 1), purchasePrice: i + 1, season: ['春', '秋'], rating: 3,
+    brand: i === 31 ? '模拟较长的品牌名称让两列卡片高度不同' : null,
   }));
   const reads = [];
   let release;
@@ -419,15 +420,31 @@ test('衣橱先按全量价格排序，触底失败只重试原页，末页停�
   await page.mouse.move(180, 460);
   await page.mouse.wheel(0, 10000);
   const active = page.locator('.wardrobe-page-active');
+  // 续页骨架和追加的衣物都应紧接各自列尾，不在分页边界重新对齐。
+  async function expectColumnGaps() {
+    await expect(active.locator('.goods-pending')).toHaveCount(0);
+    const boxes = await active.locator('.item-card').evaluateAll(cards => cards.slice(-4).map(card => {
+      const { left, top, bottom } = card.getBoundingClientRect();
+      return { left, top, bottom };
+    }));
+    expect(boxes).toHaveLength(4);
+    expect(boxes[2].top).not.toBeCloseTo(boxes[3].top, 0);
+    for (const box of boxes.slice(2)) {
+      const previous = boxes.slice(0, 2).find(row => Math.abs(row.left - box.left) < 1);
+      expect(box.top - previous.bottom).toBeCloseTo(spacing.section, 0);
+    }
+  }
   try {
     await expect(active.locator('.item-skeleton')).toHaveCount(2);
     await expect(active.locator('.loading-track')).toHaveCount(0);
     await expect(titles.last()).toHaveText('衣物3');
+    await expectColumnGaps();
   } finally { release(); }
   await expect(page.getByText('模拟续页失败')).toBeVisible();
   await expect(titles.last()).toHaveText('衣物3');
   await page.getByRole('button', { name: '重试加载' }).click();
   await expect(titles.last()).toHaveText('衣物1');
+  await expectColumnGaps();
   await page.mouse.move(180, 460);
   await page.mouse.wheel(0, 10000);
   await expect(titles.last()).toBeInViewport();

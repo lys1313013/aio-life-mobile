@@ -10,7 +10,7 @@ import LoadMore from '../../components/LoadMore.uvue'
 import { useGoodsGrid } from './services/goods-grid.ts'
 import OutfitGrid from './OutfitGrid.uvue'
 import WardrobeBlock from './WardrobeBlock.uvue'
-import { useWardrobeWindow } from './services/wardrobe/grid-window.ts'
+import { useOutfitWindow } from './services/wardrobe/grid-window.ts'
 
 const props = defineProps<{ shelf:Collection; disabled:boolean; expanded:boolean; actionId?:string }>()
 const emit = defineEmits<{open:[row:Look];more:[target:RowMenuTarget<Look>];dismiss:[]}>()
@@ -31,7 +31,7 @@ const tabs=computed(()=>['',...props.shelf.scenes].map(scene=>({
 })))
 const anchor=computed(()=>Math.max(0,tabs.value.findIndex(t=>t.scene===(selected.value.at(-1) || ''))))
 const current=computed(()=>multiple.value ? 0 : anchor.value)
-const grid=useWardrobeWindow(current,columns,width,true)
+const grid=useOutfitWindow(current,columns,width)
 watch([()=>props.shelf.filters.keyword,()=>props.shelf.filters.sort,()=>props.shelf.filters.season],grid.clear)
 const panes=computed(()=>{
   if (multiple.value) return [{

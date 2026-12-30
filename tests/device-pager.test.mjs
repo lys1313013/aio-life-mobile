@@ -14,6 +14,11 @@ const noop = () => {}
 const empty = () => ({})
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const read = path => readFileSync('src/' + path, 'utf8')
+function setupWaterfall(deps, result) {
+  const goodsCardWidth = setup('pages/goods/services/goods-grid.ts', deps, 'goodsCardWidth')
+  const useGoodsWaterfall = setup('pages/goods/services/goods-waterfall.ts', { ...deps, goodsCardWidth }, 'useGoodsWaterfall')
+  return setup('pages/goods/DeviceWaterfall', { ...deps, useGoodsWaterfall }, result)
+}
 const pagination = {}
 new Function('module', transformSync(read('services/pagination.ts'), { loader: 'ts', format: 'cjs' }).code)(pagination)
 
@@ -60,7 +65,7 @@ test('微信设备分类复用预览与瀑布流，只有屏外测量失败的�
   const measures = props.items.map(() => 0)
   for (const [index, pane] of props.items.entries()) {
     let mount
-    scope.run(() => setup('pages/goods/DeviceWaterfall', {
+    scope.run(() => setupWaterfall({
       defineEmits: noop,
       defineProps: () => ({
         get items() { return props.items[index].items }, get active() { return props.current === index },
@@ -100,14 +105,14 @@ test('微信设备瀑布流只量追加的卡片，旧行更新、旋转或字�
   const props = reactive({ items: rows.slice(0, 30), columns: 2, viewportWidth: 390, viewportHeight: 700, scrollOffset: 0, statuses: [], active: true })
   const measured = []
   let mount, selector
-  const { layout, rendered } = scope.run(() => setup('pages/goods/DeviceWaterfall', {
+  const { layout, rendered } = scope.run(() => setupWaterfall({
     defineEmits: noop,
     defineProps: () => props, spacing: require('../src/styles/spacing.json'),
     getCurrentInstance: () => ({ proxy: {} }), onMounted: fn => { mount = fn },
     uni: { getWindowInfo: () => ({ windowHeight: 844 }), createSelectorQuery: () => ({
       in() { return this }, selectAll(value) { selector = value; return this }, exec: noop,
       boundingClientRect(callback) {
-        const start = selector === '.device-pending' ? layout.value.cells.length : 0
+        const start = selector === '.goods-pending' ? layout.value.cells.length : 0
         const batch = props.items.slice(start)
         measured.push(batch.length)
         callback(batch.map(row => ({ width: 160, height: row.height })))

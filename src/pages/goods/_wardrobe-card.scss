@@ -1,0 +1,12 @@
+@use '../../styles/theme-tokens' as *;
+
+.item-card {
+  position: relative;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background-color: $theme-surface-light;
+}
+.item-card-dark {
+  background-color: $theme-surface-dark;
+}
