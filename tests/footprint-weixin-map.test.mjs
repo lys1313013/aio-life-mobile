@@ -251,7 +251,8 @@ test('只接收已就绪且允许选点的地图点击，微信外部查看不�
 
 test('微信删除成功后先更新原列表，等待确认层退出再返回，页面过期不再跳转', async () => {
   const editor = await compile((await readFile(base + 'edit.uvue', 'utf8'))
-    .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]);
+    .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+    .replace(/\/\/ #ifdef (?:WEB|APP-IOS)\b[\s\S]*?\/\/ #endif/g, ''));
   for (const expired of [false, true]) {
     const calls = [], owner = {};
     const dismissing = Promise.withResolvers(), left = Promise.withResolvers();
