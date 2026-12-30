@@ -3,7 +3,7 @@ import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
-import { computed, onUnmounted, reactive, ref } from 'vue';
+import { computed, ref } from 'vue';
 import MobilePage from '../../components/MobilePage.uvue';
 import CodingHeader from './CodingHeader.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -11,7 +11,6 @@ import MobileButton from '../../components/MobileButton.uvue';
 import CodingHeatmap from './CodingHeatmap.uvue';
 import LeetcodeMetrics from './LeetcodeMetrics.uvue';
 import {
-  fetchCodingBindings,
   fetchLeetcodeProfile,
   fetchLeetcodeContest,
   fetchLeetcodeCalendar,
@@ -20,32 +19,19 @@ import {
   openExternal,
   calendarSummary,
 } from './services/coding.ts';
-import { useDomainPage } from '../../services/domains/page-session.ts';
+import { useCodingSections } from './services/use-coding-sections.ts';
 import { themeClass } from '../../services/theme.ts';
-const username = ref(''),
-  profile = ref<any>(null),
+const profile = ref<any>(null),
   progress = ref<any>(null),
   contest = ref<any>(null),
   calendar = ref<any>(null),
   daily = ref<any[]>([]),
   recent = ref<any[]>([]),
-  days = ref<any[]>([]),
-  loading = ref(false),
-  refreshing = ref(false),
-  error = ref('');
-const sections = reactive({
-  profile: { loading: true, error: '', loaded: false },
-  contest: { loading: true, error: '', loaded: false },
-  calendar: { loading: true, error: '', loaded: false },
-  daily: { loading: true, error: '', loaded: false },
-  recent: { loading: true, error: '', loaded: false },
-});
-let alive = true,
-  stamp = 0;
-onUnmounted(() => {
-  alive = false;
-  stamp++;
-});
+  days = ref<any[]>([]);
+const { sections, username, loading, refreshing, error, load } = useCodingSections(
+  'leetcode', 'LeetCode', ['profile', 'contest', 'calendar', 'daily', 'recent'], readSection,
+  () => { profile.value = null; progress.value = null; contest.value = null; calendar.value = null; days.value = []; daily.value = []; recent.value = []; },
+);
 const solved = computed(() =>
   (progress.value?.numAcceptedQuestions || []).reduce((n, row) => n + row.count, 0),
 );
@@ -83,9 +69,9 @@ const rankings = computed(() => [
   metric('profile', '全站排名', profile.value?.siteRanking || '—'),
   metric('contest', '竞赛分数', Math.round(contest.value?.rating || 0)),
   metric('contest', '全球排名', contest.value?.globalRanking || '—',
-    contest.value?.globalRanking && contest.value?.globalTotalParticipants ? '共 ' + contest.value.globalTotalParticipants + ' 人' : ''),
+    contest.value?.globalRanking && contest.value?.globalTotalParticipants ? '/ ' + contest.value.globalTotalParticipants : ''),
   metric('contest', '全国排名', contest.value?.localRanking || '—',
-    contest.value?.localRanking && contest.value?.localTotalParticipants ? '共 ' + contest.value.localTotalParticipants + ' 人' : ''),
+    contest.value?.localRanking && contest.value?.localTotalParticipants ? '/ ' + contest.value.localTotalParticipants : ''),
 ]);
 const activity = computed(() => [
   metric('profile', '已解题', solved.value, '/ ' + total.value),
@@ -96,119 +82,57 @@ const activity = computed(() => [
   metric('daily', '每日一题', daily.value.some(item => item.userStatus === 'FINISH') ? '已完成' : '未完成'),
 ]);
 
-async function load(section = '') {
-  if (!alive || (section ? sections[section].loading : loading.value)) return;
-  const current = section ? stamp : ++stamp;
-  const keys = section ? [section] : ['profile', 'contest', 'calendar', 'daily', 'recent'];
-  loading.value = true;
-  error.value = '';
-  keys.forEach(key => { sections[key].loading = true; sections[key].error = ''; });
-  try {
-    // 单区重试复用本轮绑定，避免失败区域拖住其他已经展示的内容。
-    let accountName = username.value;
-    if (!section || !accountName) {
-      const bindings = await fetchCodingBindings();
-      if (!alive || stamp !== current) return;
-      accountName = bindings.find(item => item.platform === 'leetcode')?.platformUsername || '';
-      if (username.value !== accountName) {
-        profile.value = null; progress.value = null; contest.value = null; calendar.value = null; days.value = []; daily.value = []; recent.value = [];
-        Object.values(sections).forEach(state => { state.loaded = false; });
-      }
-      username.value = accountName;
-      if (!accountName) throw new Error('请先绑定 LeetCode 账号');
-    }
-    await Promise.all(keys.map(async key => {
-      try {
-        if (key === 'profile') {
-          const result = await fetchLeetcodeProfile();
-          if (!alive || stamp !== current) return;
-          profile.value = result.userProfilePublicProfile;
-          progress.value = result.userProfileUserQuestionProgress;
-        } else if (key === 'contest') {
-          const result = await fetchLeetcodeContest();
-          if (!alive || stamp !== current) return;
-          contest.value = result.userContestRanking;
-        } else if (key === 'calendar') {
-          const result = await fetchLeetcodeCalendar();
-          if (!alive || stamp !== current) return;
-          calendar.value = result.userCalendar;
-          const values = JSON.parse(calendar.value.submissionCalendar || '{}');
-          const now = new Date();
-          now.setHours(0, 0, 0, 0);
-          days.value = Array.from({ length: 365 }, (_, i) => {
-            const date = new Date(now);
-            date.setDate(date.getDate() - 364 + i);
-            const key =
-              date.getFullYear() +
+async function readSection(key: string, _account: string, current: () => boolean) {
+  if (key === 'profile') {
+    const result = await fetchLeetcodeProfile();
+    if (!current()) return;
+    profile.value = result.userProfilePublicProfile;
+    progress.value = result.userProfileUserQuestionProgress;
+  } else if (key === 'contest') {
+    const result = await fetchLeetcodeContest();
+    if (!current()) return;
+    contest.value = result.userContestRanking;
+  } else if (key === 'calendar') {
+    const result = await fetchLeetcodeCalendar();
+    if (!current()) return;
+    calendar.value = result.userCalendar;
+    const values = JSON.parse(calendar.value.submissionCalendar || '{}');
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    days.value = Array.from({ length: 365 }, (_, i) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() - 364 + i);
+      const key =
+        date.getFullYear() +
+        '-' +
+        String(date.getMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(date.getDate()).padStart(2, '0');
+      const count = Object.entries(values)
+        .filter(([timestamp]) => {
+          const d = new Date(Number(timestamp) * 1000);
+          return (
+            d.getFullYear() +
               '-' +
-              String(date.getMonth() + 1).padStart(2, '0') +
+              String(d.getMonth() + 1).padStart(2, '0') +
               '-' +
-              String(date.getDate()).padStart(2, '0');
-            const count = Object.entries(values)
-              .filter(([timestamp]) => {
-                const d = new Date(Number(timestamp) * 1000);
-                return (
-                  d.getFullYear() +
-                    '-' +
-                    String(d.getMonth() + 1).padStart(2, '0') +
-                    '-' +
-                    String(d.getDate()).padStart(2, '0') ===
-                  key
-                );
-              })
-              .reduce((n, [, value]) => n + Number(value), 0);
-            return { date: key, count };
-          });
-        } else if (key === 'daily') {
-          const result = await fetchLeetcodeDaily();
-          if (!alive || stamp !== current) return;
-          daily.value = result.todayRecord || [];
-        } else {
-          const result = await fetchLeetcodeRecent();
-          if (!alive || stamp !== current) return;
-          recent.value = result.recentACSubmissions || [];
-        }
-        sections[key].loaded = true;
-      } catch (reason) {
-        if (alive && stamp === current) sections[key].error = reason.message || '加载失败';
-      } finally {
-        if (alive && stamp === current) sections[key].loading = false;
-      }
-    }));
-  } catch (reason) {
-    if (alive && stamp === current) {
-      error.value = reason.message;
-      keys.forEach(key => { sections[key].loading = false; });
-    }
-  } finally {
-    if (alive && stamp === current) {
-      loading.value = Object.values(sections).some(state => state.loading);
-      if (!loading.value) refreshing.value = false;
-    }
+              String(d.getDate()).padStart(2, '0') ===
+            key
+          );
+        })
+        .reduce((n, [, value]) => n + Number(value), 0);
+      return { date: key, count };
+    });
+  } else if (key === 'daily') {
+    const result = await fetchLeetcodeDaily();
+    if (!current()) return;
+    daily.value = result.todayRecord || [];
+  } else {
+    const result = await fetchLeetcodeRecent();
+    if (!current()) return;
+    recent.value = result.recentACSubmissions || [];
   }
 }
-useDomainPage(
-  (refresh) => {
-    alive = true;
-    if (refresh) return load();
-  },
-  (clear) => {
-    alive = false;
-    stamp++;
-    if (clear) profile.value = null;
-    if (clear) progress.value = null;
-    if (clear) contest.value = null;
-    if (clear) calendar.value = null;
-    if (clear) daily.value = [];
-    if (clear) recent.value = [];
-    if (clear) days.value = [];
-    Object.values(sections).forEach(state => { state.loading = false; if (clear) { state.loaded = false; state.error = ''; } });
-    if (clear) { username.value = ''; error.value = ''; }
-    loading.value = false;
-    refreshing.value = false;
-  },
-  { loading: () => loading.value, error: () => error.value || Object.values(sections).map(state => state.error).join(''), keys: () => ['leetcode', 'userbinds'] },
-);
 const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD: '困难' };
 </script>
 <template>
@@ -226,9 +150,7 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
       <PageState :content-key="username" :inherit-initializing="false" :has-content="sections.profile.loaded || sections.contest.loaded || sections.calendar.loaded || sections.daily.loaded || sections.recent.loaded" :error="error" @retry="load()">
         <PageState :content-key="username" class="coding-contest" role="region" aria-label="LeetCode 竞赛排名"
           :loading="sections.contest.loading && sections.contest.loaded" :error="sections.contest.error" has-content @retry="load('contest')">
-          <view class="record ui-card" :class="themeClass('record')">
-            <LeetcodeMetrics ranking :items="rankings" />
-          </view>
+          <LeetcodeMetrics ranking :items="rankings" />
         </PageState>
         <view class="progress-surface ui-card" :class="themeClass('progress-surface')">
           <LeetcodeMetrics :items="activity" />

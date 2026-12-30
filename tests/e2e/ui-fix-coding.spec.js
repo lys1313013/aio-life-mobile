@@ -53,7 +53,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       if (url.includes('/github/calendar')) data = { data: { user: { contributionsCollection: { contributionCalendar: { totalContributions: 1000, weeks: [{ contributionDays: days }] } } } } };
       if (url.includes('/contributors')) {
         const index = Number(new URL(url).searchParams.get('name').split('-')[1]);
-        data = [{ login: 'fixture', contributions: index === 2 ? 950 : 512 - index * 5 }];
+        data = [{ login: 'fixture', contributions: index === 31 ? 999 : index === 2 ? 950 : 512 - index * 5 }];
       }
       if (url.includes('/repository/info')) data = { parent: { stargazers_count: 32 } };
       await route.fulfill({ json: { code: 0, data } });
@@ -121,7 +121,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(firstRepo).toContainText('fixture-repo-34');
       await sort.click();
       await page.locator('.uni-picker-select:visible').getByText('我的提交', { exact: true }).click();
-      await expect(firstRepo).toContainText('fixture-repo-2');
+      await expect(firstRepo).toContainText('fixture-repo-31');
+      await expect(repoList.locator('.repo-row').nth(1)).toContainText('fixture-repo-2');
     }
     await page.getByRole('button', { name: '最近提交', exact: true }).click();
     await expect(page.getByText('模拟最近提交', { exact: true })).toBeVisible();

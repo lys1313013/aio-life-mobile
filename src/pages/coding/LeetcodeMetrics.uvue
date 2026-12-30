@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MetricCard from '../../components/MetricCard.uvue';
 import { useAppLayout } from '../../services/app-layout.ts';
 import { themeClass } from '../../services/theme.ts';
 
@@ -6,19 +7,24 @@ defineProps<{
   ranking?: boolean;
   items: Array<{ label: string; value: string | number; detail?: string; loading: boolean }>;
 }>();
-const { appGridItem } = useAppLayout();
+const { appGridCell, appGridItem } = useAppLayout();
 </script>
 
 <template>
-  <view class="facts" :class="{ 'facts-ranking': ranking }">
-    <view v-for="(item, index) in items" :key="item.label" class="fact"
-      :style="appGridItem(2, 'section', ranking ? [[768, 4]] : [[560, 3]])">
+  <view v-if="ranking" class="facts-ranking">
+    <MetricCard v-for="(item, index) in items" :key="item.label"
+      :style="appGridCell(index, items.length, 2, 'inline', [[768, 4]], 'page')"
+      :label="item.label" :value="item.value" :unit="item.detail" :loading="item.loading" />
+  </view>
+  <view v-else class="facts">
+    <view v-for="item in items" :key="item.label" class="fact"
+      :style="appGridItem(2, 'section', [[560, 3]])">
       <text class="fact-label" :class="themeClass('fact-label')">{{ item.label }}</text>
-      <view class="fact-metric" :class="{ 'fact-rank-metric': ranking, 'fact-with-population': ranking && index >= 2 }">
+      <view class="fact-metric">
         <view v-if="item.loading" role="status" :aria-label="'正在加载' + item.label"
           class="fact-placeholder" :class="themeClass('fact-placeholder')" />
         <template v-else>
-          <text class="fact-value" :class="[themeClass('fact-value'), { 'fact-ranking': ranking }]">{{ item.value }}</text>
+          <text class="fact-value" :class="themeClass('fact-value')">{{ item.value }}</text>
           <text v-if="item.detail" class="fact-detail" :class="themeClass('fact-detail')">{{ item.detail }}</text>
         </template>
       </view>
@@ -33,17 +39,22 @@ const { appGridItem } = useAppLayout();
 @use '../../styles/typography' as *;
 @use '../../styles/skeleton';
 
-.facts {
+.facts, .facts-ranking {
   @include grid-layout;
   @include grid-columns(2);
+}
+.facts {
   /* #ifndef APP */
   gap: $space-section;
   /* #endif */
 }
-@media (min-width: 560px) {
-  .facts { @include grid-columns(3); }
-  .facts-ranking { @include grid-columns(2); }
+.facts-ranking {
+  margin-bottom: $space-section;
+  /* #ifndef APP */
+  gap: $space-inline;
+  /* #endif */
 }
+@media (min-width: 560px) { .facts { @include grid-columns(3); } }
 @media (min-width: 768px) { .facts-ranking { @include grid-columns(4); } }
 .fact { min-width: 0; gap: $space-micro; }
 .fact-label { @include type-style('label'); color: $theme-text-secondary-light; }
@@ -55,22 +66,14 @@ const { appGridItem } = useAppLayout();
   gap: $space-detail;
   min-height: type-line('metric-compact');
 }
-.fact-rank-metric { min-height: type-line('metric'); }
 .fact-value { @include type-style('metric-compact'); color: $theme-navigation-light; }
-.fact-ranking { @include type-style('metric'); }
 .fact-value-dark { color: $theme-navigation-dark; }
-// 人数和完整日期在窄列中整体换行，避免尾数被数值挤出卡片。
+// 完整日期在窄列中整体换行，避免尾数被数值挤出卡片。
 .fact-detail { @include type-style('caption'); color: $theme-text-secondary-light; flex-shrink: 0; max-width: 100%; }
 .fact-label-dark, .fact-detail-dark { color: $theme-text-secondary-dark; }
 .fact-placeholder { @include skeleton.metric('metric-compact', 55%); @include skeleton.pulse; }
 .fact-placeholder-dark { @include skeleton.dark; }
 @media (max-width: 379px) {
-  .fact-with-population {
-    min-height: type-line('metric') + type-line('caption');
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-  }
   .fact-placeholder { align-self: flex-start; }
 }
 @include skeleton.motion('.fact-placeholder');

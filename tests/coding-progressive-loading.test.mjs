@@ -25,7 +25,9 @@ async function fixture(name, handlers = {}) {
     return handlers[key] ? handlers[key]() : payloads[key]
   }
   const fields = name === 'csdn' ? 'stats, articles' : 'profile, contest, calendar, daily, recent'
-  const { code } = await transform(script + `\nreturn { load, sections, loading, refreshing, error, ${fields} }`, { loader: 'ts', format: 'cjs' })
+  const shared = (await readFile(new URL('../src/pages/coding/services/use-coding-sections.ts', import.meta.url), 'utf8'))
+    .replace(/^import .*$/gm, '').replace('export function useCodingSections', 'function useCodingSections')
+  const { code } = await transform(shared + '\n' + script + `\nreturn { load, sections, loading, refreshing, error, ${fields} }`, { loader: 'ts', format: 'cjs' })
   const page = new Function(...Object.keys(dependencies), code)(...Object.values(dependencies))
   return { page, calls, hooks, payloads }
 }

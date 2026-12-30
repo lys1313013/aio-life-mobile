@@ -4,35 +4,24 @@ const { appGridItem } = useAppLayout()
 
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import CsdnArticles from './CsdnArticles.uvue';
-import { onUnmounted, reactive, ref } from 'vue';
+import { ref } from 'vue';
 import MobilePage from '../../components/MobilePage.uvue';
 import CodingHeader from './CodingHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import {
-  fetchCodingBindings,
   fetchCsdnStats,
   fetchCsdnArticles,
   groupedCount,
 } from './services/coding.ts';
-import { useDomainPage } from '../../services/domains/page-session.ts';
+import { useCodingSections } from './services/use-coding-sections.ts';
 import { themeClass } from '../../services/theme.ts';
 const stats = ref<any>(null),
-  articles = ref<any[]>([]),
-  username = ref(''),
-  loading = ref(false),
-  refreshing = ref(false),
-  error = ref('');
-const sections = reactive({
-  stats: { loading: true, error: '', loaded: false },
-  articles: { loading: true, error: '', loaded: false },
-});
-let alive = true,
-  stamp = 0;
-onUnmounted(() => {
-  alive = false;
-  stamp++;
-});
+  articles = ref<any[]>([]);
+const { sections, username, loading, refreshing, error, load } = useCodingSections(
+  'csdn', 'CSDN', ['stats', 'articles'], readSection,
+  () => { stats.value = null; articles.value = []; },
+);
 const statistics = [
   { label: '总访问量', key: 'viewCount' },
   { label: '原创数', key: 'originalCount' },
@@ -41,74 +30,17 @@ const statistics = [
   { label: '获赞数', key: 'likeCount' },
   { label: '评论', key: 'commentCount' },
 ];
-async function load(section = '') {
-  if (!alive || (section ? sections[section].loading : loading.value)) return;
-  const current = section ? stamp : ++stamp;
-  const keys = section ? [section] : ['stats', 'articles'];
-  loading.value = true;
-  error.value = '';
-  keys.forEach(key => { sections[key].loading = true; sections[key].error = ''; });
-  try {
-    // 单区重试复用本轮绑定，避免失败区域拖住其他已经展示的内容。
-    let accountName = username.value;
-    if (!section || !accountName) {
-      const bindings = await fetchCodingBindings();
-      if (!alive || stamp !== current) return;
-      accountName = bindings.find(item => item.platform === 'csdn')?.platformUsername || '';
-      if (username.value !== accountName) {
-        stats.value = null; articles.value = [];
-        Object.values(sections).forEach(state => { state.loaded = false; });
-      }
-      username.value = accountName;
-      if (!accountName) throw new Error('请先绑定 CSDN 账号');
-    }
-    await Promise.all(keys.map(async key => {
-      try {
-        if (key === 'stats') {
-          const result = await fetchCsdnStats(accountName);
-          if (!alive || stamp !== current) return;
-          stats.value = result;
-        } else {
-          const result = await fetchCsdnArticles(accountName);
-          if (!alive || stamp !== current) return;
-          articles.value = result;
-        }
-        sections[key].loaded = true;
-      } catch (reason) {
-        if (alive && stamp === current) sections[key].error = reason.message || '加载失败';
-      } finally {
-        if (alive && stamp === current) sections[key].loading = false;
-      }
-    }));
-  } catch (reason) {
-    if (alive && stamp === current) {
-      error.value = reason.message;
-      keys.forEach(key => { sections[key].loading = false; });
-    }
-  } finally {
-    if (alive && stamp === current) {
-      loading.value = Object.values(sections).some(state => state.loading);
-      if (!loading.value) refreshing.value = false;
-    }
+async function readSection(key: string, accountName: string, current: () => boolean) {
+  if (key === 'stats') {
+    const result = await fetchCsdnStats(accountName);
+    if (!current()) return;
+    stats.value = result;
+  } else {
+    const result = await fetchCsdnArticles(accountName);
+    if (!current()) return;
+    articles.value = result;
   }
 }
-useDomainPage(
-  (refresh) => {
-    alive = true;
-    if (refresh) return load();
-  },
-  (clear) => {
-    alive = false;
-    stamp++;
-    if (clear) stats.value = null;
-    if (clear) articles.value = [];
-    Object.values(sections).forEach(state => { state.loading = false; if (clear) { state.loaded = false; state.error = ''; } });
-    if (clear) { username.value = ''; error.value = ''; }
-    loading.value = false;
-    refreshing.value = false;
-  },
-  { loading: () => loading.value, error: () => error.value || Object.values(sections).map(state => state.error).join(''), keys: () => ['csdn', 'userbinds'] },
-);
 </script>
 <template>
   <MobilePage
@@ -125,13 +57,13 @@ useDomainPage(
       <PageState :content-key="username" :inherit-initializing="false" :has-content="sections.stats.loaded || sections.articles.loaded" :error="error" @retry="load()">
         <PageState :content-key="username" class="coding-stats" role="region" aria-label="CSDN 统计" :loading="sections.stats.loading" :error="sections.stats.error" :has-content="sections.stats.loaded" @retry="load('stats')">
           <template #loading>
-            <view class="metrics ui-section" :class="themeClass('metrics')">
-              <MetricCard v-for="item in statistics" :key="item.key" compact :style="appGridItem(2, 'inline', [[450, 3], [900, 6]])"
+            <view class="metrics ui-section">
+              <MetricCard v-for="item in statistics" :key="item.key" :style="appGridItem(2, 'inline', [[768, 3]])"
                 :label="item.label" value="" loading />
             </view>
           </template>
-          <view class="metrics ui-section" :class="themeClass('metrics')">
-            <MetricCard v-for="item in statistics" :key="item.key" compact :style="appGridItem(2, 'inline', [[450, 3], [900, 6]])"
+          <view class="metrics ui-section">
+            <MetricCard v-for="item in statistics" :key="item.key" :style="appGridItem(2, 'inline', [[768, 3]])"
               :label="item.label" :value="groupedCount(stats?.[item.key])" />
           </view>
         </PageState>
@@ -154,10 +86,19 @@ useDomainPage(
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
 @use '../../styles/theme-tokens' as *;
-@use './overview' as *;
-@include overview(450px);
 
+.metrics {
+  @include grid-layout;
+  @include grid-columns(2);
+  /* #ifndef APP */
+  gap: $space-inline;
+  /* #endif */
+}
+@media (min-width: 768px) {
+  .metrics { @include grid-columns(3); }
+}
 .article { background-color: $theme-surface-light; border-radius: 14px; }
 .article-dark { background-color: $theme-surface-dark; }
 .heading { @include block-content; @include type-style('title'); color: $theme-navigation-light; }
