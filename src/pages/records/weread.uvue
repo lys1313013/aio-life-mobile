@@ -828,7 +828,7 @@ function openLink(url) {
           <text class="secondary ui-section" :class="themeClass('record-secondary')">凭证保存在账号绑定中，仅用于读取你的微信读书数据。</text>
           <text v-if="settingsError" role="alert" class="error ui-section ui-type-body">{{ settingsError }}</text>
           <FormActions>
-            <MobileButton prevent-repeat pill variant="contrast" label="验证并保存" :loading="saving" @click="saveConnection" />
+            <MobileButton prevent-repeat label="验证并保存" :loading="saving" @click="saveConnection" />
           </FormActions>
         </view>
       </PageState>

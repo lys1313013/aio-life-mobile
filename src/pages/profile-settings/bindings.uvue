@@ -9,6 +9,7 @@ import CategoryField from '../../components/CategoryField.uvue'
 import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
+import MobileSwitch from '../../components/MobileSwitch.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
@@ -25,6 +26,7 @@ import { useRefreshTheme } from '../../services/refresh-theme.ts'
 import {
   loadBindings,
   saveBinding,
+  setBindingEnabled,
   removeBinding,
   verifyBinding
 } from './services/profile.ts'
@@ -37,7 +39,8 @@ import {
 const accountInput = useModalInput({ selector: '.binding-account-input' })
 const credentialInput = useModalInput({ selector: '.binding-credential-input' })
 const refreshTheme = useRefreshTheme()
-const records = ref([])
+const records = ref<Awaited<ReturnType<typeof loadBindings>>>([])
+const toggling = ref<string[]>([])
 const loading = ref(false)
 const refreshing = ref(false)
 const loaded = ref(false)
@@ -68,7 +71,9 @@ const credentialPlaceholder = computed(() => {
   if (form.value.id) return '留空保留原凭证'
   return apiKeyBinding.value ? 'wrk-xxxxxxxx' : '选填'
 })
-const platformOptions = platforms.map(item => ({ id: item.value, name: item.label }))
+const platformOptions = computed(() => platforms
+  .filter(item => !records.value.some(record => record.platform === item.value))
+  .map(item => ({ id: item.value, name: item.label })))
 let active = true
 let visible = false
 let verification = 0
@@ -113,9 +118,14 @@ async function fetchList() {
   errorText.value = ''
   const token = session.token
   try {
+    // 刷新期间开关只读。保留查询开始时仍在保存的行，避免旧响应覆盖切换或回滚。
+    const pending = toggling.value.slice()
     const data = await loadBindings()
     if (active && token === session.token) {
-      records.value = data
+      records.value = data.map(item => {
+        if (!pending.includes(item.id)) return item
+        return records.value.find(record => record.id === item.id) || item
+      })
       loaded.value = true
     }
   } catch (error) {
@@ -135,11 +145,31 @@ async function pullRefresh() {
     refreshing.value = false
   }
 }
+async function toggleBinding(id: string, enabled: boolean) {
+  if (loading.value || toggling.value.includes(id) || editing.value || unbindTarget.value) return
+  const record = records.value.find(item => item.id === id)
+  if (!record || record.enabled === enabled) return
+  const token = session.token
+  toggling.value.push(id)
+  record.enabled = enabled
+  try {
+    await setBindingEnabled(id, enabled)
+  } catch (error) {
+    if (!active || token !== session.token) return
+    record.enabled = !enabled
+    if (visible) uni.showToast({ title: error.message || '绑定状态未保存，请重试', icon: 'none' })
+  } finally {
+    toggling.value = toggling.value.filter(item => item !== id)
+  }
+}
 function edit(record = null) {
   if (loading.value || saving.value || unbindTarget.value || deleting.value) return
+  if (record && toggling.value.includes(record.id)) return
+  const platform = record?.platform || platformOptions.value[0]?.id
+  if (!platform) return
   form.value = {
     id: record?.id || '',
-    platform: record?.platform || 'github',
+    platform,
     platformUsername: record?.platformUsername || '',
     accessToken: ''
   }
@@ -223,6 +253,7 @@ async function save() {
 }
 function openUnbind(id: string) {
   if (loading.value || saving.value || editing.value || deleting.value) return
+  if (toggling.value.includes(id)) return
   unbindError.value = ''
   confirmId.value = id
 }
@@ -289,6 +320,9 @@ const cardStyle = computed(() => appGridItem(1, 'section', [[768, 2]]))
                     </view>
                   </view>
                   <view class="binding-action">
+                    <view class="placeholder placeholder-switch" :class="themeClass('placeholder')" />
+                  </view>
+                  <view class="binding-action">
                     <view class="placeholder placeholder-action" :class="themeClass('placeholder')" />
                   </view>
                 </view>
@@ -314,22 +348,28 @@ const cardStyle = computed(() => appGridItem(1, 'section', [[768, 2]]))
                   role="button"
                   class="binding-edit"
                   :aria-label="'编辑' + platformInfo(record.platform).label + '绑定'"
-                  :disabled="loading || saving || deleting"
-                  :aria-disabled="loading || saving || deleting"
+                  :disabled="loading || saving || deleting || toggling.includes(record.id)"
+                  :aria-disabled="loading || saving || deleting || toggling.includes(record.id)"
                   @click="edit(record)"
                 >
                   <view class="platform-mark"><PlatformIcon :platform="record.platform" /></view>
                   <view class="binding-details">
                     <text class="binding-name" :class="themeClass('binding-name')">{{ platformInfo(record.platform).label }}</text>
-                    <text class="binding-account" :class="themeClass('binding-account')">{{ record.platform !== 'weread' && record.platformUsername ? record.platformUsername : '已绑定' }}</text>
+                    <text class="binding-account" :class="themeClass('binding-account')">{{ record.platform !== 'weread' && record.platformUsername ? record.platformUsername : (record.enabled ? '已绑定' : '已停用') }}</text>
                   </view>
                 </button>
+                <MobileSwitch
+                  :aria-label="'启用' + platformInfo(record.platform).label + '绑定'"
+                  :checked="record.enabled"
+                  :readonly="loading || toggling.includes(record.id)"
+                  @change="toggleBinding(record.id, $event.detail.value)"
+                />
                 <button hover-class="none"
                   role="button"
                   class="binding-action"
                   :aria-label="'解除' + platformInfo(record.platform).label + '绑定'"
-                  :disabled="loading || saving || deleting"
-                  :aria-disabled="loading || saving || deleting"
+                  :disabled="loading || saving || deleting || toggling.includes(record.id)"
+                  :aria-disabled="loading || saving || deleting || toggling.includes(record.id)"
                   @click="openUnbind(record.id)"
                   :class="themeClass('binding-action')"
                 >
@@ -346,7 +386,7 @@ const cardStyle = computed(() => appGridItem(1, 'section', [[768, 2]]))
       </view>
     </scroll-view>
     <FloatingActionButton
-      v-if="!editing && !unbindTarget"
+      v-if="!editing && !unbindTarget && platformOptions.length > 0"
       label="新增绑定"
       :disabled="!loaded || loading || saving || deleting"
       @click="edit()"
@@ -475,6 +515,7 @@ const cardStyle = computed(() => appGridItem(1, 'section', [[768, 2]]))
 .placeholder-logo { width: 28px; height: 28px; }
 .placeholder-name { width: 40%; height: type-line('caption'); }
 .placeholder-account { width: 56%; height: type-line('badge'); }
+.placeholder-switch { width: $space-switchTrackWidth; height: $space-switchTrackHeight; border-radius: $space-switchTrackHeight; }
 .placeholder-action { width: 18px; height: 18px; }
 @include skeleton.motion('.binding-loading');
 .binding-row {

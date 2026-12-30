@@ -9,7 +9,8 @@ export function readBindings(data) {
         !item ||
         typeof item.id !== 'string' ||
         !item.id ||
-        typeof item.platform !== 'string'
+        typeof item.platform !== 'string' ||
+        typeof item.enabled !== 'boolean'
     )
   )
     throw new Error('绑定信息异常，请重试')
@@ -17,6 +18,7 @@ export function readBindings(data) {
   return data.map((item) => ({
     id: item.id,
     platform: item.platform,
+    enabled: item.enabled,
     platformUsername:
       typeof item.platformUsername === 'string' ? item.platformUsername : ''
   }))

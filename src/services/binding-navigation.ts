@@ -10,7 +10,7 @@ export const bindingNavigationRevision = ref(0)
 export function isAccountBindingWrite(url: string, method: string) {
   const path = url.split('?')[0]
   return method !== 'GET' &&
-    (path === '/userbinds' || /^\/userbinds\/\d+$/.test(path) ||
+    (path === '/userbinds' || /^\/userbinds\/\d+(?:\/enabled)?$/.test(path) ||
       path === '/weread/connection' || path === '/weread/disconnect')
 }
 

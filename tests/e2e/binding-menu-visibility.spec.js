@@ -4,7 +4,7 @@ const ok = data => ({ json: { code: 0, message: null, data } });
 const github = { id: '1401', title: 'GitHub', path: '/coding/github' };
 const leetcode = { id: '1402', title: 'LeetCode', path: '/coding/leetcode' };
 const other = { id: '1501', title: '阅读', path: '/record/read' };
-const account = { id: '9223372036854775807', platform: 'github', platformUsername: 'fixture-user' };
+const account = { id: '9223372036854775807', platform: 'github', enabled: true, platformUsername: 'fixture-user' };
 
 test('未绑定 GitHub 时直达提示绑定，保存与解绑后同步更新全部目录', async ({ page, apiMock }) => {
   let bound = false;
@@ -76,7 +76,7 @@ test('扇贝旧绑定可补填并验证 API Key，保存失败时保留表单', 
     'GET /api/user/info': ok({ id: '7', nickname: '模拟账号', roles: ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/userbinds/list': () => ok([{ id, platform: 'shanbay', platformUsername: saved ? 'fixture-learner' : 'legacy-id' }]),
+    'GET /api/userbinds/list': () => ok([{ id, platform: 'shanbay', enabled: true, platformUsername: saved ? 'fixture-learner' : 'legacy-id' }]),
     'POST /api/userbinds/verify': request => {
       expect(request.postDataJSON()).toEqual(requestBody);
       verified = true;
@@ -118,4 +118,98 @@ test('扇贝旧绑定可补填并验证 API Key，保存失败时保留表单', 
   await expect(edit).toContainText('fixture-learner');
   await edit.click();
   await expect(input).toHaveValue('');
+});
+
+test('停用绑定可恢复，新增只列出未绑定平台，切换失败仅回退本行', async ({ page, apiMock }, info) => {
+  const { waitForMotion } = require('./support/motion');
+  const rows = [{ ...account }, { id: '92', platform: 'shanbay', enabled: true }];
+  const writes = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let menuReads = 0;
+  apiMock({
+    'GET /api/user/info': ok({ id: '7', nickname: '模拟账号', roles: [] }),
+    'GET /api/message/unread-count': ok({ count: 0 }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': () => {
+      menuReads++;
+      return ok({ menus: [], cards: {}, bindingRequiredPaths: rows[0].enabled ? [] : [github.path] });
+    },
+    'GET /api/userbinds/list': request => {
+      expect(new URL(request.url()).searchParams.get('includeDisabled')).toBe('true');
+      return ok(rows);
+    },
+    [`PUT /api/userbinds/${account.id}/enabled`]: async request => {
+      writes.push(request.postDataJSON());
+      await pending;
+      rows[0].enabled = request.postDataJSON().enabled;
+      return ok(true);
+    },
+    'PUT /api/userbinds/92/enabled': request => {
+      expect(request.postDataJSON()).toEqual({ enabled: false });
+      return { json: { code: 1, message: '模拟停用失败', data: null } };
+    },
+    [`DELETE /api/userbinds/${account.id}`]: () => ok(true),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'binding-fixture'));
+  await page.goto('/#/pages/profile/index');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const githubSwitch = page.getByRole('switch', { name: '启用GitHub绑定' });
+  const shanbaySwitch = page.getByRole('switch', { name: '启用扇贝单词绑定' });
+  const shot = async name => {
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath(name + '.png') });
+  };
+  await button('账号绑定').click();
+  await expect(button('编辑扇贝单词绑定')).toContainText('已绑定');
+  await expect(githubSwitch).toBeChecked();
+  const before = menuReads;
+  try {
+    await githubSwitch.click();
+    await expect(githubSwitch).not.toBeChecked();
+    await expect(button('解除GitHub绑定')).toBeDisabled();
+    await githubSwitch.click();
+    await shanbaySwitch.click();
+    await expect(page.locator('uni-toast')).toHaveText('模拟停用失败');
+    await expect(shanbaySwitch).toBeChecked();
+    await expect(githubSwitch).not.toBeChecked();
+    expect(writes).toEqual([{ enabled: false }]);
+  } finally {
+    release();
+  }
+  await expect.poll(() => menuReads).toBeGreaterThan(before);
+  await page.reload();
+  await expect(githubSwitch).toHaveAttribute('aria-checked', 'false');
+  await shot('bindings-dark');
+  await button('编辑GitHub绑定').click();
+  await expect(page.locator('.binding-account-input input')).toHaveValue(account.platformUsername);
+  await shot('edit-dark');
+  await button('取消').click();
+  await button('新增绑定').click();
+  await expect(button('平台')).toContainText('LeetCode');
+  await shot('add-dark');
+  await button('平台').click();
+  const picker = page.getByRole('dialog', { name: '选择平台' });
+  await expect(picker.locator('[aria-pressed]')).toHaveText(['LeetCode', 'CSDN', '多邻国', '豆瓣', '微信读书']);
+  await shot('platforms-dark');
+  await picker.getByRole('button', { name: 'CSDN' }).click();
+  await button('取消').click();
+  await githubSwitch.click();
+  await expect.poll(() => rows[0].enabled).toBe(true);
+  await expect(githubSwitch).toBeChecked();
+  expect(writes).toEqual([{ enabled: false }, { enabled: true }]);
+
+  rows.push(...['leetcode', 'csdn', 'duolingo', 'douban', 'weread']
+    .map((platform, i) => ({ id: String(101 + i), platform, enabled: true })));
+  await page.reload();
+  await expect(page.getByRole('switch')).toHaveCount(7);
+  await expect(button('新增绑定')).toHaveCount(0);
+  await button('解除GitHub绑定').click();
+  await button('确定').click();
+  await button('新增绑定').click();
+  await expect(button('平台')).toContainText('GitHub');
+  await button('平台').click();
+  await expect(picker.locator('[aria-pressed]')).toHaveText(['GitHub']);
 });

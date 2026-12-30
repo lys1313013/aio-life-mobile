@@ -34,7 +34,7 @@ async function setup(page) {
       const body = route.request().postDataJSON(); state.writes.push({ path, method, data: body });
       await state.bindSavePending;
       if (state.failSave) return route.fulfill({ json: { code: 1, message: '保存失败，请重试' } });
-      if (method === 'POST') state.binds.push({ ...body, id: '9223372036854775806' });
+      if (method === 'POST') state.binds.push({ ...body, enabled: true, id: '9223372036854775806' });
       else Object.assign(state.binds.find(item => item.id === body.id), body);
       data = true;
     }

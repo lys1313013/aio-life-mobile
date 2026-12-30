@@ -10,8 +10,9 @@ const { bindingPayload, readBindings, platforms } = await import(`data:text/java
 
 test('绑定保留长 ID，拒绝数字 ID，丢弃凭证和服务端元数据', () => {
   const id = '9223372036854775807';
-  assert.deepEqual(readBindings([{ id, platform: 'github', platformUsername: 'demo', accessToken: 'secret-fixture', metaJson: '{}' }]), [{ id, platform: 'github', platformUsername: 'demo' }]);
-  assert.throws(() => readBindings([{ id: 123, platform: 'github' }]), /绑定信息异常/);
+  assert.deepEqual(readBindings([{ id, platform: 'github', enabled: false, platformUsername: 'demo', accessToken: 'secret-fixture', metaJson: '{}' }]), [{ id, platform: 'github', enabled: false, platformUsername: 'demo' }]);
+  assert.throws(() => readBindings([{ id, platform: 'github', enabled: 0 }]), /绑定信息异常/);
+  assert.throws(() => readBindings([{ id: 123, platform: 'github', enabled: true }]), /绑定信息异常/);
 });
 test('编辑留空保留凭证，不能把旧平台凭证传到新平台', () => {
   assert.deepEqual(bindingPayload({ id: '99', platform: 'github', platformUsername: ' demo ', accessToken: ' ' }), { id: '99', platform: 'github', platformUsername: 'demo' });
