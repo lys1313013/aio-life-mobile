@@ -1,8 +1,15 @@
 import { onUnmounted, ref, watch } from 'vue';
+import { apiUrl } from './api.ts';
 import { authFileUrl, downloadPublicImage, type ImageRequest } from './attachments.ts';
 import { isSharedCoverPath, publicImageUrl } from './image-path.ts';
 import { unlockNavigationRevision } from './secondary-lock.ts';
 import { session } from './session.ts';
+
+// #ifdef MP-WEIXIN
+function httpsOrigin(url: string) {
+  return /^https:\/\/[^/?#]+/i.exec(url)?.[0].toLowerCase().replace(/:443$/, '');
+}
+// #endif
 
 function revoke(url: string) {
   // #ifdef WEB
@@ -100,6 +107,14 @@ export function useImageSource(input: () => ImageInput, reset?: () => void) {
       if (!needsAuth && url) { failed.value = true; error.value = '图片地址无效'; }
       return;
     }
+    // #ifdef MP-WEIXIN
+    // 第三方封面域名可能不在 downloadFile 白名单中。展示交给 image，等 load/error 再结束占位。
+    const origin = httpsOrigin(publicUrl);
+    if (origin && origin !== httpsOrigin(apiUrl('/'))) {
+      source.value = publicUrl;
+      return;
+    }
+    // #endif
     try {
       // 公共地址只合并同时在用的请求，地址不变也可能换图。
       if (publicUrl || (fileId && !sharedCover && !isSharedCoverPath(fileId))) {

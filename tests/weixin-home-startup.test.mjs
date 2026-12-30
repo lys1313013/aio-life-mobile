@@ -34,7 +34,8 @@ function imageFixture() {
   const deps = { ref, computed, watch, session, onUnmounted() {} }
   const { useImageSource } = load('services/use-image-source.ts', {
     ...deps, ...load('services/image-path.ts', {}, 'isSharedCoverPath, publicImageUrl'),
-    unlockNavigationRevision: () => 0, downloadPublicImage: async url => url,
+    apiUrl: path => 'https://api.example.test/api' + path, unlockNavigationRevision: () => 0,
+    downloadPublicImage: async url => { downloads.push(url); return url },
     authFileUrl: async id => { downloads.push(id); return 'mock:' + id },
   }, 'useImageSource')
   return { deps, downloads, session, useImageSource }

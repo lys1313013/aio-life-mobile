@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { transformSync } from 'esbuild';
 import { ref, reactive, watch, nextTick, effectScope } from 'vue';
 const source = (await readFile(new URL('../src/services/use-image-source.ts', import.meta.url), 'utf8')).replace(/^import .*\n/gm, '').replace('export function', 'function');
-const script = transformSync(source, { loader: 'ts' }).code;
+const require = createRequire(import.meta.url);
+const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess');
+const { initScopedPreContext } = require('@dcloudio/uni-cli-shared/dist/preprocess/context.js');
 const policy = (await readFile(new URL('../src/services/image-path.ts', import.meta.url), 'utf8')).replace(/^import .*\n/gm, '').replace(/export function/g, 'function');
-const policyScript = transformSync(policy, { loader: 'ts' }).code;
-function harness(input = { fileId: 'first' }) {
+function compile(platform) {
+  const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext;
+  const script = preprocess(policy + '\n' + source, context, { type: 'js' });
+  return transformSync(script, { loader: 'ts' }).code;
+}
+const web = compile('h5'), weixin = compile('mp-weixin'), app = compile('app');
+function harness(input = { fileId: 'first' }, script = web) {
   const pending = [], revoked = [], cleanup = [], session = reactive({ token: 'image-owner' }), props = reactive(input);
   const authFileUrl = (id, fallback, { schedule, active }) => {
     const task = async () => {
@@ -16,15 +24,21 @@ function harness(input = { fileId: 'first' }) {
     };
     return schedule ? schedule(task) : task();
   };
-  const downloadPublicImage = async url => 'blob:' + url;
-  const create = new Function('unlockNavigationRevision', 'downloadPublicImage', 'ref', 'watch', 'onUnmounted', 'authFileUrl', 'session', 'URL', policyScript + script + '\nreturn useImageSource;')(() => 0, downloadPublicImage, ref, watch, fn => cleanup.push(fn), authFileUrl, session, { revokeObjectURL: url => revoked.push(url) });
+  const downloads = [];
+  const downloadPublicImage = async url => { downloads.push(url); return 'blob:' + url; };
+  const deps = {
+    apiUrl: path => 'https://api.example.test/api' + path, unlockNavigationRevision: () => 0,
+    downloadPublicImage, ref, watch, onUnmounted: fn => cleanup.push(fn), authFileUrl, session,
+    URL: { revokeObjectURL: url => revoked.push(url) },
+  };
+  const create = new Function(...Object.keys(deps), script + '\nreturn useImageSource;')(...Object.values(deps));
   function mount(props) {
     const scope = effectScope();
     const image = scope.run(() => create(() => props));
     const unmount = cleanup.pop();
     return { ...image, close: () => { unmount(); scope.stop(); } };
   }
-  return { ...mount(props), pending, revoked, props, session, mount };
+  return { ...mount(props), pending, downloads, revoked, props, session, mount };
 }
 const tick = async () => { await nextTick(); await new Promise(setImmediate); };
 test('封面切换时晚到旧下载不能覆盖当前图，且旧 Blob 全部释放', async () => {
@@ -60,6 +74,43 @@ test('共享封面交给鉴权入口，公共外链不带鉴权下载', async ()
   h.props.url = '/creative-works/9007199254740993/cover'; await tick();
   assert.equal(h.source.value, '');
   assert.equal(h.pending[0].fallback, h.props.url);
+  h.close();
+});
+
+test('微信第三方公开封面直接显示，等待加载事件、失败占位和换图均不下载', async () => {
+  const h = harness({ publicSrc: 'https://cdn.weread.qq.com/mock.png' }, weixin);
+  assert.equal(h.source.value, h.props.publicSrc);
+  assert.equal(h.loading.value, true);
+  h.imageError();
+  assert.equal(h.source.value, '');
+  assert.equal(h.failed.value, true);
+  assert.equal(h.loading.value, false);
+  h.props.publicSrc = 'https://wfqqreader-1252317822.image.myqcloud.com/mock.jpg';
+  await tick();
+  assert.equal(h.source.value, h.props.publicSrc);
+  assert.equal(h.failed.value, false);
+  assert.equal(h.loading.value, true);
+  h.imageLoad();
+  assert.equal(h.loading.value, false);
+  assert.deepEqual(h.downloads, []);
+  assert.equal(h.pending.length, 0);
+  h.close();
+});
+
+test('微信同源图片和私有附件保留下载，H5 与 App 仍下载第三方封面', async () => {
+  const external = 'https://images.example.test/cover.jpg';
+  const internal = 'https://API.example.test:443/home/scene.jpg';
+  for (const [platform, url] of [[weixin, internal], [web, external], [app, external]]) {
+    const h = harness({ url }, platform);
+    await tick();
+    assert.deepEqual(h.downloads, [url]);
+    assert.equal(h.source.value, 'blob:' + url);
+    h.close();
+  }
+  const h = harness({ fileId: 'private', publicSrc: external }, weixin);
+  assert.equal(h.pending[0].id, 'private');
+  h.pending[0].resolve('wxfile://private'); await tick();
+  assert.equal(h.source.value, 'wxfile://private');
   h.close();
 });
 
@@ -165,7 +216,7 @@ test('衣橱下载并发最多四个，同图合并，离屏或换账号后排�
 
 test('微信榜单回滑复用本页已显示的临时文件，解码失败或新榜单重新下载', async () => {
   const url = '/creative-works/20001/ranking-cover';
-  const h = harness({ url, coverFiles: new Map() });
+  const h = harness({ url, coverFiles: new Map() }, weixin);
   h.pending[0].resolve('wxfile://first'); await tick();
   assert.equal(h.props.coverFiles.size, 0);
   h.imageLoad();
