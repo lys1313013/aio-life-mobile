@@ -102,7 +102,7 @@ function rankingDescription(rankings: Array<{ name: string; rank: number | null 
             <view v-if="(showDate && book.finishDate) || book.rankings?.length" class="shelf-badges" :class="{ 'shelf-metadata': !overview }">
               <text v-if="showDate && book.finishDate" class="shelf-date" :class="{ 'shelf-secondary-dark': isDark }">{{ finishedDate(book.finishDate) }}</text>
               <template v-for="badge in book.rankings" :key="badge.rankingListId">
-                <Top250Badge v-if="badge.name === top250Name" kind="read" :compact="featured" :short-rank="featured && featuredColumns > 3"
+                <Top250Badge v-if="badge.name === top250Name" kind="read" :compact="featured" :narrow="featured && featuredColumns > 3"
                   :list-id="badge.rankingListId" :work-id="book.creativeWorkId" :rank="badge.rank" />
                 <view v-else class="shelf-badge" :class="{ 'shelf-badge-dark': isDark }">
                   <text v-if="badge.rank != null" class="shelf-rank" :class="{ 'shelf-rank-dark': isDark }">No.{{ badge.rank }}</text>

@@ -115,7 +115,7 @@ test('阅读书架的六本预览、榜单标识、刷新保留和分组返回',
         expect(title.y).toBeGreaterThan(large[0].bottom);
         // 平板和桌面单行展示更多书，三位名次也应和榜单名排在同一行。
         const hit = featured.getByRole('button', { name: '查看豆瓣 Top250 第156名' });
-        await expect(hit.locator('.shelf-rank')).toHaveText(width <= 480 ? 'No.156' : '#156');
+        await expect(hit.locator('.shelf-rank')).toHaveText('No.156');
         const hitBox = await hit.boundingBox();
         const badge = await hit.locator('.shelf-badge').boundingBox();
         expect(hitBox.height).toBeGreaterThanOrEqual(spacing.controlMin);

@@ -2,7 +2,7 @@
 import { pushPage } from '../../../services/page-push.ts'
 import { isDark } from '../../../services/theme.ts'
 import { rankingRoute } from '../services/ranking.ts'
-const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null; compact?: boolean; shortRank?: boolean }>()
+const props = defineProps<{ kind: string; listId: string; workId?: string; rank?: number | null; compact?: boolean; narrow?: boolean }>()
 function open() {
   if (!props.workId || !props.listId) {
     uni.showToast({ title: '缺少榜单作品信息，请刷新重试', icon: 'none' })
@@ -15,8 +15,8 @@ function open() {
   <button role="button" hover-class="none" class="ranking-hit" :class="{ 'ranking-hit-compact': compact }"
     :aria-label="'查看豆瓣 Top250' + (rank == null ? '' : ' 第' + rank + '名')" @click.stop="open">
     <view :class="[kind === 'read' ? 'shelf-badge' : 'library-ranking', 'tag', { 'tag-dark': isDark }]">
-      <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark, 'tag-compact': compact, 'tag-narrow': shortRank }">{{ shortRank ? '#' : 'No.' }}{{ rank }}</text>
-      <text class="shelf-rank-name" :class="{ 'name-dark': isDark, 'tag-compact': compact, 'tag-narrow': shortRank }">豆瓣 Top250</text>
+      <text v-if="rank != null" class="shelf-rank" :class="{ 'rank-dark': isDark, 'tag-compact': compact, 'tag-narrow': narrow }">No.{{ rank }}</text>
+      <text class="shelf-rank-name" :class="{ 'name-dark': isDark, 'tag-compact': compact, 'tag-narrow': narrow }">豆瓣 Top250</text>
     </view>
   </button>
 </template>
@@ -42,6 +42,6 @@ function open() {
 @media (max-width: 335px) {
   .tag-compact { padding: $space-micro $space-hairline; }
 }
-// 最窄的电影列与宽屏多列书架都要放下三位名次。
-.tag-narrow { @include type-style('badge-compact'); padding: $space-micro $space-hairline; }
+// 多列在读书架的窄列要同时放下 No.、三位名次和榜单名。
+.tag-narrow { @include type-style('badge-narrow'); padding: $space-micro $space-hairline; }
 </style>

@@ -75,7 +75,7 @@ async function library(page, kind) {
     currentProgress: 0,
     totalProgress: 113,
     creativeWorkId: i === 0 ? '9223372036854775805' : null,
-    rankings: i === 0 ? [{ rankingListId: '12', name: kind === 'movie' ? '豆瓣电影Top250' : '豆瓣读书Top250', rank: 34 }] : [],
+    rankings: i === 0 ? [{ rankingListId: '12', name: kind === 'movie' ? '豆瓣电影Top250' : '豆瓣读书Top250', rank: kind === 'movie' ? 156 : 34 }] : [],
     fileId: i < 6 ? coverKey(i) : '',
     url: '',
     coverImgUrl: '',
@@ -197,12 +197,15 @@ for (const kind of ['movie', 'read'])
           );
         if (kind === 'movie') {
           const badge = page.locator('.library-ranking').first();
-          await expect(badge).toContainText(width === 320 ? '#34' : 'No.34');
-          await expect(page.getByRole('button', { name: '查看豆瓣 Top250 第34名', exact: true })).toBeVisible();
+          await expect(badge.getByText('No.156', { exact: true })).toBeVisible();
+          const ranking = page.getByRole('button', { name: '查看豆瓣 Top250 第156名', exact: true });
+          await expect(ranking).toBeVisible();
+          expect((await ranking.boundingBox()).height).toBeGreaterThanOrEqual(spacing.controlMin);
           await expect(badge.getByText('豆瓣 Top250', { exact: true })).toBeVisible();
           const card = await page.locator('.library-card').filter({ has: page.getByRole('button', { name: '编辑记录', exact: true }) }).first().boundingBox();
           expect(boxes[0].width / card.width).toBeCloseTo(0.88, 2);
           const badgeBox = await badge.boundingBox();
+          expect(badgeBox.height).toBe((await badge.locator('.shelf-rank').boundingBox()).height);
           expect(badgeBox.y).toBeGreaterThanOrEqual(boxes[0].y + boxes[0].height - 1);
           const columns = width >= 1200 ? 7 : width >= 768 ? 5 : width >= 640 ? 4 : 3;
           expect(boxes.filter((b) => b.y === boxes[0].y)).toHaveLength(columns);

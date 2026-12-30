@@ -55,6 +55,11 @@
       "weight": 400,
       "lineHeight": 16
     },
+    "badge-narrow": {
+      "size": 9,
+      "weight": 400,
+      "lineHeight": 16
+    },
     "chart-label": {
       "size": 10,
       "weight": 400,
