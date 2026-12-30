@@ -19,6 +19,35 @@ const records = [
   { id: '54', categoryId: '31', title: '历史训练', startMinute: 780, endMinute: 809 },
 ].map(row => ({ ...row, date }));
 
+test('时间看板从日历切换所在周，显示范围和两期汇总同步更新', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date(date + 'T18:00:00'));
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'time-filter-fixture'));
+  const rows = [
+    { id: '1', categoryId: '3', date: '2026-10-29', startMinute: 600, endMinute: 629 },
+    { id: '2', categoryId: '3', date: '2026-11-05', startMinute: 600, endMinute: 659 },
+    { id: '3', categoryId: '3', date, startMinute: 600, endMinute: 719 },
+  ];
+  apiMock({
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/timeTrackerCategory/all': ok(categories.filter(item => item.id === '3')),
+    'GET /api/timeRecord/queryByDateRange': request => {
+      const q = new URL(request.url()).searchParams;
+      return ok(rows.filter(row => row.date >= q.get('startDate') && row.date <= q.get('endDate')));
+    },
+  });
+  await page.goto('/#/pages/time/dashboard');
+  await expect(page.locator('.time-dashboard-value')).toHaveText('2h');
+  await page.getByRole('button', { name: '选择日期', exact: true }).click();
+  const calendar = page.getByRole('dialog', { name: '选择日期日历', exact: true });
+  await calendar.getByRole('button', { name: '2026-11-05', exact: true }).click();
+  await expect(calendar).toBeHidden();
+  await expect(page.locator('.time-dashboard-range')).toHaveText('2026-11-02 — 2026-11-08');
+  await expect(page.locator('.time-dashboard-value')).toHaveText('1h');
+  await expect(page.locator('.summary-diff')).toHaveText('↑ 30m');
+});
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`时迹和时间看板按路径搜索分类，同名多选仅确认后应用 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 900 });

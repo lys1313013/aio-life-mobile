@@ -26,6 +26,7 @@ import TimeCategoryFilter from './components/TimeCategoryFilter.uvue'
 import TimeDateLayers from './components/TimeDateLayers.uvue'
 import TimePeriodPager from './components/TimePeriodPager.uvue'
 import TimeTrendSkeleton from './components/TimeTrendSkeleton.uvue'
+import TimeSummaryGrid from './components/TimeSummaryGrid.uvue'
 import { createPeriodCache } from './services/period-cache.ts'
 import { useTimeDateMotion } from './services/period-date.ts'
 import { readNavigationCapsule } from '../../services/navigation-layout.ts'
@@ -43,7 +44,6 @@ import {
   shiftDate,
   recordMinutes,
 } from '../../services/time-format.ts'
-import { durationLabel } from '../../services/dashboard-format.ts'
 import { restoreSession, session } from '../../services/session.ts'
 
 const date = ref(todayDate())
@@ -484,18 +484,13 @@ function closeEditor() {
           </view>
           <view class="time-stats-panel">
             <view v-if="loading && !recordsReady" class="time-pending-stats">
-              <ContentSkeleton v-if="summaryCount" variant="metrics" :metrics="summaryCount" label="正在加载时间统计" />
+              <TimeSummaryGrid v-if="summaryCount" loading :items="comparisons" :categories="categories" :average="showAverage ? average : null" />
               <TimeTrendSkeleton />
-              <ContentSkeleton variant="distribution" :rows="2" />
+              <view v-if="mode === 'day' || !selectedCategories.length" class="ui-mt-section"><ContentSkeleton variant="distribution" :rows="1" /></view>
             </view>
             <view v-else-if="recordsReady" class="time-statistics-content">
-              <view v-if="summaryCount" class="ui-row ui-mb-section summary-grid">
-                <view v-if="showAverage" class="summary-card ui-pad-card" :class="themeClass('summary-card')"><text class="summary-label" :class="themeClass('summary-label')">平均</text><text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(average) }}</text></view>
-                <view v-for="item in comparisons" :key="item.id" class="summary-card tracked-item ui-pad-card" :class="themeClass('summary-card')">
-                  <view class="summary-heading"><text class="summary-label" :class="themeClass('summary-label')">{{ item.name }}</text><text v-if="comparisonReady" class="summary-diff" :class="[themeClass('summary-diff'), { 'diff-up': item.diff > 0, 'diff-down': item.diff < 0 }]">{{ item.diff === 0 ? '−' : (item.diff > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(item.diff)) }}</text></view>
-                  <text class="summary-value" :class="themeClass('summary-value')">{{ durationLabel(item.minutes) }}</text>
-                </view>
-              </view>
+              <TimeSummaryGrid :items="comparisons" :categories="categories" :average="showAverage ? average : null"
+                :comparison-ready="comparisonReady" />
               <TimeStatistics :records="records" :categories="categories" :selected="selectedCategories" :date="range.start" :mode="mode" :revision="revision" :avoid-floating-action="filtered.length > 0" />
             </view>
           </view>
@@ -542,7 +537,6 @@ function closeEditor() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/tab-bar' as tab;
-@use '../../styles/text-colors' as *;
 @include tab.page-frame;
 @include tab.page-inset;
 @include type-utilities('body');
@@ -587,7 +581,6 @@ function closeEditor() {
   .date-step, .view-tab, .filter-trigger { transition: none; }
 }
 /* #endif */
-.time-pending-stats { gap: $space-section; }
 .time-main-panel, .time-stats-panel { min-width: 0; }
 // 单栏只在页边裁切，内层保持原来的内容宽度和翻页跨度。
 .time-body, .time-layout { overflow: visible; }
@@ -606,23 +599,9 @@ function closeEditor() {
   .time-main-panel { width: 100vw; padding: 0 calc(50vw - 50%); }
 }
 /* #endif */
-.summary-grid { flex-direction: row; flex-wrap: wrap;   }
-.summary-card { flex: 1; min-width: 100px; height: 86px;  background-color: #ffffff; border-radius: 8px; justify-content: space-between; }
 /* #ifdef APP */
-// 原生端没有 gap。相邻卡片各承担半个间距，外缘由容器抵消，换行后仍保持相同间隔。
-.summary-grid { margin: (-$space-detail) (-$space-detail) ($space-section - $space-detail); }
-.summary-card { flex-basis: 100px; margin: $space-detail; }
 .view-tools, .filter-trigger { margin-left: $space-inline; }
 /* #endif */
-.summary-heading { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-micro; }
-.summary-label { @include type-style('badge'); color: $text-secondary-light; }
-.summary-value { @include type-style('metric-compact');   color: #27272a; text-align: center; }
-.summary-diff { @include type-style('chart-label'); color: $text-secondary-light; }
-.summary-label-dark, .summary-diff-dark { color: $text-secondary-dark; }
-.diff-up { color: #e05260; }
-.diff-down { color: #20a574; }
-.summary-value-dark { color: #eeeeef; }
-.summary-card-dark { background-color: #1c1e22; }
 /* #ifndef APP */
 @media (min-width: 1025px) {
   .time-layout { flex-direction: row; align-items: flex-start; }

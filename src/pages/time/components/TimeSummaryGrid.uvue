@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import ContentSkeleton from '../../../components/ContentSkeleton.uvue'
+import type { Category } from '../../../services/dashboard.ts'
+import { durationLabel } from '../../../services/dashboard-format.ts'
+import { themeClass } from '../../../services/theme.ts'
+
+const props = withDefaults(defineProps<{
+  items: { id: string; name: string; minutes: number; diff: number }[]
+  categories: Category[]
+  average?: number | null
+  comparisonReady?: boolean
+  loading?: boolean
+}>(), { comparisonReady: true })
+const rows = computed(() => {
+  const byId = new Map(props.categories.map(item => [item.id, item] as const))
+  return props.items.map(item => ({
+    ...item, category: byId.get(item.id),
+    tone: item.diff > 0 ? 'diff-up' : item.diff < 0 ? 'diff-down' : 'diff-same',
+  }))
+})
+const count = computed(() => props.items.length + (props.average != null ? 1 : 0))
+</script>
+
+<template>
+  <view v-if="loading || count" class="summary-grid">
+    <template v-if="loading">
+      <view v-for="n in count || 3" :key="n" class="summary-card" :class="themeClass('summary-card')">
+        <ContentSkeleton variant="summary" label="正在加载时间统计" />
+      </view>
+    </template>
+    <template v-else>
+      <view v-if="average != null" class="summary-card summary-average" :class="themeClass('summary-card')">
+        <view class="summary-heading"><text class="time-dashboard-name" :class="themeClass('time-dashboard-name')">平均</text></view>
+        <text class="time-dashboard-value" :class="themeClass('time-dashboard-value')">{{ durationLabel(average, ' ') }}</text>
+      </view>
+      <view v-for="item in rows" :key="item.id" class="summary-card tracked-item" :class="themeClass('summary-card')">
+        <view class="summary-heading">
+          <view class="summary-icon"><CategoryIcon :icon="item.category?.icon" :color="item.category?.color" :size="16" /></view>
+          <text class="time-dashboard-name" :class="themeClass('time-dashboard-name')">{{ item.name }}</text>
+        </view>
+        <text class="time-dashboard-value" :class="themeClass('time-dashboard-value')">{{ durationLabel(item.minutes, ' ') }}</text>
+        <text class="summary-diff" :class="[item.tone, themeClass(item.tone)]">
+          {{ !comparisonReady ? '' : item.diff === 0 ? '与上期相同' : (item.diff > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(item.diff), ' ') }}
+        </text>
+      </view>
+    </template>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/platform' as *;
+@use '../../../styles/status-tag';
+.summary-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  // 原生端不支持 gap。相邻卡片各留半份间距，外缘保持和图表对齐。
+  margin: (-$space-detail) (-$space-detail) ($space-section - $space-detail);
+}
+.summary-card {
+  flex: 1;
+  box-sizing: border-box;
+  // 一行至少容纳三位小时和分钟，窄屏自动减少列数。
+  min-width: 2 * ($space-controlMin + $space-card);
+  min-height: 2 * ($space-card + $space-detail) + type-line('label-strong') + type-line('metric-compact') + type-line('caption');
+  padding: $space-card;
+  margin: $space-detail;
+  border-radius: 14px;
+  background-color: $theme-surface-light;
+}
+.summary-card-dark { background-color: $theme-surface-dark; }
+// 多级分类名称会换行，同排各卡片的数值、增减变化保持对齐。
+.summary-heading { flex-direction: row; align-items: flex-start; flex-grow: 1; }
+.summary-average { padding-bottom: $space-card + $space-detail + type-line('caption'); }
+.summary-icon { height: type-line('label-strong'); justify-content: center; flex-shrink: 0; margin-right: $space-fieldLabel; }
+.time-dashboard-name {
+  min-width: 0;
+  flex-shrink: 1;
+  color: $theme-text-secondary-light;
+  @include type-style('label-strong');
+  @include wrap-long-text;
+}
+.time-dashboard-name-dark { color: $theme-text-secondary-dark; }
+.time-dashboard-value {
+  margin-top: $space-detail;
+  @include type-style('metric-compact');
+  font-variant-numeric: tabular-nums;
+  color: $theme-navigation-light;
+}
+.time-dashboard-value-dark { color: $theme-navigation-dark; }
+.summary-diff { min-height: type-line('caption'); margin-top: $space-detail; @include type-style('caption'); }
+.diff-same { color: $theme-text-secondary-light; }
+.diff-same-dark { color: $theme-text-secondary-dark; }
+.diff-up { @include status-tag.ink(#e05260, $theme-navigation-light); }
+.diff-up-dark { @include status-tag.ink(#e05260, $theme-navigation-dark); }
+.diff-down { @include status-tag.ink(status-tag.$positive, $theme-navigation-light); }
+.diff-down-dark { @include status-tag.ink(status-tag.$positive, $theme-navigation-dark); }
+</style>

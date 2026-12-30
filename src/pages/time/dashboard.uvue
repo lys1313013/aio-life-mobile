@@ -10,20 +10,20 @@ import MobilePage from '../../components/MobilePage.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
 import CalendarPicker from '../../components/CalendarPicker.uvue';
-import AppIcon from '../../components/AppIcon.uvue';
+import PeriodTabs from '../../components/PeriodTabs.uvue';
+import TimeSummaryGrid from './components/TimeSummaryGrid.uvue';
+import TimeTrendSkeleton from './components/TimeTrendSkeleton.uvue';
 import TimeStatistics from '../../components/TimeStatistics.uvue';
 import BarChart from '../../components/BarChart.uvue';
 import { restoreSession, session } from '../../services/session.ts';
 import { getTimeHistoryCategories, todayDate, type Category } from '../../services/dashboard.ts';
 import { getPeriodRecords } from '../../services/time.ts';
 import {
-  categoryPath,
+  trackedComparisons,
   matchesCategories,
-  recordMinutes,
   shiftDate,
   periodRange,
 } from '../../services/time-format.ts';
-import { durationLabel } from '../../services/dashboard-format.ts';
 import { themeClass } from '../../services/theme.ts';
 import { createLatestTask } from '../../services/mobile-ui.ts';
 import spacing from '../../styles/spacing.json';
@@ -42,9 +42,9 @@ const showFilters = ref(false);
 const task = createLatestTask();
 let active = true, shown = false;
 const modes = [
-  { label: '日', value: 'day' },
-  { label: '周', value: 'week' },
-  { label: '月', value: 'month' },
+  { label: '日', key: 'day' },
+  { label: '周', key: 'week' },
+  { label: '月', key: 'month' },
 ];
 const range = computed(() => periodRange(date.value, mode.value));
 const queryKey = computed(() => mode.value + ':' + date.value);
@@ -52,30 +52,24 @@ const loadedQueryKey = ref('');
 const loadedOwner = ref('');
 const recordsReady = computed(() => !!session.token && loadedOwner.value === session.token && loadedQueryKey.value === queryKey.value);
 const cards = computed(() =>
-  categories.value
-    .filter(
-      (category) =>
-        category.isTrackTime === 1 &&
-        category.isEnabled !== 0 &&
-        matchesCategories(category.id, selected.value, categories.value),
-    )
-    .map((category) => {
-      const sum = (rows) =>
-        rows
-          .filter((row) => matchesCategories(row.categoryId, [category.id], categories.value))
-          .reduce((value, row) => value + recordMinutes(row), 0);
-      const current = sum(records.value),
-        before = sum(previous.value);
-      return {
-        id: category.id,
-        name: categoryPath(category.id, categories.value),
-        duration: durationLabel(current),
-        current,
-        before,
-        difference: current - before,
-      };
-    }),
+  trackedComparisons(records.value, previous.value, categories.value)
+    .filter(card => matchesCategories(card.id, selected.value, categories.value)),
 );
+// 并列柱的窄屏横轴只留四个字。同名分类保留上级线索，卡片和点选提示仍展示完整路径。
+const axisCategories = computed(() => {
+  const names = new Map(categories.value.map(item => [item.id, item.name] as const));
+  const leaves = cards.value.map(card => names.get(card.id) || card.name);
+  return leaves.map((name, index) => {
+    const repeated = leaves.indexOf(name) !== leaves.lastIndexOf(name);
+    const chars = Array.from(repeated ? cards.value[index].name : name);
+    if (chars.length <= 4) return chars.join('');
+    return repeated ? chars.slice(0, 2).join('') + '…' + chars[chars.length - 1] : chars.slice(0, 3).join('') + '…';
+  });
+});
+const comparisonSeries = computed(() => [
+  { name: '上期', color: '#94a3b8', values: cards.value.map(card => card.minutes - card.diff) },
+  { name: '本期', color: '#34a6ff', values: cards.value.map(card => card.minutes) },
+]);
 function suspend() {
   active = false;
   showFilters.value = false;
@@ -152,7 +146,7 @@ function setMode(value) {
   mode.value = value;
   load();
 }
-function setDate(value) {
+function setDate(value: string) {
   if (date.value === value) return;
   date.value = value;
   load();
@@ -163,120 +157,82 @@ function move(delta) {
 }
 </script>
 <template>
-  <view class="time-dashboard-page"
-    ><PageHeader title="时间看板" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
-      <template #actions>
-        <FilterTrigger navigation label="筛选分类" :open="showFilters" :active="selected.length > 0"
-          :description="selected.length + ' 个分类'" @click="showFilters = true" />
-      </template>
-    </PageHeader><MobilePage
-      :refreshing="refreshing"
-      @refresh="load(true)"
-      ><view class="time-dashboard-toolbar">
-        <view class="time-dashboard-actions">
-          <MobileButton v-for="item in modes" :key="item.value" :label="item.label"
-            :variant="mode === item.value ? 'primary' : 'quiet'" @click="setMode(item.value)" />
-        </view>
-        <view class="time-dashboard-date-row">
-          <MobileButton label="上一时段" icon="ant-design:left-outlined" variant="ghost" @click="move(-1)" />
-          <CalendarPicker class="time-dashboard-date" label="选择日期" :value="date" @change="setDate">
-            <view class="time-dashboard-date-face" :class="themeClass('time-dashboard-date-face')">
-              <AppIcon name="ant-design:calendar-outlined" :size="18" color="#8b8f99" />
-              <text class="time-dashboard-date-value" :class="themeClass('time-dashboard-date-value')">{{ date }}</text>
-            </view>
-          </CalendarPicker>
-          <MobileButton label="下一时段" icon="ant-design:right-outlined" variant="ghost" @click="move(1)" />
-        </view>
-        <text v-if="mode !== 'day'" class="time-dashboard-range" :class="themeClass('time-dashboard-range')">{{ range.start }} — {{ range.end }}</text>
+  <MobilePage :refreshing="refreshing" @refresh="load(true)">
+    <template #header>
+      <PageHeader title="时间看板" back in-header-slot compact-actions
+        :content-min-width="spacing.controlMin * 2"
+        :actions-min-width="spacing.controlMin * 4 + spacing.inline"
+        @back="uni.navigateBack()">
+        <template #actions="{ wrapped }">
+          <view class="time-dashboard-actions" :class="{ 'time-dashboard-actions-wide': wrapped }">
+            <PeriodTabs :items="modes" :value="mode" @change="setMode" />
+            <FilterTrigger navigation label="筛选分类" :open="showFilters" :active="selected.length > 0"
+              :description="selected.length + ' 个分类'" @click="showFilters = true" />
+          </view>
+        </template>
+      </PageHeader>
+    </template>
+    <view class="ui-page-body">
+      <view class="time-dashboard-date-row">
+        <view class="date-glass" :class="themeClass('date-glass')" aria-hidden="true" />
+        <MobileButton label="上一时段" icon="lucide:chevron-left" navigation variant="ghost" @click="move(-1)" />
+        <CalendarPicker class="time-dashboard-date" label="选择日期" :value="date" @change="setDate($event.detail.value)">
+          <view class="time-dashboard-date-face">
+            <text v-if="mode === 'day'" class="time-dashboard-date-value"
+              :class="themeClass('time-dashboard-date-value')">{{ date }}</text>
+            <text v-else class="time-dashboard-date-value time-dashboard-range"
+              :class="themeClass('time-dashboard-date-value')">{{ range.start }} — {{ range.end }}</text>
+          </view>
+        </CalendarPicker>
+        <MobileButton label="下一时段" icon="lucide:chevron-right" navigation variant="ghost" @click="move(1)" />
       </view>
-      <PageState skeleton="dashboard" :content-key="queryKey" :loading="loading" :retain-content="recordsReady" :has-content="recordsReady" :error="error" :empty="recordsReady && !records.length" @retry="load()"
-        ><template #loading><view class="time-dashboard-cards"><view v-for="n in 2" :key="n" class="time-dashboard-card" :class="themeClass('time-dashboard-card')"><ContentSkeleton variant="summary" /></view></view><ContentSkeleton variant="chart" /><ContentSkeleton variant="distribution" :rows="2" /></template><view v-if="recordsReady" class="time-dashboard-cards"
-          ><view
-            v-for="card in cards"
-            :key="card.id"
-            class="time-dashboard-card"
-            :class="themeClass('time-dashboard-card')"
-            ><text class="time-dashboard-name" :class="themeClass('time-dashboard-name')">{{ card.name }}</text
-            ><text class="time-dashboard-value" :class="themeClass('time-dashboard-value')">{{ card.duration }}</text
-            ><text class="time-dashboard-diff" :class="themeClass('time-dashboard-diff')">{{
-              card.difference === 0
-                ? '与上期相同'
-                : (card.difference > 0 ? '↑ ' : '↓ ') + durationLabel(Math.abs(card.difference))
-            }}</text></view
-          ></view
-        ><BarChart
-          v-if="recordsReady && cards.length"
-          label="追踪分类与上期对比"
-          :labels="cards.map((card) => card.name)"
-          :series="[
-            { name: '上期', color: '#94a3b8', values: cards.map((card) => card.before) },
-            { name: '本期', color: '#34a6ff', values: cards.map((card) => card.current) },
-          ]"
-          variant="comparison" integer-values
-          unit="分钟" /><TimeStatistics
-          v-if="recordsReady"
-          :records="records"
-          :categories="categories"
-          :selected="selected"
-          :date="date"
-          :mode="mode"
-          :revision="revision" /></PageState></MobilePage
-  >
-    <TimeCategoryFilter v-model="selected" :open="showFilters" :categories="categories" @close="showFilters = false" />
-  </view>
+      <PageState :content-key="queryKey" :loading="loading" :retain-content="recordsReady"
+        :has-content="recordsReady" :error="error" :empty="recordsReady && !records.length" @retry="load()">
+        <template #loading>
+          <TimeSummaryGrid v-if="!categories.length || cards.length" loading :items="cards" :categories="categories" />
+          <view v-if="!categories.length || cards.length" class="ui-mb-section"><ContentSkeleton variant="chart" /></view>
+          <TimeTrendSkeleton />
+          <view v-if="mode === 'day' || !selected.length" class="ui-mt-section"><ContentSkeleton variant="distribution" :rows="1" /></view>
+        </template>
+        <template v-if="recordsReady">
+          <TimeSummaryGrid :items="cards" :categories="categories" />
+          <BarChart v-if="cards.length" label="追踪分类与上期对比"
+            :labels="cards.map(card => card.name)" :x-labels="axisCategories" :series="comparisonSeries"
+            variant="comparison" integer-values unit="分钟" />
+          <TimeStatistics :records="records" :categories="categories" :selected="selected"
+            :date="date" :mode="mode" :revision="revision" />
+        </template>
+      </PageState>
+    </view>
+    <template #fixed>
+      <TimeCategoryFilter v-model="selected" :open="showFilters" :categories="categories" @close="showFilters = false" />
+    </template>
+  </MobilePage>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.time-dashboard-page {
-  height: 100%;
-  flex: 1;
-  min-height: 0;
-}
-.time-dashboard-toolbar { gap: $space-inline; margin-bottom: $space-section; }
-.time-dashboard-actions, .time-dashboard-date-row { flex-direction: row; align-items: center; gap: $space-inline; }
-.time-dashboard-date { flex: 1; min-width: 0; }
-.time-dashboard-date-face { flex-direction: row; align-items: center; justify-content: center; gap: $space-inline; min-height: $space-controlMin; border-radius: 12px; background-color: #ffffff; }
-.time-dashboard-date-face-dark { background-color: #1c1e22; }
-.time-dashboard-date-value { @include type-style('body'); color: #27272a; }
-.time-dashboard-range { color: $text-secondary-light; @include type-style('label'); }
-.time-dashboard-range-dark { color: $text-secondary-dark; }
-.time-dashboard-date-value-dark { color: #eeeeef; }
-.time-dashboard-cards {
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/tab-bar' as tab;
+.time-dashboard-actions, .time-dashboard-date-row {
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
-  gap: $space-inline;
+  align-items: center;
+  min-height: $space-controlMin;
 }
-.time-dashboard-card {
-  box-sizing: border-box;
-  padding: $space-card;
-  margin-bottom: $space-section;
-  gap: $space-inline;
-  border-radius: 16px;
-  background-color: #ffffff;
-  color: #27272a;
-  min-width: 150px;
-  flex: 1;
-
+.time-dashboard-actions { gap: $space-inline; }
+.time-dashboard-actions-wide { width: 100%; justify-content: space-between; }
+.time-dashboard-date-row {
+  position: relative;
+  width: 100%;
+  max-width: $space-controlMin * 7;
+  align-self: center;
+  margin-bottom: $space-inline;
 }
-.time-dashboard-card-dark {
-  background-color: #1c1e22;
-  color: #eeeeef;
-}
-.time-dashboard-name {
-  @include type-style('body');
-  color: #27272a;
-}
-.time-dashboard-value {
-  @include type-style('metric');
-  color: #27272a;
-}
-.time-dashboard-diff {
-  @include type-style('label');
-  color: $text-secondary-light;
-}
-.time-dashboard-name-dark, .time-dashboard-value-dark { color: #eeeeef; }
-.time-dashboard-diff-dark { color: $text-secondary-dark; }
+@include tab.date-backdrop;
+.time-dashboard-date { flex: 1; min-width: 0; }
+.time-dashboard-date-face { min-height: $space-controlMin; align-items: center; justify-content: center; }
+.time-dashboard-date-value { @include type-style('label-strong'); color: $theme-navigation-light; }
+.time-dashboard-date-value-dark { color: $theme-navigation-dark; }
 </style>
