@@ -372,7 +372,7 @@ async function remove() {
     <template v-if="form" #actions>
       <FormActions>
         <template v-if="form.id" #secondary>
-          <ConfirmAction label="删除" :message="'确定删除「' + form.placeName + '」的这条足迹？删除后无法恢复。'"
+          <ConfirmAction label="删除" :message="form.placeName ? '删除足迹「' + form.placeName + '」后无法恢复。' : '删除这条足迹后无法恢复。'"
             :action="remove" :trigger-disabled="saving" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="cancel" />

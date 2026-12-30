@@ -124,7 +124,7 @@ function categoryName(item) {
         </template>
       </PageSearch>
     </template>
-    <view class="honor-page ui-page-body" :class="{ 'honor-page-dark': isDark }">
+    <view class="honor-page ui-page-body">
       <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <CategoryField label="分类" v-model="filterDraft.category" :options="categories" empty-label="全部分类" />
         <FormField label="级别" kind="selector" v-model="filterDraft.level" :options="[defaultFilters.level, ...levelLabels]" />
@@ -137,11 +137,11 @@ function categoryName(item) {
               <view class="honor-skeleton">
                 <view class="honor-skeleton-shape honor-skeleton-badge" :class="themeClass('honor-skeleton-shape')" />
                 <view class="honor-skeleton-shape honor-skeleton-title" :class="themeClass('honor-skeleton-shape')" />
-                <view class="honor-skeleton-shape honor-skeleton-issuer" :class="themeClass('honor-skeleton-shape')" />
                 <view class="honor-skeleton-description">
                   <view class="honor-skeleton-shape honor-skeleton-line" :class="themeClass('honor-skeleton-shape')" />
                   <view class="honor-skeleton-shape honor-skeleton-line-short" :class="themeClass('honor-skeleton-shape')" />
                 </view>
+                <view class="honor-skeleton-shape honor-skeleton-issuer" :class="themeClass('honor-skeleton-shape')" />
                 <view class="honor-skeleton-shape honor-skeleton-date" :class="themeClass('honor-skeleton-shape')" />
               </view>
             </view>
@@ -153,20 +153,27 @@ function categoryName(item) {
             :class="{ 'honor-card-dark': isDark }" :style="honorCell(index, filtered.length)"
             role="button" :aria-label="'编辑荣誉：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
             <view v-if="item.level || categoryName(item) || item.isTop === 1" class="honor-badges ui-row">
-              <text v-if="item.level" class="honor-badge level-badge">{{ levelLabels[levels.indexOf(item.level)] || item.level }}</text>
-              <view v-if="categoryName(item)" class="honor-category" :class="{ 'honor-badge-next': item.level }">
+              <text v-if="item.level" class="level-badge" :class="themeClass('level-badge')">{{ levelLabels[levels.indexOf(item.level)] || item.level }}</text>
+              <view v-if="categoryName(item)" class="honor-category">
                 <CategoryIcon optional :icon="categoryById.get(item.categoryId)?.icon" :color="categoryById.get(item.categoryId)?.color || '#1890ff'" :size="14" aria-hidden="true" />
-                <text class="honor-badge">{{ categoryName(item) }}</text>
+                <text :max-lines="1" class="honor-category-label" :class="themeClass('honor-secondary')">{{ categoryName(item) }}</text>
               </view>
-              <view v-if="item.isTop === 1" :class="{ 'honor-badge-next': item.level || categoryName(item) }">
-                <AppIcon name="ant-design:star-filled" :size="14" color="#e5ad42" />
+              <view v-if="item.isTop === 1" class="honor-pinned" role="img" aria-label="已置顶">
+                <AppIcon name="ant-design:star-filled" :size="16" color="#e5ad42" />
               </view>
             </view>
-            <text class="honor-title" :class="{ 'honor-title-dark': isDark }">{{ item.title }}</text>
-            <text v-if="item.issuer" class="honor-secondary honor-issuer" :class="{ 'secondary-text-dark': isDark }">{{ item.issuer }}</text>
-            <text :max-lines="3" v-if="item.description" class="honor-content" :class="[{ 'honor-content-dark': isDark }, { 'secondary-text-dark': isDark }]">{{ item.description }}</text>
-            <view v-if="item.tags && item.tags.length" class="honor-tags"><text v-for="tag in item.tags" :key="tag" class="honor-tag" :class="{ 'secondary-text-dark': isDark }">{{ tag }}</text></view>
-            <view class="honor-date"><AppIcon name="ant-design:calendar-outlined" :size="13" color="#8b8f99" /><text class="honor-secondary honor-date-text" :class="{ 'secondary-text-dark': isDark }">{{ item.honorDate?.slice(0, 10) }}</text><view class="footer-spacer" /><AppIcon v-if="item.isPublic !== 1" name="ant-design:lock-outlined" :size="13" color="#b77927" aria-label="私密" /></view>
+            <text :max-lines="2" class="honor-title" :class="themeClass('honor-title')">{{ item.title }}</text>
+            <text v-if="item.description" :max-lines="3" class="honor-content" :class="themeClass('honor-content')">{{ item.description }}</text>
+            <view v-if="item.tags?.length" class="honor-tags">
+              <text v-for="tag in item.tags" :key="tag" class="honor-tag" :class="themeClass('honor-secondary')">{{ tag }}</text>
+            </view>
+            <view class="honor-footer">
+              <text v-if="item.issuer" :max-lines="2" class="honor-secondary honor-issuer" :class="themeClass('honor-secondary')">{{ item.issuer }}</text>
+              <view class="honor-date">
+                <text class="honor-secondary" :class="themeClass('honor-secondary')">{{ item.honorDate?.slice(0, 10) }}</text>
+                <AppIcon v-if="item.isPublic !== 1" name="ant-design:lock-outlined" :size="13" :color="isDark ? '#e9c17c' : '#8a560e'" aria-label="私密" />
+              </view>
+            </view>
           </view>
         </view>
       </PageState
@@ -176,63 +183,47 @@ function categoryName(item) {
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/skeleton';
-@include type-utilities('body');
 
-.honor-page {
-  color: #27272a;
-}
-.honor-page-dark {
-  color: #eeeeef;
-}
-.toolbar {
-  flex-direction: row;
-  align-items: center;
-}
-.metrics {
-  flex-direction: row;
-}
 .honor-card {
   box-sizing: border-box;
   min-width: 0;
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
   border-radius: 16px;
 }
 .honor-card-dark {
-  background-color: #1c1e22;
+  background-color: $theme-surface-dark;
 }
 .honor-skeleton { @include skeleton.pulse; }
 .honor-skeleton-shape { @include skeleton.shape; }
-.honor-skeleton-badge { width: 40%; height: type-line('badge'); }
-.honor-skeleton-title { width: 75%; height: type-line('title'); margin-top: $space-inline; }
-.honor-skeleton-issuer { width: 60%; height: type-line('label'); margin-top: $space-inline; }
+.honor-skeleton-badge { width: 50%; height: type-line('caption') + $space-micro * 2; }
+.honor-skeleton-title { width: 75%; height: type-line('card-title'); margin-top: $space-inline; }
+.honor-skeleton-issuer { width: 60%; height: type-line('caption'); margin-top: $space-section; }
 .honor-skeleton-description { margin-top: $space-inline; }
 .honor-skeleton-line, .honor-skeleton-line-short { height: type-line('body') - $space-detail; }
 .honor-skeleton-line { width: 92%; }
 .honor-skeleton-line-short { width: 75%; margin-top: $space-detail; }
-.honor-skeleton-date { width: 46%; height: type-line('label'); margin-top: $space-section + $space-detail; }
+.honor-skeleton-date { width: 46%; height: type-line('caption'); margin-top: $space-detail; }
 .honor-skeleton-shape-dark { @include skeleton.dark; }
 @include skeleton.motion('.honor-skeleton');
-.honor-title {
-  flex: none;
-  color: #27272a;
-  @include type-style('title');
-  @include wrap-long-text;
-}
-.honor-title-dark { color: #eeeeef; }
+.honor-title { @include type-style('card-title'); @include wrap-long-text; color: $theme-navigation-light; }
+.honor-title, .honor-issuer { @include clamp-text(2); }
+.honor-title-dark { color: $theme-navigation-dark; }
 .honor-content {
-  @include type-style('body');
-
-}
-.honor-secondary {
-  color: $text-secondary-light;
   @include type-style('label');
+  @include wrap-long-text;
+  @include clamp-text(3);
+  margin-top: $space-detail;
+  color: rgba($theme-navigation-light, .8);
 }
-.honor-error {
-  color: #e05252;
+.honor-content-dark { color: rgba($theme-navigation-dark, .8); }
+.honor-secondary, .honor-category-label {
+  @include type-style('caption');
+  @include wrap-long-text;
+  color: $theme-text-secondary-light;
 }
 .honor-grid { display: flex; flex-direction: row; flex-wrap: wrap; }
 /* #ifndef APP */
@@ -242,32 +233,39 @@ function categoryName(item) {
 @media (min-width: 1000px) { .honor-card { width: calc((100% - #{$space-section * 3}) / 4); } }
 /* #endif */
 /* #ifdef APP */
-.honor-field-next { margin-left: $space-inline; }
-.honor-badge-next { margin-left: $space-inline; }
 .honor-tag { margin-right: $space-detail; margin-bottom: $space-detail; }
 /* #endif */
 .honor-badges { flex-wrap: wrap; align-items: center; margin-bottom: $space-inline; }
-.honor-category { flex-direction: row; align-items: center; gap: $space-micro; max-width: 100%; }
-.honor-badge { @include type-style('badge');  color: #4177c1; background-color: rgba(74,144,226,0.12); border-radius: 4px; padding: 0 $space-detail; }
-.level-badge { color: #b77927; background-color: rgba(229,173,66,0.12); }
-.honor-issuer, .honor-content, .honor-tags { margin-top: $space-inline; }
-.honor-date { flex-direction: row; align-items: center; margin-top: auto; padding-top: $space-section; }
-.honor-date-text { margin-left: $space-inline; }
-.footer-spacer { flex: 1; }
-.honor-tags { flex-direction: row; flex-wrap: wrap; }
+.honor-category { flex-shrink: 1; min-width: 0; max-width: 100%; flex-direction: row; align-items: center; gap: $space-detail; }
+.honor-category-label { min-width: 0; flex-shrink: 1; @include clamp-text(1); }
+.honor-pinned { margin-left: auto; }
+.level-badge {
+  @include type-style('caption-strong');
+  border-radius: 6px;
+  padding: $space-micro $space-fieldLabel;
+  color: #8a560e;
+  background-color: #fcf2dd;
+}
+.level-badge-dark { color: #e9c17c; background-color: #3b3325; }
+.honor-tags { flex-direction: row; flex-wrap: wrap; margin-top: $space-inline; }
 /* #ifndef APP */
 .honor-tags { gap: $space-detail; }
 /* #endif */
-.honor-tag { @include type-style('badge');  color: $text-secondary-light; border-radius: 4px; padding: 0 $space-detail; background-color: rgba(128,138,153,0.1); }
-.honor-content { color: $text-secondary-light;
-@include wrap-long-text;
-
-@include clamp-text(3);
- overflow: hidden; }
-.honor-content-dark { color: $text-secondary-dark; }
+.honor-tag {
+  @include type-style('badge');
+  @include wrap-long-text;
+  max-width: 100%;
+  box-sizing: border-box;
+  color: $theme-text-secondary-light;
+  border-radius: 5px;
+  padding: $space-micro $space-fieldLabel;
+  background-color: rgba($theme-text-secondary-light, .1);
+}
+.honor-footer { margin-top: auto; padding-top: $space-section; gap: $space-detail; }
+.honor-date { flex-direction: row; align-items: center; justify-content: space-between; }
+.honor-secondary-dark { color: $theme-text-secondary-dark; }
 /* #ifdef WEB */
+.honor-title, .honor-content { text-wrap: balance; }
 .honor-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
-
-.secondary-text-dark { color: $text-secondary-dark; }
 </style>

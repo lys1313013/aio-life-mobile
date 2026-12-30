@@ -21,7 +21,7 @@ import ConfirmAction from '../../components/ConfirmAction.uvue';
 import PageState from '../../components/PageState.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import { createRecordScope } from '../../services/records/page-scope.ts';
-import { isDark } from '../../services/theme.ts';
+import { isDark, themeClass } from '../../services/theme.ts';
 import { tagsText, tagsList } from '../../services/records/contracts.ts';
 import { fetchEvents, saveEvent, deleteEvent } from './services/events.ts';
 const modalMotion0 = ref<{ close: () => void } | null>(null);
@@ -169,7 +169,7 @@ function applyFilters() {
         </template>
       </PageHeader>
     </template>
-    <view class="event-page ui-page-body" :class="{ 'event-page-dark': isDark }">
+    <view class="event-page ui-page-body">
       <FilterSheet :open="filtersOpen" :error="filterError" @close="filtersOpen = false"
         @reset="filterDraft = { ...defaultFilters }" @apply="applyFilters">
         <CategoryField label="类型" v-model="filterDraft.type" :options="[defaultFilters.type, ...labels]" />
@@ -180,28 +180,49 @@ function applyFilters() {
           <FormField compact stretch label="结束日期" placeholder="结束日期" kind="date" v-model="filterDraft.end" />
         </view>
       </FilterSheet>
-      <PageState skeleton="timeline" :loading="loading" :error="error" :empty="!filtered.length" @retry="load()">
-<template #loading><view v-for="n in 3" :key="n" class="timeline-entry" :class="{ 'timeline-entry-dark': isDark }"><view class="timeline-dot" :class="{ 'timeline-dot-dark': isDark }" /><view class="event-card ui-card" :class="{ 'event-card-dark': isDark }"><ContentSkeleton variant="tile" /></view></view></template>
-
-        <template v-for="(item, index) in filtered" :key="item.id"
-          ><text
-            v-if="index === 0 || item.date.slice(0, 4) !== filtered[index - 1].date.slice(0, 4)"
-            class="year-title ui-section"
-            >{{ item.date.slice(0, 4) }}年</text
-          ><text v-if="index === 0 || item.date.slice(0, 7) !== filtered[index - 1].date.slice(0, 7)" class="month-title">{{ item.date.slice(5, 7) }}月</text>
-          <view class="timeline-entry" :class="{ 'timeline-entry-dark': isDark }">
-            <view class="timeline-dot" :class="['dot-' + item.type, { 'timeline-dot-dark': isDark }]" />
-            <view class="event-card ui-card" :class="{ 'event-card-dark': isDark }" role="button" :aria-label="'编辑里程碑：' + item.title" tabindex="0" @click="open(item)" @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)"
-            ><view class="toolbar ui-row"
-              ><text class="event-title">{{ item.title }}</text><text class="type-badge" :class="'badge-' + item.type">{{ labels[types.indexOf(item.type)] || item.type }}</text
-              ></view
-            ><text class="event-secondary"
-              :class="{ 'secondary-text-dark': isDark }">{{ item.date }}{{ item.endDate ? ' → ' + item.endDate : '' }}</text
-            ><text v-if="item.description" class="event-content">{{ item.description }}</text
-            ><view v-if="item.tags && item.tags.length" class="event-tags"><text v-for="tag in item.tags" :key="tag" class="event-tag" :class="{ 'secondary-text-dark': isDark }">{{ tag }}</text></view></view></view
-          ></template
-        > </PageState
-      ><ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" label="编辑里程碑" :busy="saving" @close="form = null"
+      <PageState :loading="loading" :error="error" :empty="!filtered.length" @retry="load()">
+        <template #loading>
+          <view class="year-placeholder ui-section"><ContentSkeleton variant="caption" /></view>
+          <view v-for="n in 5" :key="n" class="timeline-entry">
+            <view class="month-column"><ContentSkeleton v-if="n % 2" variant="caption" /></view>
+            <view class="timeline-track" :class="themeClass('timeline-track')">
+              <view class="timeline-dot" :class="themeClass('timeline-dot')" />
+              <view class="event-card ui-card" :class="themeClass('event-card')"><ContentSkeleton variant="tile" compact /></view>
+            </view>
+          </view>
+        </template>
+        <template v-for="(item, index) in filtered" :key="item.id">
+          <view v-if="index === 0 || item.date.slice(0, 4) !== filtered[index - 1].date.slice(0, 4)" class="year-row ui-row ui-section">
+            <text class="year-title" :class="themeClass('year-title')">{{ item.date.slice(0, 4) }}年</text>
+            <view class="year-rule" :class="themeClass('year-rule')" />
+          </view>
+          <view class="timeline-entry">
+            <view class="month-column">
+              <text v-if="index === 0 || item.date.slice(0, 7) !== filtered[index - 1].date.slice(0, 7)"
+                class="month-title" :class="themeClass('month-title')">{{ item.date.slice(5, 7) }}月</text>
+            </view>
+            <view class="timeline-track" :class="themeClass('timeline-track')">
+              <view class="timeline-dot" :class="['dot-' + item.type, themeClass('timeline-dot')]" />
+              <view class="event-card ui-card" :class="themeClass('event-card')" role="button"
+                :aria-label="'编辑里程碑：' + item.title" tabindex="0" @click="open(item)"
+                @keydown.enter.self="open(item)" @keydown.space.self.prevent="open(item)">
+                <view class="event-heading ui-row">
+                  <text class="event-title" :class="themeClass('event-title')">{{ item.title }}</text>
+                  <text class="type-badge" :class="[themeClass('type-badge'), 'badge-' + item.type + (isDark ? '-dark' : '')]">{{ labels[types.indexOf(item.type)] || item.type }}</text>
+                </view>
+                <text v-if="item.description" class="event-content" :class="themeClass('event-content')">{{ item.description }}</text>
+                <view class="event-meta ui-row">
+                  <text class="event-secondary" :class="themeClass('event-secondary')">{{ item.date }}{{ item.endDate ? ' → ' + item.endDate : '' }}</text>
+                  <view v-if="item.tags?.length" class="event-tags">
+                    <text v-for="tag in item.tags" :key="tag" class="event-tag" :class="themeClass('event-secondary')">{{ tag }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </template>
+      </PageState>
+      <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" label="编辑里程碑" :busy="saving" @close="form = null"
         ><FormField :required="isRequired('milestone', 'title')" label="标题" v-model="form.title" /><view class="ui-field-row" :class="{ 'milestone-dates-with-clear': !!form.endDate, 'milestone-dates-stacked': !!form.endDate && appWidthBelow(480) }">
           <FormField compact stretch
           label="开始日期" :required="isRequired('milestone', 'date')"
@@ -242,71 +263,84 @@ function applyFilters() {
 <style scoped lang="scss">
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @include type-utilities('body');
 
-.event-page {
-  color: #27272a;
+.year-row { align-items: center; }
+.year-title { @include type-style('heading'); }
+.year-title, .event-title { color: $theme-navigation-light; }
+.year-title-dark, .event-title-dark { color: $theme-navigation-dark; }
+.year-rule { flex: 1; height: $space-hairline; background-color: rgba($theme-text-secondary-light, .18); }
+.year-rule-dark { background-color: rgba($theme-text-secondary-dark, .18); }
+.year-placeholder { width: 50%; height: type-line('heading'); justify-content: center; }
+.timeline-entry { flex-direction: row; }
+.month-column {
+  width: $space-controlMin;
+  flex-shrink: 0;
+  padding-top: $space-card + (type-line('title') - type-line('label-strong')) * .5;
 }
-.event-page-dark {
-  color: #eeeeef;
-}
-.toolbar {
-  flex-direction: row;
-  align-items: center;
-}
-.event-card {
-  background-color: #ffffff;
-  border-radius: 16px;
-}
-.event-card-dark {
-  background-color: #1c1e22;
-}
-.event-title {
+.month-title { @include type-style('label-strong'); color: $theme-text-secondary-light; }
+.month-title-dark { color: $theme-text-secondary-dark; }
+.timeline-track {
+  position: relative;
+  overflow: visible;
+  min-width: 0;
   flex: 1;
-  @include type-style('title');
-
+  padding-left: $space-modal;
+  border-left: $space-hairline solid rgba($theme-text-secondary-light, .22);
 }
-.year-title {
-  @include type-style('heading');
-
+.timeline-track-dark { border-color: rgba($theme-text-secondary-dark, .22); }
+.timeline-dot {
+  // 以标题首行中心为锚点，日期和节点不随描述高度偏移。
+  position: absolute;
+  top: $space-card + type-line('title') * .5 - $space-fieldLabel;
+  left: -$space-fieldLabel;
+  width: $space-section;
+  height: $space-section;
+  box-sizing: border-box;
+  border-radius: $space-fieldLabel;
+  border: $space-micro solid $theme-page-light;
+  background-color: $theme-text-secondary-light;
 }
-.event-content {
-  @include type-style('body');
-
+.timeline-dot-dark { border-color: $theme-page-dark; }
+.dot-life { background-color: #5986db; }
+.dot-work { background-color: #339b72; }
+.dot-study { background-color: #ac7bd1; }
+.event-card { min-height: $space-controlMin; border-radius: 14px; background-color: $theme-surface-light; }
+.event-card-dark { background-color: $theme-surface-dark; }
+.event-heading { align-items: flex-start; }
+.event-title { min-width: 0; flex: 1; @include type-style('title'); @include wrap-long-text; }
+.event-content { @include type-style('body'); @include wrap-long-text; color: rgba($theme-navigation-light, .8); }
+.event-content-dark { color: rgba($theme-navigation-dark, .8); }
+.type-badge, .event-tag {
+  @include type-style('badge-strong');
+  border-radius: 6px;
+  padding: $space-micro $space-fieldLabel;
+  color: $theme-text-secondary-light;
+  background-color: rgba($theme-text-secondary-light, .1);
 }
-.event-secondary {
-  color: $text-secondary-light;
-  @include type-style('label');
-}
-.event-error {
-  color: #e05252;
-}
-.timeline-entry { position: relative; overflow: visible; margin-left: $space-inline; padding-left: $space-modal; border-left: $space-hairline solid #dfe3e9; }
-.month-title { margin-left: calc($space-inline + $space-modal); color: #5986db; @include type-style('caption-strong');  margin-bottom: $space-section; }
-.timeline-dot { position: absolute; top: 22px; left: -$space-detail; width: 9px; height: 9px; border-radius: 5px; background-color: #5986db; border: 2px solid #ffffff; }
-.dot-work { background-color: #77be7b; } .dot-life { background-color: #5986db; } .dot-study { background-color: #bd8ee2; }
-.type-badge { @include type-style('badge'); color: #5986db; background-color: rgba(89,134,219,0.12); padding: $space-micro $space-detail; border-radius: 4px; }
-.badge-work { color: #72a851; background-color: rgba(114,168,81,0.12); }
-.badge-study { color: #ac7bd1; background-color: rgba(172,123,209,0.12); }
-.event-card { border-radius: 10px; }
-.event-title { min-width: 0; @include type-style('title');  }
-.event-tags { flex-direction: row; flex-wrap: wrap; gap: $space-detail; }
-.event-tag { color: $text-secondary-light; background-color: rgba(128, 138, 153, 0.1); border-radius: 4px; padding: $space-micro $space-detail; @include type-style('badge'); }
-.event-card { min-height: $space-controlMin; }
-.event-content {
-@include wrap-long-text;
- }
-.type-badge { flex-shrink: 0; }
-.timeline-entry-dark { border-color: #343840; }
-.timeline-dot-dark { border-color: #1c1e22; }
+.type-badge { flex-shrink: 0; margin-top: $space-micro; }
+.type-badge-dark { color: $theme-text-secondary-dark; }
+.badge-life { color: #2866b0; background-color: #eaf1fc; }
+.badge-life-dark { color: #94baf0; background-color: #25374e; }
+.badge-work { color: #247c57; background-color: #e5f4ec; }
+.badge-work-dark { color: #82cfaa; background-color: #263c32; }
+.badge-study { color: #7952b4; background-color: #f1eafb; }
+.badge-study-dark { color: #c6a6ef; background-color: #352b45; }
+.event-meta { flex-wrap: wrap; align-items: center; }
+.event-secondary { @include type-style('caption'); color: $theme-text-secondary-light; }
+.event-tags { flex-direction: row; flex-wrap: wrap; max-width: 100%; gap: $space-detail; }
+.event-tag { @include wrap-long-text; max-width: 100%; box-sizing: border-box; }
+.event-secondary-dark { color: $theme-text-secondary-dark; }
+.event-error { color: #e05252; }
 /* #ifdef WEB */
+.event-title { text-wrap: balance; }
+.event-content { text-wrap: pretty; }
 .event-card:focus-visible { outline: 2px solid var(--aio-native-accent, currentColor); outline-offset: 2px; }
 /* #endif */
 
-.secondary-text-dark { color: $text-secondary-dark; }
 .milestone-end-date { flex: 1; min-width: 0; flex-direction: row; align-items: flex-end; gap: $space-detail; }
 /* #ifdef APP */
 .milestone-dates-stacked { flex-direction: column; }

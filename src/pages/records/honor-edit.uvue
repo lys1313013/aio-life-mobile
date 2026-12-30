@@ -18,12 +18,19 @@ import { request } from '../../services/api.ts';
 import { tagsText, tagsList, recordId } from '../../services/records/contracts.ts';
 import { fetchHonorCategories, saveHonor, deleteHonor, toggleHonorTop } from './services/honor.ts';
 import { levels, levelLabels } from './services/honor-levels.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import spacing from '../../styles/spacing.json';
 const { backFromPhoto } = usePhotoPreview();
 
 const form = ref<any>(null), categories = ref<any[]>([]);
 const saving = ref(false), attachmentBusy = ref(false), deleting = ref(false), busy = ref(false), formError = ref('');
 const id = ref('');
 const title = computed(() => (id.value ? '编辑' : '新增') + '荣誉');
+const windowWidth = ref(uni.getWindowInfo().windowWidth);
+useWindowResize(() => { windowWidth.value = uni.getWindowInfo().windowWidth; });
+// 编辑时左侧需要容纳删除和置顶，极窄窗口使用公共按钮的常规尺寸。
+const pillActions = computed(() => !id.value || windowWidth.value >=
+  (spacing.page + spacing.controlMin + spacing.modalActionMin + spacing.overlayBlock) * 2 + spacing.inline * 3);
 const loading = ref(false), loadError = ref('');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 const scope = createRecordScope(clearData => { if (clearData) clear(); });
@@ -146,18 +153,14 @@ async function top(item) {
         <CategoryField compact stretch label="分类" :model-value="form.categoryId" :options="categories" empty-label="自定义"
           :disabled="working" @update:model-value="form.categoryId = $event || null" />
       </view>
-      <FormField
-        v-if="!form.categoryId"
-        label="自定义分类"
-        v-model="form.customCategory" /><FormField
-        label="描述"
-        kind="textarea"
-        v-model="form.description" /><view class="ui-field-row"><FormField compact stretch label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" /><FormField class="honor-field-next" compact stretch
-        label="公开"
-        kind="selector"
-        :model-value="form.isPublic === 1 ? '公开' : '私密'"
-        :options="['公开', '私密']"
-        @update:model-value="form.isPublic = $event === '公开' ? 1 : 0" /></view><AttachmentField
+      <FormField v-if="!form.categoryId" label="自定义分类" v-model="form.customCategory" />
+      <FormField label="描述" kind="textarea" v-model="form.description" />
+      <view class="ui-field-row">
+        <FormField compact stretch label="标签" placeholder="多个标签用逗号分隔" v-model="form.tags" />
+        <CategoryField compact stretch label="公开" :model-value="form.isPublic === 1 ? '公开' : '私密'"
+          :options="['公开', '私密']" @update:model-value="form.isPublic = $event === '公开' ? 1 : 0" />
+      </view>
+      <AttachmentField
         :files="form.files"
         upload-path="/file/upload"
         :form-data="{ bizType: 'honor_record' }"
@@ -167,13 +170,19 @@ async function top(item) {
     <template #overlay><PhotoPreviewLayer /></template>
     <template #actions>
       <FormActions v-if="!!form">
-        <template #secondary><ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？'"  :action="() => remove(form)" :trigger-disabled="working" @success="finish" /><MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'" :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="quiet" :loading="!!busy" @click="top(form)" /></template>
+        <template #secondary>
+          <ConfirmAction v-if="form.id" label="删除荣誉" :message="'确定删除荣誉「' + form.title + '」？删除后无法恢复。'"
+            :action="() => remove(form)" :trigger-disabled="working" @success="finish" />
+          <MobileButton v-if="form.id" :label="form.isTop === 1 ? '取消置顶' : '置顶荣誉'"
+            :icon="form.isTop === 1 ? 'ant-design:star-filled' : 'ant-design:star-outlined'" variant="ghost"
+            :icon-color="form.isTop === 1 ? '#e5ad42' : undefined" :loading="!!busy" @click="top(form)" />
+        </template>
         <MobileButton
-          label="取消" pill
+          label="取消" :pill="pillActions"
           variant="quiet"
           :disabled="working"
           @click="cancel" /><MobileButton prevent-repeat
-          label="保存" pill variant="contrast"
+          label="保存" :pill="pillActions" variant="contrast"
           :loading="saving"
           :disabled="!!busy || attachmentBusy || deleting"
           @click="save" />

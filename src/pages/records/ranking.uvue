@@ -17,6 +17,7 @@ import FilterSheet from '../../components/FilterSheet.uvue'
 import FilterTrigger from '../../components/FilterTrigger.uvue'
 import { filterLabels } from '../../services/filter-labels.ts'
 import CompletionStamp from './components/CompletionStamp.uvue'
+import spacing from '../../styles/spacing.json'
 import { themeClass, isDark } from '../../services/theme.ts'
 import { session } from '../../services/session.ts'
 import { openExternalLink } from '../../services/external-link.ts'
@@ -154,25 +155,49 @@ function openSource() {
 <template>
   <MobilePage full-bleed paper>
     <template #header>
-      <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : 44" @back="back">
+      <PageHeader :title="completedView ? '豆瓣 Top250' : (read ? '阅读' : '观影')" back paper :actions-min-width="completedView ? 0 : spacing.controlMin" @back="back">
         <template #actions><MobileButton navigation v-if="!completedView" label="定位到来源作品" icon="lucide:crosshair" variant="ghost" :disabled="anchorIndex < 0" @click="locate" /></template>
       </PageHeader>
     </template>
     <view class="ranking-body" :class="themeClass('ranking-body')">
       <view class="heading-row">
-        <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent">Top 250</text></view>
+        <view class="heading-copy"><text class="heading" :class="inkClass">{{ heading }}</text><text v-if="!completedView" class="heading accent" :class="themeClass('accent')">Top 250</text></view>
         <FilterTrigger v-if="!completedView" :label="filterLabels.title" :open="filterOpen" :active="onlyUnfinished"
           @click="draft = onlyUnfinished; filterOpen = true" />
       </view>
       <button role="button" v-if="loaded && !completedView" class="plain progress" hover-class="none" :aria-label="progress" @click="showCompleted">
-        <view><text class="label" :class="inkClass">{{ progress }}</text><view class="track"><view class="fill" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view></view>
+        <text class="label" :class="inkClass">{{ progress }}</text>
+        <view class="track" :class="themeClass('track')"><view class="fill" :class="themeClass('fill')" :style="{ width: (works.length ? completed.length / works.length * 100 : 0) + '%' }" /></view>
         <AppIcon name="ant-design:right-outlined" :size="14" />
       </button>
-      <PageState :loading="loading" :has-content="loaded" :error="error" @retry="load" />
+      <PageState :loading="loading" :has-content="loaded" :error="error" @retry="load">
+        <template #loading>
+          <view class="ranking-placeholder" role="status" aria-label="正在加载榜单">
+            <view v-if="!completedView" class="progress placeholder-progress">
+              <view class="placeholder-text" :class="themeClass('placeholder-text')" />
+            </view>
+            <view class="columns" aria-hidden="true">
+              <view class="rail" :class="themeClass('rail')">
+                <view v-for="start in ranges" :key="start" class="range">
+                  <view class="placeholder-text placeholder-range" :class="themeClass('placeholder-text')" />
+                </view>
+              </view>
+              <view class="placeholder-list">
+                <view v-for="n in windowRows" :key="n" class="work" :style="{ height: rowHeight + 'px' }">
+                  <view class="cover placeholder-cover" :class="themeClass('placeholder-cover')" />
+                  <view class="placeholder-text" :class="themeClass('placeholder-text')" />
+                </view>
+              </view>
+            </view>
+          </view>
+        </template>
+      </PageState>
       <view v-if="loaded" class="columns">
-        <view class="rail" :class="themeClass('rail')">
-          <button role="button" v-for="(start, index) in ranges" :key="start" class="plain range" hover-class="none" :disabled="firstByRange[index] < 0" @click="jump(firstByRange[index])">
-            <text class="label" :class="firstByRange[index] < 0 ? 'disabled' : activeRange === index ? 'accent' : inkClass">{{ start }}–{{ start + 49 }}</text>
+        <view class="rail" :class="themeClass('rail')" role="group" aria-label="名次区间">
+          <button role="button" v-for="(start, index) in ranges" :key="start" class="plain range" hover-class="none"
+            :aria-current="firstByRange[index] >= 0 && activeRange === index" :disabled="firstByRange[index] < 0" @click="jump(firstByRange[index])">
+            <text v-if="firstByRange[index] >= 0 && activeRange === index" class="label accent range-current" :class="themeClass(['accent', 'range-current'])">{{ start }}–{{ start + 49 }}</text>
+            <text v-else class="label" :class="firstByRange[index] < 0 ? 'disabled' : inkClass">{{ start }}–{{ start + 49 }}</text>
           </button>
         </view>
         <scroll-view class="feed" scroll-y direction="vertical" enhanced :show-scrollbar="false" :scroll-top="scrollCommand" :refresher-enabled="true" :refresher-triggered="loading" @refresherrefresh="load" @scroll="setTop($event.detail.scrollTop)">
@@ -180,7 +205,9 @@ function openSource() {
           <!-- #ifdef MP-WEIXIN -->
           <view v-if="rowStart" :style="{ height: rowStart * rowHeight + 'px' }" />
           <!-- #endif -->
-          <button role="button" v-for="(w, index) in rendered" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }" :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
+          <button role="button" v-for="(w, index) in rendered" :key="w.workId" class="plain work" :class="{ focused: w.workId === workId, 'focused-dark': w.workId === workId && isDark }"
+            :style="{ height: rowHeight + 'px' }" hover-class="none" :aria-current="w.workId === workId"
+            :aria-label="'第' + w.rank + '名，' + w.title + (w.completed ? '，' + verb + (w.finishDate ? '，' + w.finishDate : '') : '')" @click="detail = w">
             <view class="cover">
               <LibraryCover :in-load-range="rowStart + index >= firstRow - 4 && rowStart + index <= firstRow + windowRows + 4" queued file-id="" :url="w.coverPath || ''" :title="w.title" :kind="kind" tiny compact />
               <text class="rank-corner">{{ w.rank }}</text>
@@ -208,7 +235,14 @@ function openSource() {
         </view>
       </FilterSheet>
       <AdaptiveModal v-if="detail" label="作品详情" placement="bottom" show-close @close="detail = null">
-        <view class="detail-row"><view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view><view class="choice-copy"><text class="modal-title" :class="inkClass">{{ detail.title }}</text><text class="label" :class="inkClass">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text></view><CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" /></view>
+        <view class="detail-row">
+          <view class="cover detail-cover"><LibraryCover file-id="" :url="detail.coverPath || ''" :title="detail.title" :kind="kind" compact /></view>
+          <view class="choice-copy">
+            <text class="modal-title" :class="inkClass">{{ detail.title }}</text>
+            <text class="label detail-rank" :class="themeClass('detail-rank')">豆瓣 Top 250 · 第 {{ detail.rank }} 名</text>
+          </view>
+          <CompletionStamp v-if="detail.completed" :label="verb" :date="detail.finishDate" />
+        </view>
         <MobileButton label="在豆瓣查看" variant="quiet" @click="openSource" />
       </AdaptiveModal>
     </template>
@@ -220,36 +254,53 @@ function openSource() {
 @use '../../styles/typography' as *;
 @use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
 .ranking-body { flex:1; min-height:0; width:100%; max-width:$space-contentMax; margin:0 auto; background-color:$theme-surface-light; }
 .ranking-body-dark { background-color:$theme-page-dark; }
 .plain { display:flex; margin:0; padding:0; background-color:transparent; border:0; @include borderless-button; }
 .heading-row,.heading-copy,.progress,.work,.choice,.detail-row { flex-direction:row; align-items:center; gap:$space-inline; }
 .heading-row { padding:0 $space-page; justify-content:space-between; min-height:$space-controlMin; }
 .heading { @include type-style('heading'); }
-.accent { color:#b68335; }
+.accent { color:#84591d; }
+.accent-dark { color:#e6c389; }
 .ranking-ink { color:#27272a; }
 .ranking-ink-dark { color:#eee; }
 .label { @include type-style('label'); }
 .range,.progress { min-height:$space-controlMin; justify-content:center; }
-.progress { margin:0 $space-page; align-self:flex-start; }
-.track { width:36px; height:4px; margin-top:$space-detail; border-radius:2px; overflow:hidden; background-color:#888; }
-.fill { height:100%; background-color:#46bd69; }
+.progress { margin:0 $space-page; gap:$space-card; font-variant-numeric:tabular-nums; }
+.track { flex:1; height:$space-fieldLabel; border-radius:3px; overflow:hidden; background-color:$theme-skeleton-light; }
+.track-dark { background-color:$theme-skeleton-dark; }
+.fill { height:100%; border-radius:3px; background-color:#a87830; }
+.fill-dark { background-color:#d4bb8a; }
 .columns { flex:1; min-height:0; flex-direction:row; }
 .rail { flex-shrink:0; width:76px; background-color:$theme-page-light; }
 .rail-dark { background-color:$theme-surface-dark; }
-.range { align-items:center; @include button-background(transparent); }
+.range { align-items:center; padding:0 $space-fieldLabel; @include button-background(transparent); }
+.range-current { width:100%; box-sizing:border-box; text-align:center; border-radius:8px; padding:$space-fieldLabel 0; font-weight:type-weight('strong'); background-color:#faf1dd; }
+.range-current-dark { background-color:#403523; }
 .disabled { color:#929292; }
 .feed { flex:1; height:100%; min-width:0; }
 .work { width:100%; box-sizing:border-box; padding:0 $space-card; text-align:left; justify-content:flex-start; }
 .focused { background-color:#faf1dd; }
 .focused-dark { background-color:#302b22; }
-.rank-corner { position:absolute; left:0; top:0; z-index:1; padding:0 $space-micro; border-bottom-right-radius:3px; background-color:rgba(38,37,34,.88); color:#fffaf1; @include type-style('badge-strong'); line-height:type-line('timeline-small'); }
+.rank-corner { position:absolute; left:0; top:0; z-index:1; min-width:type-line('caption'); text-align:center; box-sizing:border-box; padding:0 $space-detail; border-bottom-right-radius:5px; background-color:#ffe298; color:#624407; @include type-style('badge-strong'); }
 .cover { position:relative; width:60px; height:84px; flex-shrink:0; border-radius:3px; overflow:hidden; }
 .detail-cover { width:70px; height:98px; }
+.detail-row { gap:$space-card; margin-bottom:$space-modal; }
+.detail-rank { color:$theme-text-secondary-light; }
+.detail-rank-dark { color:$theme-text-secondary-dark; }
 .work-info { flex:1; min-width:0; flex-direction:row; align-items:center; justify-content:space-between; gap:$space-inline; }
 .work-title { min-width:0; max-width:100%; flex-shrink:1; @include type-style('body-strong'); line-height:type-line('label'); @include clamp-text(2); }
 .notice { padding:$space-card; }
-.choice-copy { flex:1; gap:$space-detail; }
-.modal-title { @include type-style('title'); }
+.choice-copy { flex:1; min-width:0; gap:$space-detail; }
+.modal-title { @include type-style('title'); @include wrap-long-text; }
 .help { @include type-style('caption'); }
+.ranking-placeholder { @include skeleton.pulse; }
+@include skeleton.motion('.ranking-placeholder');
+.placeholder-progress { justify-content:flex-start; }
+.placeholder-list { flex:1; }
+.placeholder-text, .placeholder-cover { @include skeleton.shape; }
+.placeholder-text-dark, .placeholder-cover-dark { @include skeleton.dark; }
+.placeholder-text { width:50%; height:type-line('label') - $space-inline; }
+.placeholder-range { width:60%; }
 </style>
