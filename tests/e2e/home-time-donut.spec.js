@@ -721,8 +721,11 @@ test.describe('首页时迹日期横滑', () => {
       await expect(page.locator('.time-date-active')).toHaveAttribute('data-date', previous);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '新增时迹', exact: true })).toBeEnabled();
-      // 等待页窗口复位后才开始下一次手势，不抢占吸附动画。
-      await expect.poll(async () => Math.abs((await surface.boundingBox()).x - box.x)).toBeLessThan(1);
+      // 吸附完成时会按 key 重建日期窗口。等目标日期重新可见且回到原位，再开始下一次手势。
+      await expect.poll(async () => {
+        const current = await surface.and(pane(previous)).boundingBox();
+        return current ? Math.abs(current.x - box.x) : Infinity;
+      }).toBeLessThan(1);
       await page.mouse.move(x, y);
       await page.mouse.wheel(100, 0);
       await expect(dateCaption).toHaveCount(0);

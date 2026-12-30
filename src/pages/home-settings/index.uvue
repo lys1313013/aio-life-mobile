@@ -18,10 +18,9 @@ import spacing from '../../styles/spacing.json'
 
 const groups = [{ key: 'overview', title: '概览', placeholders: 6 }, { key: 'section', title: '详情', placeholders: 10 }]
 const rows = (group: string) => state.items.filter(item => item.group === group)
-const sections = computed(() => groups.map(group => {
-  const items = rows(group.key)
-  return { ...group, items, enabled: items.filter(item => item.isEnabled === 1).length }
-}).filter(group => group.items.length > 0))
+const sections = computed(() => groups
+  .map(group => ({ ...group, items: rows(group.key) }))
+  .filter(group => group.items.length > 0))
 const settling = ref(false)
 const busy = computed(() => !!state.busy || state.loading || settling.value)
 const resettingDisabled = computed(() => busy.value || Object.keys(state.toggling).length > 0)
@@ -170,7 +169,6 @@ function rowStyle(item) {
             <view class="group-heading">
               <text class="group-label" :class="{ 'text-dark': isDark }">{{ group.title }}</text>
               <LoadingIndicator v-if="state.busy === group.key" compact />
-              <text class="group-count" :class="themeClass('group-count')">已显示 {{ group.enabled }} / {{ group.items.length }}</text>
             </view>
             <view class="preference-list" :class="themeClass('preference-list')">
               <view v-for="(item, index) in group.items" :key="item.cardKey" class="preference-row"
@@ -204,8 +202,6 @@ function rowStyle(item) {
 .preference-group { margin-bottom: $space-section; }
 .group-heading { display: flex; flex-direction: row; align-items: center; padding: 0 $space-card; min-height: $space-compactRowMin; }
 .group-label { @include type-style('label-strong'); color: $theme-navigation-light; flex: 1; }
-.group-count { @include type-style('caption'); color: $theme-text-secondary-light; margin-left: $space-inline; }
-.group-count-dark { color: $theme-text-secondary-dark; }
 .preference-list { border-radius: 16px; padding: $space-detail 0; background-color: $theme-surface-light; }
 .preference-list-dark { background-color: $theme-surface-dark; }
 .preference-row {

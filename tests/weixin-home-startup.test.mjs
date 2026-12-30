@@ -1,3 +1,4 @@
+import { homeServices } from './support/home-services.mjs'
 import { pageStack } from './support/page-push.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -359,7 +360,7 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     checks.push({ url, ...check })
     return check.promise
   })
-  page = load('pages/home/HomeTab.uvue', {
+  const pageDeps = {
     ...deps, ...load('pages/home/services/weixin-home-startup.ts', deps, 'useWeixinHomeStartup'),
     ...load('services/navigation.ts', { ...deps, ...catalog, webLink }, 'openBusinessLink'),
     ...load('pages/home/services/home-layout.ts', deps, 'homeLayout, timeCardRows'),
@@ -385,6 +386,9 @@ function home(keys, { height = 500, cached = false, locked = false } = {}) {
     },
     cachedMenuAccess: () => menus, loadMenuAccess: () => access.promise,
     lockedMenuPaths: () => locked ? ['/workspace'] : [], isMenuUnlocked: () => false,
+  }
+  page = load('pages/home/HomeTab.uvue', {
+    ...pageDeps, ...homeServices(pageDeps, source => preprocess(source, context, { type: 'js' })),
   }, 'renderedSections, sectionVisible, preparingHome, businessActive, states, time, profileReady, profileError, loadHomeProfile, dashboardScrolled, workspaceLocked, overview, errorText, cards, startup, refresh, '
     + 'openLink, pendingWebLink, links, openQuickNavEditor, quickNavSaved, savedQuickLinks, quickNavEditing, quickNavBusy, quickNavDragging')
   return {

@@ -6,6 +6,7 @@ import { appTextColor } from '../../services/app-layout.ts'
 
 import { buttonLabelClasses } from '../../services/button-label.ts'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import { needsShanbayKey, shortDate, taskTimeRange, trendPosition, weekday } from './services/home-card-display.ts'
 import HomeSceneHeader from './HomeSceneHeader.uvue'
 import HomeOverviewSkeleton from './HomeOverviewSkeleton.uvue';
 import TimeCardPager from './TimeCardPager.uvue'
@@ -31,16 +32,21 @@ import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import { isDark, themeClass, themePalette } from '../../services/theme.ts'
 import { useTabPanel } from '../../services/tab-window.ts'
 const tab = useTabPanel('pages/home/index')
-const { refreshTheme, onShow, onHide, onUnload, onResize } = tab
+const { refreshTheme, onResize } = tab
 const { onTabScroll, onTabPull, tabBarInset, tabContentStyle } = useTabBarScroll(tab)
-import { nextTick, computed, getCurrentInstance, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { nextTick, computed, getCurrentInstance, reactive, ref, watch } from 'vue'
 import { homeCards, homeCardPreferences } from '../../services/home-cards.ts'
 import { homeDataRevision } from '../../services/home-refresh.ts'
 import { bindingNavigationRevision } from '../../services/binding-navigation.ts'
 import { ACCOUNT_BINDINGS_PAGE } from '../../services/binding-route.ts'
 import { pushPage } from '../../services/page-push.ts'
 import { cachedMenuAccess, loadMenuAccess } from '../../services/menu-access-cache.ts'
-import { createHomeRefreshScheduler, homeSectionRefreshSeconds } from './services/refresh-scheduler.ts'
+import { homeSectionRefreshSeconds } from './services/refresh-scheduler.ts'
+import { useHomeLifecycle } from './services/use-home-lifecycle.ts'
+import { useHomeOverview, overviewPaths } from './services/use-home-overview.ts'
+import { useHomeSections } from './services/use-home-sections.ts'
+import { useHomeCardRemoval } from './services/use-home-card-removal.ts'
+import type { FeedKey } from './services/use-home-feeds.ts'
 import { openExternalLink } from '../../services/external-link.ts'
 import { isMenuUnlocked } from '../../services/secondary-lock.ts'
 import { unlockHomeCard } from './services/card-unlock.ts'
@@ -52,40 +58,17 @@ import PageHeader from '../../components/PageHeader.uvue'
 // #endif
 import { fetchUser, request } from '../../services/api.ts'
 import { restoreSession, session } from '../../services/session.ts'
-import {
-  getOverview,
-  getCard,
-  getQuickLinks,
-  getThoughts,
-  getWatched,
-  getExercises,
-  getCommits,
-  getGithubProfile,
-  getDateRecords,
-  getTime,
-} from '../../services/dashboard.ts'
-import type {
-  OverviewCard,
-  QuickLink,
-  Thought,
-  WatchedTask,
-  ExerciseItem,
-  ExercisePage,
-  Commit,
-  Category,
-  TimeRecord,
-} from '../../services/dashboard.ts'
+import { todayDate } from '../../services/dashboard.ts'
+import type { OverviewCard, QuickLink, Thought, WatchedTask, ExerciseItem, Commit } from '../../services/dashboard.ts'
 import TimeRecordEditor from '../../components/TimeRecordEditor.uvue'
 import RecordCreateModal from './RecordCreateModal.uvue'
-import { newestFirst, priorities } from '../../services/task-model.ts'
+import { priorities } from '../../services/task-model.ts'
 import WatchedTaskEditModal from './WatchedTaskEditModal.uvue'
 import { takeRecordChange } from '../../services/time-changes.ts'
-import { shiftDate } from '../../services/time-format.ts'
 import { freeMinutesBefore, freeTimeRanges } from '../../services/time-selection.ts'
 import { homeLayout, timeCardRows } from './services/home-layout.ts'
 import { wereadShelfMetrics } from './services/weread-shelf.ts'
-import { todayDate } from '../../services/dashboard.ts'
-import { durationLabel, timeSummary } from '../../services/dashboard-format.ts'
+import { durationLabel } from '../../services/dashboard-format.ts'
 import { openBusinessLink } from '../../services/navigation.ts'
 import { lockedMenuPaths, nativeDestination } from '../../services/life-catalog.ts'
 import LifeMenuIcon from '../../components/LifeMenuIcon.uvue'
@@ -97,6 +80,18 @@ import { readQuickLinks } from '../../services/life-catalog.ts'
 import { useWeixinHomeStartup } from './services/weixin-home-startup.ts'
 import { navigationLayout, readNavigationCapsule } from '../../services/navigation-layout.ts'
 // #endif
+
+const life = useHomeLifecycle(tab, {
+  enter: showHome,
+  suspend: suspendHome,
+  unload: () => { timeEditor.value = null },
+  rememberScroll: () => { scrollBeforeHide = dashboardScrollTop },
+  restoreScroll: restoreDashboardScroll,
+  tick: tickTime,
+  load: loadHome,
+  loaded: syncHomeSchedule,
+})
+const { scheduler: homeScheduler, loading, refreshing, refresh, pullRefresh } = life
 
 const viewportWidth = ref(uni.getWindowInfo().windowWidth)
 const overviewIconSize = 18
@@ -123,14 +118,13 @@ const businessSorting = ref(false)
 const businessVisibility = reactive<Record<string, boolean>>({})
 const pendingWebLink = ref('')
 const selectedCommit = ref<Commit | null>(null)
-const cardToHide = ref<{ key: string; title: string; withStats: boolean } | null>(null)
-const hideError = ref('')
 // 两项偏好与 Web 共享，首页合并展示时沿用最近阅读的排序位置。
 const mergeWeread = computed(() => homeCards.enabled('section.weread') && homeCards.enabled('section.weread-stats')
   && !!menuVisualState.cards['section.weread']?.menuId && !!menuVisualState.cards['section.weread-stats']?.menuId)
-const hidingCard = computed(() => cardToHide.value != null && (!!homeCardPreferences.toggling[cardToHide.value.key]
-  || (cardToHide.value.key === 'section.weread' && !!homeCardPreferences.toggling['section.weread-stats'])))
 const orderDisabled = computed(() => !businessActive.value || homeCardPreferences.loading || !!homeCardPreferences.busy || loading.value || businessSorting.value || quickNavEditing.value)
+const { cardToHide, hideError, hidingCard, openCardActions, hideCard } = useHomeCardRemoval(
+  () => life.active && !orderDisabled.value, () => mergeWeread.value,
+)
 const orderSignature = () => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled + ':' + item.sortOrder).join('|')
 const cardOrder = useHomeCardOrder({
   bottomInset: tabBarInset,
@@ -140,42 +134,9 @@ const cardOrder = useHomeCardOrder({
   openActions: openCardActions,
   save: async (group, visibleKeys) => {
     try { await homeCards.reorder(group, mergeVisibleCardOrder(homeCardPreferences.items, group, visibleKeys)) }
-    catch (error) { if (active) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' }) }
+    catch (error) { if (life.active) uni.showToast({ title: error.message || '排序保存失败，请重试', icon: 'none' }) }
   },
 })
-function openCardActions(key: string) {
-  if (!active || orderDisabled.value || cardToHide.value) return
-  const card = homeCardPreferences.items.find(item => item.cardKey === key && item.isEnabled === 1)
-  if (!card) return
-  hideError.value = ''
-  cardToHide.value = { key, title: card.title, withStats: key === 'section.weread' && mergeWeread.value }
-}
-async function hideCard() {
-  const card = cardToHide.value
-  if (!active || !card || hidingCard.value) return
-  hideError.value = ''
-  const owner = session.token
-  let statsHidden = false
-  try {
-    if (card.withStats && mergeWeread.value) {
-      statsHidden = await homeCards.toggle('section.weread-stats', false, { optimistic: false })
-      if (!statsHidden) throw Error('阅读统计移除失败，请重试')
-    }
-    const saved = await homeCards.toggle(card.key, false, { optimistic: false })
-    if (!saved) throw Error('移除失败，请重试')
-    if (cardToHide.value === card) cardToHide.value = null
-  } catch (error) {
-    // 服务端按单项写入，第二项失败时恢复第一项。
-    if (statsHidden && session.token === owner) {
-      const restored = await homeCards.toggle('section.weread-stats', true, { optimistic: false }).catch(() => false)
-      if (!restored) {
-        if (cardToHide.value === card) hideError.value = '仅移除了阅读统计，请重试'
-        return
-      }
-    }
-    if (cardToHide.value === card) hideError.value = error.message || '移除失败，请重试'
-  }
-}
 // 原生模板通过顶层 ref 绑定滚动位置，避免嵌套 ref 在跨线程解包后读取 .value 得到 undefined。
 const cardScrollTop = cardOrder.scrollTop
 const homeInstance = getCurrentInstance()
@@ -185,7 +146,7 @@ function dashboardScrolled(event) {
   hideTrend()
   cardOrder.scrolled(event)
   if (!cardOrder.dragging.value) onTabScroll(event)
-  if (pageShown && Number.isFinite(event.detail.scrollTop)) {
+  if (life.shown && Number.isFinite(event.detail.scrollTop)) {
     dashboardScrollTop = Math.max(0, event.detail.scrollTop)
     startup?.scroll(dashboardScrollTop)
   }
@@ -194,8 +155,8 @@ async function restoreDashboardScroll() {
   const target = scrollBeforeHide
   scrollBeforeHide = null
   if (target == null || !session.token) return
-  const generation = homeGeneration
-  const current = () => pageShown && active && generation === homeGeneration && !workspaceLocked.value
+  const visible = life.capture()
+  const current = () => visible() && !workspaceLocked.value
   await nextTick()
   if (!current()) return
   const query = uni.createSelectorQuery().in(homeInstance?.proxy)
@@ -223,29 +184,51 @@ const businessCardRefs = ref<Record<string, any>>({})
 const homeSections = computed(() => cardOrder.ordered('section', homeCardPreferences.items.filter(item =>
   item.group === 'section' && item.isEnabled && !(mergeWeread.value && item.cardKey === 'section.weread-stats'))))
 const timeCardVisual = computed(() => menuVisuals.visual('section.time', homeCardPreferences.items))
-const sectionEnabled = (key: string) => homeCards.enabled('section.' + (key === 'commits' ? 'github' : key))
+const sectionEnabled = (key: string) => homeCards.enabled(sectionKey(key))
 const businessActive = ref(false)
 const workspaceLocked = ref(false)
-const loading = ref(false)
 // 排序须等待整页布局稳定；卡片交互只等待公共准备完成，不能被其他卡片的慢请求禁用。
 const interactionDisabled = computed(() => !businessActive.value || !!homeCardPreferences.busy || businessSorting.value || quickNavEditing.value || !!cardOrder.dragging.value)
-const refreshing = ref(false)
-async function pullRefresh() {
-  if (refreshing.value) return
-  refreshing.value = true
-  await nextTick()
-  try { if (refreshTask) await refreshTask; await refresh() } finally { refreshing.value = false }
-}
 const errorText = ref('')
-const cards = ref<OverviewCard[]>([])
-const overview = reactive({ loading: false, error: '', loaded: false })
-const savedQuickLinks = ref<QuickLink[]>([])
+const overviewCards = useHomeOverview({
+  capture: life.capture,
+  scheduler: homeScheduler,
+  startup: () => startup,
+  authorize: requireHomeAccess,
+  blocked: blockedHomePath,
+  discardExpired: discardExpiredHomeContent,
+  error: handleError,
+  paused: () => orderDisabled.value,
+  readCommits: () => { startedSections.delete('commits'); return startSection('commits') },
+  clearCommits: () => { selectedCommit.value = null; sections.clear('commits') },
+  clearProfile: () => { githubProfile.value = '' },
+})
+const { cards, overview, githubBound, loadOverview, loadCard, startOverviewCard } = overviewCards
+const sections = useHomeSections({
+  capture: life.capture,
+  enabled: key => life.active && !!session.token && sectionEnabled(key)
+    && (key !== 'links' || !quickNavEditing.value) && (key !== 'commits' || githubBound.value),
+  authorize: key => requireHomeAccess(sectionRoutes[key]),
+  blocked: key => !!blockedHomePath(sectionRoutes[key]),
+  locked: closeLockedSection,
+  settled: key => { syncHomeSchedule(); homeScheduler.settled('section.' + key) },
+  checkAccess: discardExpiredHomeContent,
+  error: handleError,
+  preload: tab.preload,
+  enqueueNeighbour: read => { if (startup) void startup.enqueue('neighbour', read); else void read() },
+  canPrefetch: () => (!startup || startup.released()) && life.active && !!session.token && sectionEnabled('time')
+    && !states.time.loading && !states.time.locked && states.time.revision === homeDataRevision('time')
+    && !blockedHomePath(sectionRoutes.time),
+})
+const { states, savedQuickLinks, thoughts, loadSection, loadMore, lockSection, changeTimeDate } = sections
+const { time, timeDate, timeSummaries, selectedTimeDate, prefetchTimeNeighbours } = sections.days
+const { exercise, commits, githubProfile, moreExercise, moreCommits, moreErrors } = sections.feeds
+const { watched, taskBusy, completeWatched } = sections.tasks
 const links = computed(() => savedQuickLinks.value.filter(item => item.isEnabled === 1
   && !menuVisualState.bindingRequiredPaths.includes(item.path)))
 function openQuickNavEditor(startPicker = false) {
   if (!states.links.loaded || quickNavEditing.value) return
-  sectionVersions.links = (sectionVersions.links || 0) + 1
-  states.links.loading = false
+  sections.invalidate('links')
   quickNavStartPicker.value = startPicker
   quickNavBusy.value = false
   quickNavEditing.value = true
@@ -260,21 +243,10 @@ function cancelQuickNavEditor() {
 }
 function quickNavSaved(items: QuickLink[]) {
   savedQuickLinks.value = readQuickLinks(items)
-  sectionVersions.links = (sectionVersions.links || 0) + 1
-  states.links.loading = false
-  states.links.error = ''
-  states.links.loaded = true
-  states.links.revision = homeDataRevision('links')
+  sections.markEdited('links')
   closeQuickNavEditor()
   homeScheduler.settled('section.links')
 }
-const thoughts = ref<Thought[]>([])
-const watched = ref<WatchedTask[]>([])
-const taskBusy = ref<Record<string, boolean>>({})
-const priorStatus = new Map<string, number>()
-const exercise = ref<ExercisePage>({ days: [] })
-const commits = ref<Commit[]>([])
-const time = ref(timeSummary([], []))
 // 常规卡片多列等高，单列按首屏内容量收缩。
 const cardHeightLimit = computed(() => overviewLayout.value.cardHeightLimit)
 const multiColumnCardHeight = computed(() => overviewLayout.value.sectionColumns > 1 ? cardHeightLimit.value : undefined)
@@ -313,72 +285,6 @@ function sectionHeight(section: string) {
   if (section === 'commits') return Math.min(limit, inset + Math.max(1, states.commits.loaded ? commits.value.length : 2) * commitRowHeight.value)
   return limit
 }
-const timeDate = ref('')
-// 空值跟随今天；历史日期独立保存，周期刷新仍读取正在浏览的日期。
-const selectedTimeDate = ref('')
-type TimeSummary = ReturnType<typeof timeSummary>
-type TimeDaySnapshot = { summary: TimeSummary; loadedAt: number }
-const timeDays = ref<Record<string, TimeDaySnapshot>>({})
-const timeSummaries = computed(() => {
-  const summaries: Record<string, TimeSummary> = {}
-  for (const date of Object.keys(timeDays.value)) summaries[date] = timeDays.value[date].summary
-  if (timeDate.value) summaries[timeDate.value] = time.value
-  return summaries
-})
-const timePreloads = new Map<string, Promise<TimeRecord[]>>()
-let timeCategories: Category[] = []
-let timeCacheRevision = -1
-function clearTimeDays() {
-  timeDays.value = {}
-  timePreloads.clear()
-  timeCategories = []
-  timeCacheRevision = -1
-}
-function syncTimeCacheRevision(revision: number) {
-  if (timeCacheRevision === revision) return
-  clearTimeDays()
-  timeCacheRevision = revision
-}
-function rememberTimeDay(date: string, summary: TimeSummary) {
-  timeDays.value = { ...timeDays.value, [date]: { summary, loadedAt: Date.now() } }
-}
-function prefetchTimeNeighbours() {
-  if (startup && !startup.released()) return
-  const date = timeDate.value, today = todayDate(), token = session.token
-  const revision = homeDataRevision('time'), generation = homeGeneration
-  if (!date || date !== (selectedTimeDate.value || today) || !active || !token || !sectionEnabled('time') || states.time.loading || states.time.locked
-    || states.time.revision !== revision || blockedHomePath(sectionRoutes.time)) return
-  const neighbours = [shiftDate(date, -1), shiftDate(date, 1)].filter(day => day <= today)
-  const window = [date, ...neighbours]
-  timeDays.value = Object.fromEntries(Object.entries(timeDays.value).filter(([day]) => window.includes(day)))
-  for (const day of neighbours) {
-    if (timeDays.value[day] || timePreloads.has(day)) continue
-    const current = () => isCurrent(token) && generation === homeGeneration && revision === homeDataRevision('time')
-      && sectionEnabled('time') && !blockedHomePath(sectionRoutes.time)
-    const read = async () => {
-      // 排队期间可能已切换日期。只有真正发出的请求才能供手势翻页复用。
-      if (!current() || date !== timeDate.value || states.time.loading || timeDays.value[day] || timePreloads.has(day)) return false
-      const preload = getDateRecords(day, true)
-      timePreloads.set(day, preload)
-      // #ifdef MP-WEIXIN
-      tab.preload?.sharePrevious(day, preload)
-      // #endif
-      try {
-        const records = await preload
-        if (timePreloads.get(day) === preload && current()
-          && (day === timeDate.value || day === shiftDate(timeDate.value, -1) || day === shiftDate(timeDate.value, 1)))
-          rememberTimeDay(day, timeSummary(timeCategories, records))
-      } catch {
-        // 预取失败只在该日实际被选中后提示。
-      } finally {
-        if (timePreloads.get(day) === preload) timePreloads.delete(day)
-      }
-      return false
-    }
-    if (startup) void startup.enqueue('neighbour', read)
-    else void read()
-  }
-}
 const timeDayLabel = computed(() => !timeDate.value || timeDate.value === todayDate() ? '今日' : timeDate.value)
 type TimePagerHandle = { cancel: () => void; ignoreClick: () => boolean }
 const timePager = ref<TimePagerHandle | null>(null)
@@ -388,33 +294,16 @@ const timeSwipe = {
   cancel: () => timePager.value?.cancel(),
   ignoreClick: () => timePager.value?.ignoreClick() || false,
 }
-function changeTimeDate(date: string) {
-  if (blockedHomePath(sectionRoutes.time)) { lockSection('time'); return }
-  syncTimeCacheRevision(homeDataRevision('time'))
-  selectedTimeDate.value = date === todayDate() ? '' : date
-  const cached = timeDays.value[date]
-  if (cached) {
-    time.value = cached.summary
-    timeDate.value = date
-    states.time.error = ''
-    if (Date.now() - cached.loadedAt < homeSectionRefreshSeconds.time * 1000) {
-      prefetchTimeNeighbours()
-      return
-    }
-  }
-  void loadSection('time', true, 'reuse-preload')
-}
 function refreshTimeSection() { return loadSection('time', false, 'refresh-neighbours') }
 const timeChartActive = ref(tab.initial)
 const sceneTime = ref(Date.now())
 const nowMinutes = ref(0)
-let minuteTimer: ReturnType<typeof setInterval> | null = null
 function tickTime() {
   const now = new Date()
   sceneTime.value = now.getTime()
   nowMinutes.value = now.getHours() * 60 + now.getMinutes()
   if (dependenciesLoadedAt.value) discardExpiredHomeContent()
-  if (active && businessActive.value && !selectedTimeDate.value && timeDate.value && timeDate.value !== todayDate()) void loadSection('time', true)
+  if (life.active && businessActive.value && !selectedTimeDate.value && timeDate.value && timeDate.value !== todayDate()) void loadSection('time', true)
 }
 const timeFreeRanges = computed(() => {
   const records = time.value.recent
@@ -428,7 +317,6 @@ const timeEditor = ref<{ recordId: string; initialDate: string; movieRevision: n
 const recordCreateKind = ref<'think' | 'exercise' | null>(null)
 const thoughtEditId = ref('')
 const watchedEditor = ref<WatchedTask | null>(null)
-const editVersions = { thoughts: 0, watched: 0 }
 function openTimeRecord(id = '') {
   // 加号和快捷入口不在滑动内容区内，只拦截拖动后的记录点击。
   if (states.time.loading || (id && timeSwipe.ignoreClick())) return
@@ -444,18 +332,8 @@ function closeTimeEditor() {
     if (card) loadCard(card, true)
   }
 }
-const states = reactive({
-  time: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-  links: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-  thoughts: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-  watched: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-  exercise: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-  commits: { loading: false, error: '', loaded: false, locked: false, revision: -1 },
-})
 const watchedAutoHeight = computed(() => viewportWidth.value < 768)
 const thoughtsAutoHeight = computed(() => viewportWidth.value < 768 && states.thoughts.loaded && thoughts.value.length > 0)
-const githubBound = ref(false)
-const githubProfile = ref('')
 const visibleCards = computed(() =>
   cardOrder.ordered('overview', cards.value.filter(
     (item) =>
@@ -463,16 +341,9 @@ const visibleCards = computed(() =>
   ).sort((a, b) => homeCards.order('overview.' + a.type.toLowerCase()) - homeCards.order('overview.' + b.type.toLowerCase())), item => 'overview.' + item.type.toLowerCase()),
 )
 const overviewOrderRows = computed(() => !overview.loaded ? homeCardPreferences.items.filter(item => item.group === 'overview' && item.isEnabled) : visibleCards.value.map(item => ({ cardKey: 'overview.' + item.type.toLowerCase() })))
-const moreExercise = ref(false)
-const moreCommits = ref(false)
-const moreErrors = reactive({ exercise: '', commits: '' })
-const commitPage = ref(1)
-const hasMoreCommits = ref(false)
-const pageVersions = { exercise: 0, commits: 0 }
-const sectionVersions: Record<string, number> = {}
 const cardTouchY = { exercise: 0, commits: 0 }
-function startCardSwipe(key: string, event) { cardTouchY[key] = event.touches[0]?.clientY || 0 }
-function finishCardSwipe(key: string, event) {
+function startCardSwipe(key: FeedKey, event) { cardTouchY[key] = event.touches[0]?.clientY || 0 }
+function finishCardSwipe(key: FeedKey, event) {
   if (cardOrder.dragging.value) return
   const distance = cardTouchY[key] - (event.changedTouches[0]?.clientY || 0)
   const inset = sectionInset(key)
@@ -482,10 +353,9 @@ function finishCardSwipe(key: string, event) {
   // 内容不足一屏时没有 scrolltolower，仍支持在卡片上向上滑动加载。
   if (distance > 40 && rowsHeight <= sectionHeight(key) - inset) maybeLoadMore(key)
 }
-function maybeLoadMore(key: string) {
+function maybeLoadMore(key: FeedKey) {
   if (!moreErrors[key]) loadMore(key)
 }
-let refreshTask: Promise<void> | null = null
 const HOME_DEPENDENCIES_TTL_MS = 60 * 60 * 1000
 const dependenciesLoadedAt = ref(0)
 // 暂停请求时保留已经建立的布局，首次准备失败则结束骨架展示。
@@ -493,24 +363,14 @@ const businessLayoutVisible = computed(() => loading.value || dependenciesLoaded
 const showHomeCards = computed(() => !workspaceLocked.value && homeCardPreferences.ready && businessLayoutVisible.value)
 let preferencesRevision = -1
 let profileRevision = -1
-let overviewRevision = -1
-const cardRevisions: Record<string, number> = {}
-const cardVersions: Record<string, number> = {}
-const homeScheduler = createHomeRefreshScheduler()
-let pageShown = tab.initial
-let browserVisible = true
-// #ifdef WEB
-browserVisible = document.visibilityState !== 'hidden'
-// #endif
-let homeGeneration = 0
-let active = tab.initial
 let redirecting = false
 const profileError = ref('')
 let profileTask: Promise<void> | null = null
 function loadHomeProfile() {
   if (profileTask) return profileTask
-  const revision = homeDataRevision('profile'), token = session.token, generation = homeGeneration
-  const current = () => isCurrent(token) && generation === homeGeneration && revision === homeDataRevision('profile')
+  const revision = homeDataRevision('profile')
+  const visible = life.capture()
+  const current = () => visible() && revision === homeDataRevision('profile')
   profileError.value = ''
   const task = fetchUser(current).then(() => {
     if (current()) profileRevision = revision
@@ -520,7 +380,7 @@ function loadHomeProfile() {
   }).finally(() => {
     if (profileTask !== task) return
     profileTask = null
-    if (isCurrent(token) && generation === homeGeneration && revision !== homeDataRevision('profile')) void loadHomeProfile()
+    if (visible() && revision !== homeDataRevision('profile')) void loadHomeProfile()
     startup?.measure()
   })
   profileTask = task
@@ -574,24 +434,13 @@ function startSection(key: string, refreshNeighbours = false) {
   if (!startup.running() || startedSections.has(key) || !sectionMounted(key)
     || (key === 'commits' && (overview.loading || !githubBound.value))) return
   startedSections.add(key)
-  const version = sectionVersions[key]
+  const version = sections.version(key)
   return startup.enqueue(sectionKey(key), async () => {
-    if (version !== sectionVersions[key] || !sectionEnabled(key) || (key === 'commits' && !githubBound.value)) return false
+    if (version !== sections.version(key) || !sectionEnabled(key) || (key === 'commits' && !githubBound.value)) return false
     await loadSection(key, false, refreshNeighbours ? 'refresh-neighbours' : undefined)
     const state = states[key]
     return state.loaded && !state.error && !state.locked && sectionVisible({ cardKey: sectionKey(key) })
   }, key === 'time' || key === 'commits' ? 2 : 1)
-}
-function startOverviewCard(card: OverviewCard) {
-  if (!startup) return loadCard(card)
-  card.loading = true
-  const version = cardVersions[card.type]
-  return startup.enqueue('overview.' + card.type.toLowerCase(), async () => {
-    if (!cards.value.includes(card) || version !== cardVersions[card.type]) return false
-    card.loading = false
-    await loadCard(card)
-    return !card.error && !card.locked && card.value != null && card.value !== ''
-  })
 }
 // #ifdef APP-ANDROID || APP-IOS
 import { desktopWidgetReady } from '../../services/native-desktop-widget.ts'
@@ -600,7 +449,7 @@ tab.onReady(desktopWidgetReady)
 // #ifdef MP-WEIXIN
 tab.onReady(() => startup.mark('pageReady'))
 watch(() => [renderedSections.value.map(row => row.cardKey).join('|'), githubBound.value], () => {
-  if (!active || !businessActive.value) return
+  if (!life.active || !businessActive.value) return
   for (const key of Object.keys(states)) void startSection(key)
   startup.measure()
 })
@@ -615,27 +464,24 @@ watch(() => session.token, () => {
   selectedCommit.value = null
   pendingWebLink.value = ''
   scrollBeforeHide = null; dashboardScrollTop = 0; cardScrollTop.value = 0
-  cardOrder.cancel(); homeScheduler.clear()
-  githubProfile.value = ''
-  homeGeneration++; refreshTask = null; cards.value = []; githubBound.value = false
-  businessActive.value = false; workspaceLocked.value = false; overview.loading = false; overview.loaded = false
-  dependenciesLoadedAt.value = 0; timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); loading.value = false
-  preferencesRevision = profileRevision = overviewRevision = -1
-  for (const key of Object.keys(cardRevisions)) delete cardRevisions[key]
-  for (const key of Object.keys(states)) { states[key].loading = false; states[key].error = ''; states[key].loaded = false; states[key].locked = false; states[key].revision = -1 }
-  savedQuickLinks.value = []; thoughts.value = []; watched.value = []; priorStatus.clear(); taskBusy.value = {}; commits.value = []
-  exercise.value = { days: [] }; time.value = timeSummary([], [])
+  cardOrder.cancel(); life.reset(); sections.reset()
+  overviewCards.reset()
+  recordCreateKind.value = null; watchedEditor.value = null; thoughtEditId.value = ''
+  errorText.value = ''
+  businessActive.value = false; workspaceLocked.value = false
+  dependenciesLoadedAt.value = 0; timeSwipe.cancel()
+  preferencesRevision = profileRevision = -1
 }, { flush: 'sync' })
 
 function goLogin() {
   if (redirecting) return
   redirecting = true
-  active = false
+  life.suspend(true)
   uni.reLaunch({ url: '/pages/login/index' })
 }
 function handleError(error): string {
   if (error.name === 'SessionExpiredError') {
-    if (active) {
+    if (life.active) {
       uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
       goLogin()
     }
@@ -643,17 +489,10 @@ function handleError(error): string {
   }
   return error.message || '加载失败，请重试'
 }
-function isCurrent(token: string) {
-  return active && session.token === token
-}
 const sectionRoutes: Record<string, string[]> = {
   time: ['/pages/time/index', '/pages/time/dashboard', '/pages/categories/index'],
   thoughts: ['/pages/records/notes?kind=think'], watched: ['/pages/tasks/todo'],
   exercise: ['/pages/records/exercise'], commits: ['/pages/coding/github'], links: [],
-}
-const cardRoutes: Record<string, string> = {
-  EXERCISE: '/pages/records/exercise', GITHUB: '/pages/coding/github', LEETCODE: '/pages/coding/leetcode',
-  READ: '/pages/records/weread', WEREAD: '/pages/records/weread', TIME_TRACKER: '/pages/time/index',
 }
 function blockedHomePath(paths: string[], config = cachedMenuAccess()) {
   if (!config) return '/pages/home/index'
@@ -665,35 +504,20 @@ async function requireHomeAccess(paths: string[]) {
   const path = blockedHomePath(paths, config)
   if (path) { const error = new Error('需要二级密码验证'); error.name = 'SecondaryLockRequiredError'; throw error }
 }
-function lockSection(key: string) {
-  sectionVersions[key] = (sectionVersions[key] || 0) + 1
-  Object.assign(states[key], { loaded: true, locked: true, loading: false, error: '', revision: -1 })
-  if (key === 'time') { time.value = timeSummary([], []); timeDate.value = ''; selectedTimeDate.value = ''; clearTimeDays(); timeSwipe.cancel(); timeEditor.value = null }
-  if (key === 'thoughts') { thoughts.value = []; if (recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' } }
-  if (key === 'watched') { watched.value = []; priorStatus.clear(); taskBusy.value = {}; watchedEditor.value = null }
-  if (key === 'exercise') { exercise.value = { days: [] }; if (recordCreateKind.value === 'exercise') recordCreateKind.value = null }
-  if (key === 'commits') { selectedCommit.value = null; commits.value = []; githubProfile.value = '' }
-  if (key === 'links') savedQuickLinks.value = []
+function closeLockedSection(key: string) {
+  if (key === 'time') { timeSwipe.cancel(); timeEditor.value = null }
+  if (key === 'thoughts' && recordCreateKind.value === 'think') { recordCreateKind.value = null; thoughtEditId.value = '' }
+  if (key === 'watched') watchedEditor.value = null
+  if (key === 'exercise' && recordCreateKind.value === 'exercise') recordCreateKind.value = null
+  if (key === 'commits') selectedCommit.value = null
+  if (key === 'links') closeQuickNavEditor()
   homeScheduler.set('section.' + key, 0, () => {})
-  if (key === 'exercise' || key === 'commits') {
-    pageVersions[key]++; moreErrors[key] = ''
-    if (key === 'exercise') moreExercise.value = false
-    else moreCommits.value = false
-  }
-}
-function lockCard(card: OverviewCard) {
-  cardVersions[card.type] = (cardVersions[card.type] || 0) + 1
-  Object.assign(card, { value: '', totalValue: '', locked: true, loading: false, error: '' })
-  if (card.type === 'GITHUB') githubProfile.value = ''
-  homeScheduler.set('overview.' + card.type, 0, () => {})
 }
 function discardExpiredHomeContent() {
   for (const key of Object.keys(states)) {
     if (!states[key].locked && blockedHomePath(sectionRoutes[key])) lockSection(key)
   }
-  for (const card of cards.value) {
-    if (!card.locked && blockedHomePath(cardRoutes[card.type] ? [cardRoutes[card.type]] : [])) lockCard(card)
-  }
+  overviewCards.discardExpired()
   for (const card of Object.values(businessCardRefs.value)) card?.checkAccess?.()
   syncHomeSchedule()
 }
@@ -704,25 +528,18 @@ function syncHomeSchedule() {
       if (!orderDisabled.value && !Object.keys(taskBusy.value).length && !timeEditor.value && !recordCreateKind.value && !watchedEditor.value) return loadSection(key)
     })
   }
-  for (const type of Object.keys(cardRevisions)) {
-    if (!cards.value.some(card => card.type === type)) homeScheduler.set('overview.' + type, 0, () => {})
-  }
-  for (const card of cards.value) {
-    homeScheduler.set('overview.' + card.type, homeCards.enabled('overview.' + card.type.toLowerCase()) && !card.locked ? card.refreshInterval : 0,
-      () => { if (!orderDisabled.value) return loadCard(card) })
-  }
+  overviewCards.syncSchedule()
 }
 function showHome() {
   // #ifdef APP-IOS
   viewportWidth.value = uni.getWindowInfo().windowWidth
   // #endif
-  active = true
   timeChartActive.value = true
   restoreSession()
   if (!session.token) { goLogin(); return }
   // #ifdef MP-WEIXIN
   // 安卓同窗重复点击当前标签也会收到 show，不能丢弃仍在排队的子卡片。
-  if (refreshTask || (startup.running() && !blockedHomePath([]))) {
+  if (life.pending || (startup.running() && !blockedHomePath([]))) {
     if (dependenciesLoadedAt.value) discardExpiredHomeContent()
     return
   }
@@ -731,9 +548,7 @@ function showHome() {
   // #endif
   startedSections.clear()
   if (dependenciesLoadedAt.value) discardExpiredHomeContent()
-  tickTime()
-  if (minuteTimer) clearInterval(minuteTimer)
-  minuteTimer = setInterval(tickTime, 60000)
+  life.startClock()
   const recordChange = takeRecordChange()
   if (workspaceLocked.value || blockedHomePath([]) || !dependenciesLoadedAt.value || Date.now() - dependenciesLoadedAt.value >= HOME_DEPENDENCIES_TTL_MS || !homeCardPreferences.ready
     || (startup && (!menuVisualState.ready || menuVisualState.error))
@@ -747,10 +562,9 @@ function showHome() {
   if (profileError.value || profileRevision !== homeDataRevision('profile')) {
     void loadHomeProfile()
   }
-  if (overview.error || overviewRevision !== homeDataRevision('overview')) void loadOverview()
+  if (overview.error || overview.revision !== homeDataRevision('overview')) void loadOverview()
   else for (const card of cards.value) {
-    if (card.error || card.locked || cardRevisions[card.type] !== homeDataRevision('overview.' + card.type)
-      || homeScheduler.due('overview.' + card.type)) void startOverviewCard(card)
+    if (overviewCards.needsRefresh(card)) void startOverviewCard(card)
     else if (visibleCards.value.includes(card) && startup?.priority('overview.' + card.type.toLowerCase()) === 0) startup.dataReady()
   }
   for (const key of Object.keys(states)) {
@@ -768,78 +582,37 @@ function showHome() {
   syncHomeSchedule(); homeScheduler.resume()
 }
 watch(bindingNavigationRevision, () => {
-  if (!active || !pageShown || !session.token || !dependenciesLoadedAt.value) return
+  if (!life.active || !life.shown || !session.token || !dependenciesLoadedAt.value) return
   void loadOverview()
   if (sectionEnabled('links')) void loadSection('links', true)
 })
 function suspendHome(closeOtherEditors = true) {
   startup?.stop(); profileTask = null
-  homeScheduler.pause(); cardOrder.cancel(); timeSwipe.cancel()
-  timePreloads.clear()
+  cardOrder.cancel(); timeSwipe.cancel()
+  sections.pause()
   cardToHide.value = null
   selectedCommit.value = null
   pendingWebLink.value = ''
-  homeGeneration++; refreshTask = null; loading.value = false; refreshing.value = false; overview.loading = false
-  for (const key of Object.keys(states)) states[key].loading = false
-  for (const card of cards.value) card.loading = false
-  moreExercise.value = moreCommits.value = false
-  businessActive.value = false; active = false; timeChartActive.value = false
+  overviewCards.pause()
+  businessActive.value = false; timeChartActive.value = false
   // 切换应用也会触发页面隐藏，时迹草稿由当前页面实例保留。
   if (closeOtherEditors) { recordCreateKind.value = null; thoughtEditId.value = ''; watchedEditor.value = null; closeQuickNavEditor() }
-  if (minuteTimer) clearInterval(minuteTimer)
-  minuteTimer = null
 }
-onShow(() => {
-  pageShown = true
-  if (!browserVisible) return
-  showHome()
-  void restoreDashboardScroll()
-})
-onHide(() => {
-  scrollBeforeHide = dashboardScrollTop
-  pageShown = false
-  suspendHome()
-})
-onUnload(() => { pageShown = false; timeEditor.value = null; suspendHome(); homeScheduler.clear() })
-// H5 的页面 onHide 不覆盖浏览器切到后台的场景。
-// #ifdef WEB
-function browserVisibilityChanged() {
-  browserVisible = document.visibilityState !== 'hidden'
-  if (!browserVisible) suspendHome(false)
-  else if (pageShown) {
-    showHome()
-    void restoreDashboardScroll()
-  }
-}
-onMounted(() => document.addEventListener('visibilitychange', browserVisibilityChanged))
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', browserVisibilityChanged))
-// #endif
 
 watch(() => homeCardPreferences.items.map(item => item.cardKey + ':' + item.isEnabled).sort().join('|'), () => {
   // Saving may finish after navigating back from preferences. Reload newly enabled cards then.
-  if (active && dependenciesLoadedAt.value && homeCardPreferences.ready && !loading.value) void refresh()
+  if (life.active && dependenciesLoadedAt.value && homeCardPreferences.ready && !loading.value) void refresh()
 })
 
-function refresh() {
-  if (refreshTask) return refreshTask
-  const operation = loadHome().finally(() => { if (refreshTask === operation) refreshTask = null })
-  refreshTask = operation
-  return operation
-}
 async function loadHome() {
-  homeScheduler.pause()
-  const generation = ++homeGeneration
+  const current = life.capture()
   const refreshMounted = businessActive.value
   startedSections.clear()
   startup?.stop()
   profileTask = null
-  timePreloads.clear()
-  overview.loading = false; moreExercise.value = false; moreCommits.value = false
-  for (const card of cards.value) card.loading = false
-  for (const key of Object.keys(states)) states[key].loading = false
-  loading.value = true
+  sections.pause()
+  overviewCards.pause()
   errorText.value = ''
-  const token = session.token
   try {
     const preferenceVersion = homeDataRevision('preferences')
     const permissions = loadMenuAccess(path => request(path, 'GET', null, true, null, true))
@@ -849,7 +622,7 @@ async function loadHome() {
     // 只有日历与独立读书统计需要等待账号 ID。其他卡片仍须通过权限和菜单校验。
     const profile = loadHomeProfile()
     const [access] = await Promise.all([permissions, preferences, startup ? undefined : visuals])
-    if (!isCurrent(token) || generation !== homeGeneration) return
+    if (!current()) return
     workspaceLocked.value = !!blockedHomePath([], access)
     if (workspaceLocked.value) {
       businessActive.value = false
@@ -863,11 +636,11 @@ async function loadHome() {
     if (startup) {
       startup.prepare()
       // 菜单锁已通过，提前获取概览目录。业务数据仍等绑定配置校验完成后才允许读取。
-      overviewRequest = needsOverview() ? getOverview() : Promise.resolve([])
+      overviewRequest = overviewCards.directory()
       // 菜单还在途时目录也可能先失败，错误交给 loadOverview 的原位重试入口。
       void overviewRequest.catch(() => {})
       await visuals
-      if (!isCurrent(token) || generation !== homeGeneration) return
+      if (!current()) return
       if (!menuVisualState.ready || menuVisualState.error) throw Error(menuVisualState.error || '菜单加载失败，请重试')
       if (blockedHomePath([])) { workspaceLocked.value = true; businessActive.value = false; discardExpiredHomeContent(); return }
     }
@@ -881,13 +654,13 @@ async function loadHome() {
     // 首次挂载由各组件的 active 监听器启动，不能再用整页 refresh 重发一次。
     if (refreshMounted) {
       await nextTick()
-      if (!isCurrent(token) || generation !== homeGeneration) return
+      if (!current()) return
       await Promise.all([...work, ...Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh())])
     }
     // #endif
     // #ifndef MP-WEIXIN
     await nextTick()
-    if (!isCurrent(token) || generation !== homeGeneration) return
+    if (!current()) return
     await Promise.all([
       // 初次挂载由 active 监听器启动，避免与这里的强制刷新重复请求。
       ...(refreshMounted ? Object.values(businessCardRefs.value).filter(Boolean).map((card: any) => card.refresh()) : []),
@@ -901,237 +674,16 @@ async function loadHome() {
     ])
     // #endif
   } catch (error) {
-    if (active && generation === homeGeneration) errorText.value = handleError(error)
-  } finally {
-    if (generation === homeGeneration) { loading.value = false; syncHomeSchedule(); if (active) homeScheduler.resume() }
+    if (current()) errorText.value = handleError(error)
   }
 }
 function unlockWorkspace() {
-  void unlockHomeCard(['/pages/home/index'], refresh, () => active && workspaceLocked.value)
-}
-function needsOverview() {
-  return sectionEnabled('commits') || homeCardPreferences.items.some(row => row.group === 'overview' && row.isEnabled === 1)
-}
-async function loadOverview(early?: Promise<OverviewCard[]>, revision = homeDataRevision('overview')) {
-  if (!active || !session.token || overview.loading) return
-  overview.loading = true
-  overview.error = ''
-  let reads: Promise<void>[] | undefined
-  const token = session.token
-  const generation = homeGeneration
-  try {
-    await requireHomeAccess([])
-    const items = await (early || (needsOverview() ? getOverview() : []))
-    if (!isCurrent(token) || generation !== homeGeneration || revision !== homeDataRevision('overview')) return
-    if (blockedHomePath([])) { discardExpiredHomeContent(); return }
-    githubBound.value = items.some(item => item.type === 'GITHUB')
-    cards.value = items.filter(item => homeCards.enabled('overview.' + item.type.toLowerCase()))
-      .sort((a, b) => homeCards.order('overview.' + a.type.toLowerCase()) - homeCards.order('overview.' + b.type.toLowerCase()))
-      .map((item) => ({ ...cards.value.find(card => card.type === item.type), ...item, loading: false, error: '' }))
-    overview.loaded = true; overviewRevision = revision
-    if (!githubBound.value) { selectedCommit.value = null; commits.value = []; githubProfile.value = ''; states.commits.loaded = false }
-    if (startup) reads = cards.value.map(startOverviewCard)
-    else await Promise.all([
-      ...cards.value.map((item) => loadCard(item)),
-      ...(githubBound.value ? [loadSection('commits')] : []),
-    ])
-  } catch (error) {
-    if (isCurrent(token) && generation === homeGeneration) overview.error = handleError(error)
-  } finally {
-    if (generation === homeGeneration) {
-      overview.loading = false
-      if (isCurrent(token) && revision !== homeDataRevision('overview')) void loadOverview()
-      syncHomeSchedule()
-      startup?.measure()
-    }
-  }
-  // 概览目录一旦就绪即可按绑定结果启动提交卡。慢概览不能阻止新绑定刷新目录。
-  if (reads) {
-    startedSections.delete('commits')
-    await Promise.all([...reads, githubBound.value ? startSection('commits') : undefined])
-  }
-}
-async function loadCard(item: OverviewCard, force = false) {
-  if (!active || !session.token || !homeCards.enabled('overview.' + item.type.toLowerCase())) return
-  if (item.loading && !force) {
-    startup?.runNow('overview.' + item.type.toLowerCase())
-    return
-  }
-  item.loading = true
-  const revision = homeDataRevision('overview.' + item.type)
-  const version = cardVersions[item.type] = (cardVersions[item.type] || 0) + 1
-  item.error = ''
-  const token = session.token, generation = homeGeneration
-  const paths = cardRoutes[item.type] ? [cardRoutes[item.type]] : []
-  const current = () => isCurrent(token) && generation === homeGeneration && version === cardVersions[item.type] && cards.value.includes(item)
-  try {
-    await requireHomeAccess(paths)
-    if (!current()) return
-    const data = await getCard(item.type)
-    if (data == null) throw new Error('卡片数据为空，请重试')
-    if (current()) {
-      if (blockedHomePath(paths)) { lockCard(item); return }
-      if (revision !== homeDataRevision('overview.' + item.type)) return
-      Object.assign(item, data, { refreshInterval: data.refreshInterval, locked: false })
-      cardRevisions[item.type] = revision
-    }
-  } catch (error) {
-    if (current()) {
-      if (error.name === 'SecondaryLockRequiredError') lockCard(item)
-      else item.error = handleError(error)
-    }
-  } finally {
-    if (current()) {
-      item.loading = false
-      syncHomeSchedule(); homeScheduler.settled('overview.' + item.type)
-      if (revision !== homeDataRevision('overview.' + item.type)) void loadCard(item, true)
-    }
-  }
-}
-async function loadSection(key: string, force = false, timeMode?: 'reuse-preload' | 'refresh-neighbours') {
-  if (!active || !session.token || !sectionEnabled(key) || (key === 'links' && quickNavEditing.value)) return
-  const state = states[key]
-  if (state.loading && !force) return
-  const version = sectionVersions[key] = (sectionVersions[key] || 0) + 1
-  state.loading = true
-  state.error = ''
-  if (key === 'exercise' || key === 'commits') {
-    pageVersions[key]++
-    if (key === 'exercise') moreExercise.value = false
-    else moreCommits.value = false
-  }
-  const token = session.token
-  const generation = homeGeneration
-  const editVersion = editVersions[key]
-  const revision = homeDataRevision(key)
-  if (key === 'time') syncTimeCacheRevision(revision)
-  const requestedTimeDate = key === 'time' ? selectedTimeDate.value || todayDate() : ''
-  const timePreload = timeMode === 'reuse-preload' ? timePreloads.get(requestedTimeDate) : undefined
-  // 主动刷新使用新请求，避免被刷新前启动的同日预取覆盖。
-  if (requestedTimeDate && !timePreload) timePreloads.delete(requestedTimeDate)
-  const current = () => isCurrent(token) && generation === homeGeneration && version === sectionVersions[key] && revision === homeDataRevision(key)
-  const accept = () => {
-    if (!current()) return false
-    if (blockedHomePath(sectionRoutes[key])) { lockSection(key); return false }
-    state.locked = false
-    return true
-  }
-  try {
-    await requireHomeAccess(sectionRoutes[key])
-    if (!current()) return
-    if (key === 'time') {
-      const pending = timePreload ? timePreload.then(records => ({ categories: timeCategories, records })) : getTime(requestedTimeDate)
-      // #ifdef MP-WEIXIN
-      tab.preload?.shareDay(requestedTimeDate, pending)
-      // #endif
-      const data = await pending
-      if (requestedTimeDate !== (selectedTimeDate.value || todayDate()) && current()) {
-        void loadSection('time', true, timeMode)
-        return
-      }
-      if (accept()) {
-        if (timeMode === 'refresh-neighbours') {
-          timeDays.value = {}
-          timePreloads.clear()
-        }
-        timeCategories = data.categories
-        const summary = timeSummary(data.categories, data.records)
-        rememberTimeDay(requestedTimeDate, summary)
-        time.value = summary
-        timeDate.value = requestedTimeDate
-      }
-    }
-    if (key === 'links') {
-      const data = await getQuickLinks()
-      if (accept()) savedQuickLinks.value = readQuickLinks(data)
-    }
-    if (key === 'thoughts') {
-      const data = await getThoughts()
-      if (accept() && editVersion === editVersions.thoughts) thoughts.value = data
-    }
-    if (key === 'watched') {
-      const data = await getWatched()
-      if (accept() && editVersion === editVersions.watched && !Object.keys(taskBusy.value).length) {
-        watched.value = data
-        priorStatus.clear()
-      }
-    }
-    if (key === 'exercise') {
-      const data = await getExercises()
-      if (accept()) {
-        exercise.value = data
-        moreErrors.exercise = ''
-      }
-    }
-    if (key === 'commits') {
-      // 微信二次转译异步函数时，块内数组解构的临时变量可能遮蔽外层的 tab。
-      const result = await Promise.all([getCommits(), getGithubProfile().catch(() => '')])
-      if (accept()) {
-        githubProfile.value = result[1]
-        commits.value = result[0]
-        commitPage.value = 1
-        hasMoreCommits.value = result[0].length === 10
-        moreErrors.commits = ''
-      }
-    }
-    if (accept()) { state.loaded = true; state.revision = revision }
-  } catch (error) {
-    if (current()) {
-      if (error.name === 'SecondaryLockRequiredError') lockSection(key)
-      else state.error = handleError(error)
-    }
-  } finally {
-    if (generation === homeGeneration && version === sectionVersions[key]) {
-      state.loading = false
-      syncHomeSchedule(); homeScheduler.settled('section.' + key)
-      // 写入期间旧查询失效；即使保存回调未发起请求，也补齐当前区域。
-      if (isCurrent(token) && revision !== homeDataRevision(key)) void loadSection(key, true)
-      else if (key === 'time' && !state.error) prefetchTimeNeighbours()
-    }
-  }
-}
-async function loadMore(key: string) {
-  const isExercise = key === 'exercise'
-  if (!active || !sectionEnabled(key) || states[key].loading || (isExercise ? moreExercise.value : moreCommits.value)) return
-  if (isExercise ? !exercise.value.hasMore : !hasMoreCommits.value) return
-  const busy = isExercise ? moreExercise : moreCommits
-  busy.value = true
-  moreErrors[key] = ''
-  const version = pageVersions[key]
-  const token = session.token
-  const generation = homeGeneration
-  try {
-    await requireHomeAccess(sectionRoutes[key])
-    if (!isCurrent(token) || generation !== homeGeneration || pageVersions[key] !== version) return
-    if (isExercise) {
-      const data = await getExercises(exercise.value.lastDate || '')
-      if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version && !blockedHomePath(sectionRoutes[key]))
-        exercise.value = {
-          ...data,
-          days: [...exercise.value.days, ...data.days],
-          hasMore: data.hasMore && data.days.length > 0,
-        }
-    } else {
-      const data = await getCommits(commitPage.value + 1)
-      if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version && !blockedHomePath(sectionRoutes[key])) {
-        commits.value = [...commits.value, ...data.filter(item => !commits.value.some(existing => existing.id === item.id))]
-        commitPage.value++
-        hasMoreCommits.value = data.length === 10 && commitPage.value < 100
-      }
-    }
-  } catch (error) {
-    if (isCurrent(token) && generation === homeGeneration && pageVersions[key] === version) {
-      if (error.name === 'SecondaryLockRequiredError') lockSection(key)
-      else moreErrors[key] = handleError(error)
-    }
-  } finally {
-    if (generation === homeGeneration && pageVersions[key] === version) { busy.value = false; discardExpiredHomeContent() }
-  }
+  void unlockHomeCard(['/pages/home/index'], refresh, () => life.active && workspaceLocked.value)
 }
 function unlockSection(key: string) {
   return unlockHomeCard(['/pages/home/index', ...sectionRoutes[key]], () => loadSection(key, true), () => !interactionDisabled.value)
 }
-function openLink(path: string) { if (active) pendingWebLink.value = openBusinessLink(path) }
+function openLink(path: string) { if (life.active) pendingWebLink.value = openBusinessLink(path) }
 function openGithub() {
   if (githubProfile.value && !states.commits.locked) openExternalLink(githubProfile.value)
   else openLink('/coding/github')
@@ -1145,20 +697,12 @@ function viewCommit(commit: Commit) {
 function openCommit() {
   const url = selectedCommit.value?.commitUrl
   selectedCommit.value = null
-  if (url && active && !states.commits.locked) openExternalLink(url)
-}
-function taskTimeRange(task: WatchedTask) {
-  const date = (value?: string | null) => value ? value.slice(5).split('-').map(Number).join('/') : ''
-  const clock = [task.startTime, task.endTime].filter(Boolean).map(value => value!.slice(11, 16)).join(' - ')
-  return [date(task.plannedDate), clock, task.dueDate ? '截止 ' + date(task.dueDate) : ''].filter(Boolean).join(' ')
-}
-function needsShanbayKey(item: OverviewCard) {
-  return item.type === 'SHANBAY' && !!item.error && item.error.includes('扇贝 API Key')
+  if (url && life.active && !states.commits.locked) openExternalLink(url)
 }
 function openOverviewLink(item: OverviewCard, destination?: string) {
   // 与 Web 一致：未配置链接的图标/标题和卡片正文都只刷新当前卡片。
   if (item.locked) {
-    void unlockHomeCard(['/pages/home/index', ...(cardRoutes[item.type] ? [cardRoutes[item.type]] : [])], () => loadCard(item, true), () => !interactionDisabled.value)
+    void unlockHomeCard(['/pages/home/index', ...overviewPaths(item.type)], () => loadCard(item, true), () => !interactionDisabled.value)
     return
   }
   if (needsShanbayKey(item)) {
@@ -1175,17 +719,11 @@ function openThought(thought: Thought) { thoughtEditId.value = thought.id; recor
 function addThought() { thoughtEditId.value = ''; recordCreateKind.value = 'think' }
 function addExercise() { recordCreateKind.value = 'exercise' }
 function handleWatchedSaved(task: WatchedTask) {
-  editVersions.watched++
-  sectionVersions.watched = (sectionVersions.watched || 0) + 1
-  states.watched.loading = false
-  states.watched.revision = homeDataRevision('watched')
-  watched.value = watched.value.map(item => item.id === task.id ? task : item)
-    .filter(item => item.isStarred === 1)
-    .sort((a, b) => b.priority - a.priority || newestFirst(a, b))
+  sections.tasks.saveEdit(task)
   watchedEditor.value = null
 }
 function handleThoughtDeleted(id: string) {
-  editVersions.thoughts++
+  sections.markEdited('thoughts')
   thoughts.value = thoughts.value.filter(item => item.id !== id)
   recordCreateKind.value = null
   thoughtEditId.value = ''
@@ -1196,7 +734,7 @@ function handleRecordCreated(savedThought) {
   thoughtEditId.value = ''
   if (kind === 'think') {
     if (savedThought) {
-      editVersions.thoughts++
+      sections.markEdited('thoughts')
       thoughts.value = thoughts.value.flatMap(item => item.id === savedThought.id ? (savedThought.isPinned === 1 ? [{ ...item, ...savedThought }] : []) : [item])
     } else loadSection('thoughts', true)
   }
@@ -1206,54 +744,11 @@ function handleRecordCreated(savedThought) {
     if (card) loadCard(card, true)
   }
 }
-async function completeWatched(task: WatchedTask) {
-  const pending = taskBusy.value
-  if (pending[task.id]) return
-  pending[task.id] = true
-  states.watched.error = ''
-  const token = session.token
-  const generation = homeGeneration
-  const status = task.status === 2 ? (priorStatus.get(task.id) ?? 0) : 2
-  const replace = (next: WatchedTask) => {
-    watched.value = watched.value.map(item => item.id === task.id ? next : item)
-  }
-  const valid = () => isCurrent(token) && generation === homeGeneration && pending === taskBusy.value
-  replace({ ...task, status })
-  editVersions.watched++
-  try {
-    const saved = await request<WatchedTask>('/tasks/' + task.id + '/state', 'PUT', { version: task.version, status })
-    if (!valid()) { if (pending === taskBusy.value) replace(task); return }
-    // 完成后原位保留到刷新。在此之前允许恢复原阶段。
-    if (status === 2) priorStatus.set(task.id, task.status)
-    else priorStatus.delete(task.id)
-    sectionVersions.watched = (sectionVersions.watched || 0) + 1
-    editVersions.watched++
-    states.watched.loading = false
-    states.watched.revision = homeDataRevision('watched')
-    replace(saved)
-  } catch (error) {
-    if (pending === taskBusy.value) replace(task)
-    if (valid()) states.watched.error = error.message
-  } finally {
-    delete pending[task.id]
-  }
-}
-
 function overviewVisual(item: OverviewCard) {
   return menuVisuals.visual('overview.' + item.type.toLowerCase())
 }
 function linkVisual(link: QuickLink) {
   return menuVisuals.menuVisual(link.menuId, { icon: link.icon, iconColor: link.color })
-}
-function weekday(date: string) {
-  return (
-    ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][
-      new Date(date + 'T12:00:00').getDay()
-    ] || ''
-  )
-}
-function shortDate(date: string) {
-  return date ? date.slice(5, 16).replace('T', ' ') : ''
 }
 type ExerciseTrendPoints = NonNullable<ExerciseItem['trend']>
 const trendTip = ref<{ points: ExerciseTrendPoints; style: { top: string; right: string; width: string } } | null>(null)
@@ -1261,15 +756,8 @@ function hideTrend() { trendTip.value = null }
 watch([exercise, interactionDisabled, viewportWidth], hideTrend)
 function showTrend(points: ExerciseTrendPoints, touch: { x: number; y: number }) {
   if (interactionDisabled.value) return
-  // 浮层挂在滚动区外，优先放在指尖上方，首行靠近屏幕顶部时改放下方。
-  const width = Math.min(viewportWidth.value - spacing.page * 2,
-    points.length * (spacing.controlMin + spacing.inline) + spacing.inline * 2)
-  const right = Math.max(spacing.page, Math.min(viewportWidth.value - width - spacing.page,
-    viewportWidth.value - touch.x - spacing.compactRowMin))
-  const height = typography.roles.badge.lineHeight + typography.roles['body-strong'].lineHeight + spacing.inline * 2
-  const above = touch.y - spacing.controlMin - height
-  const top = above >= (uni.getWindowInfo().safeArea?.top || 0) + spacing.page ? above : touch.y + spacing.controlMin
-  trendTip.value = { points, style: { top: top + 'px', right: right + 'px', width: width + 'px' } }
+  const style = trendPosition(viewportWidth.value, points.length, touch, uni.getWindowInfo().safeArea?.top || 0)
+  trendTip.value = { points, style }
 }
 </script>
 
