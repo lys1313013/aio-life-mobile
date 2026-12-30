@@ -204,7 +204,7 @@ async function remove(id: string) {
             <CategoryIcon optional :icon="selectedType.icon" :color="selectedType.color || '#1890ff'" :size="20" aria-hidden="true" />
           </template>
         </FormField>
-        <text v-if="!options.length" class="hint" :class="themeClass('hint')">请先在用户字典管理中启用公共支出类型</text>
+        <text v-if="!options.length" class="hint" :class="themeClass('hint')">请先在「分类管理（管理员）→ 支出分类」中启用公共支出类型</text>
         <text v-else-if="formError" class="form-error" role="alert">{{ formError }}</text>
         <template #footer>
           <FormActions>

@@ -29,7 +29,7 @@ test('同名字典按编码筛选，新增时可搜索切换类型并提交对�
     'GET /api/sysDictType/query': ok({ items: types, total: types.length }),
     'GET /api/sysDictData/query': request => {
       filters.push(new URL(request.url()).searchParams.get('dictType'));
-      return ok({ items: [], total: 0 });
+      return ok({ items: [], total: 0, typeCounts: [] });
     },
     'POST /api/sysDictData': request => {
       writes.push(request.postDataJSON());
@@ -38,13 +38,19 @@ test('同名字典按编码筛选，新增时可搜索切换类型并提交对�
   });
   await expect(page.getByText('暂无字典数据')).toBeVisible();
   const typeFilter = button(page, '字典类型筛选');
+  const tabs = page.getByRole('group', { name: '字典分类' });
+  await button(tabs, '设备 · personal').click();
+  await expect(button(tabs, '设备 · personal')).toHaveAttribute('aria-pressed', 'true');
   await typeFilter.click();
   const filterPicker = dialog(page, '选择字典类型筛选');
   await expect(filterPicker).toHaveCSS('height', '675px');
+  await expect(button(filterPicker, '全部类型')).toHaveCount(0);
+  await filterPicker.getByRole('textbox', { name: '搜索字典类型筛选' }).fill('office');
+  await expect(button(filterPicker, '设备 · personal')).toHaveCount(0);
   await button(filterPicker, '设备 · office').click();
   await expect(filterPicker).toHaveCount(0);
-  await expect(typeFilter).toContainText('设备 · office');
-  await expect.poll(() => filters).toEqual([null, 'office']);
+  await expect(button(tabs, '设备 · office')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => filters).toEqual(['office', 'personal', 'office']);
   await button(page, '新增').click();
   const editor = dialog(page, '字典数据');
   await expect(button(editor, '字典类型')).toContainText('设备 · office');
@@ -61,7 +67,16 @@ test('同名字典按编码筛选，新增时可搜索切换类型并提交对�
   await expect(editor).toHaveCount(0);
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({ dictTypeId: secondId, dictValue: 'tablet', dictLabel: '平板' });
-  await expect(button(page, '字典类型筛选')).toContainText('设备 · office');
+  await expect(button(tabs, '设备 · office')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('字典类型为空时不查询未分类数据，也不能新增字典数据', async ({ page, apiMock }) => {
+  await open(page, apiMock, 'index?kind=dict-data', {
+    'GET /api/sysDictType/query': ok({ items: [], total: 0 }),
+  });
+  await expect(page.getByText('暂无字典类型', { exact: true })).toBeVisible();
+  await expect(button(page, '新增')).toBeDisabled();
+  await expect(page.getByRole('group', { name: '字典分类' })).toHaveCount(0);
 });
 
 test('公共卡面按银行 ID 保存和组合筛选，停用银行仅供筛选或保留原值', async ({ page, apiMock }) => {

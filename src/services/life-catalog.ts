@@ -4,10 +4,12 @@ export const MCP_TOOLS_MENU = "/mcp/tools";
 export const API_KEYS_MENU = "/mcp/api-keys";
 export const adminCategoryPaths = {
   time: "/time/category-admin",
-  general: "/system/user-dict",
+  general: "/system",
   wardrobe: "/system/wardrobe-categories",
 };
-export const adminCategoryMenus = Object.values(adminCategoryPaths);
+// 系统管理只提供六项公共分类的授权，不作为分类页跳转，也不能从管理目录中过滤整个分组。
+export const adminCategoryMenus = [adminCategoryPaths.time, adminCategoryPaths.wardrobe];
+export const adminDictionaryPage = "/pages/admin/index?kind=user-dict";
 const nativePages = {
   "/profile/achievement": "/pages/records/achievement",
   "/record/daily-status": "/pages/daily-status/index",
@@ -70,7 +72,6 @@ const nativePages = {
   "/my-hub/honor": "/pages/records/honor",
   "/system/user": "/pages/admin/index?kind=users",
   "/system/menu": "/pages/admin/index?kind=menus",
-  [adminCategoryPaths.general]: "/pages/admin/index?kind=user-dict",
   "/system/feedback": "/pages/admin/index?kind=feedback",
   "/system/config": "/pages/admin/index?kind=config",
   "/system/wechat-bill-rules": "/pages/admin/wechat-bill-rules",
@@ -124,7 +125,7 @@ const recordEditorMenus = {
 
 // 编辑/详情参数不改变所属菜单；kind、admin 等页面模式仍需精确匹配。
 export function matchesNativeMenu(url, path) {
-  const destination = nativeDestination(path);
+  const destination = path === adminCategoryPaths.general ? adminDictionaryPage : nativeDestination(path);
   if (!destination) return false;
   const [page, query = ''] = url.split('?');
   if (page === '/pages/records/ranking') {
@@ -170,7 +171,7 @@ export function nativeMenuTitle(url, menus) {
 
 export function isBusinessDestination(url) {
   // 首页外壳承载登录落地和底栏，首页数据仍由各卡片按菜单锁检查。
-  return [...Object.keys(nativePages), '/time/time-tracker', '/profile']
+  return [...Object.keys(nativePages), adminCategoryPaths.general, '/time/time-tracker', '/profile']
     .some((path) => matchesNativeMenu(url, path));
 }
 

@@ -50,7 +50,7 @@ async function setup(page, count = 8) {
     }
     return ok([]);
   });
-  await page.goto('/#/pages/admin/index?kind=user-dict');
+  await page.goto('/#/pages/admin/index?kind=user-dict&dictType=device_type');
   return state;
 }
 async function ready(page, count = 8) { await expect(page.locator('.user-dict-row')).toHaveCount(count); await waitForMotion(page); }
@@ -76,43 +76,20 @@ async function drag(page, from, to, cancel = false) {
   } finally { await cdp.detach(); }
 }
 
-test('字典分类保留接口顺序，键盘跨屏切换时显示选中项并按类型查询', async ({ page, apiMock }, info) => {
-  const types = [
-    ['设备类型', 'device_type'], ['支出类型', 'exp_type'], ['收入类型', 'income_type'],
-    ['支付方式', 'pay_type'], ['生活用品类型', 'household_type'], ['模拟长分类名称', 'sample_type'], ['运动类型', 'exercise_type'],
-  ].map(([label, value]) => ({ label, value }));
-  const queries = [];
+test('授权分类未在类型枚举中返回时不回退查询其他分类', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
-  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'user-dict-tabs-fixture'));
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'category-fixture'));
   apiMock({
     'GET /api/user/info': ok({ id: '1', roles: ['admin'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/userDictType/dictTypeEnum': ok(types),
-    'GET /api/userDictData/admin/query': request => {
-      const type = new URL(request.url()).searchParams.get('dictType');
-      queries.push(type);
-      const items = type === 'device_type' ? fixture() : [{ ...fixture(1)[0], dictType: type, dictLabel: '跑步', icon: 'mdi:run' }];
-      return ok({ items, total: items.length });
-    },
+    'GET /api/userDictType/dictTypeEnum': ok([{ label: '运动类型', value: 'exercise_type', maxLevel: 2 }]),
   });
-  await page.goto('/#/pages/admin/index?kind=user-dict');
-  await ready(page);
-  const tabs = page.getByRole('group', { name: '字典分类' }).getByRole('button');
-  await expect(tabs).toHaveText(types.map(type => type.label));
-  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(tabs.last()).not.toBeInViewport();
-  await tabs.first().press('End');
-  await expect(tabs.last()).toHaveAttribute('aria-pressed', 'true');
-  await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
-  await expect(page.locator('.user-dict-title')).toHaveText('跑步');
-  await waitForMotion(page);
-  await page.screenshot({ path: info.outputPath('tabs-end.png') });
-  await tabs.last().press('Home');
-  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(tabs.first()).toBeInViewport({ ratio: 0.99 });
-  await ready(page);
-  expect(queries).toEqual(['device_type', 'exercise_type', 'device_type']);
+  await page.goto('/#/pages/admin/index?kind=user-dict&dictType=device_type');
+  await expect(page.locator('.admin-dict-heading')).toHaveText('设备分类');
+  await expect(page.getByRole('alert')).toContainText('分类类型不可用');
+  await expect(page.getByRole('button', { name: '新增', exact: true })).toBeDisabled();
+  await expect(page.getByRole('group', { name: '字典分类' })).toHaveCount(0);
 });
 
 test('点击编辑、失败保留、新增与更新局部状态', async ({ page }) => {
@@ -121,7 +98,7 @@ test('点击编辑、失败保留、新增与更新局部状态', async ({ page 
   await expect(page.locator('.user-dict-front').first()).toHaveAttribute('aria-label', /编辑手机/);
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
   await page.locator('.user-dict-front').first().click();
-  const modal = page.getByRole('dialog', { name: '用户字典管理', exact: true });
+  const modal = page.getByRole('dialog', { name: '设备分类', exact: true });
   await expect(modal.getByRole('textbox', { name: '字典名称', exact: true })).toHaveValue('手机');
   await modal.getByRole('textbox', { name: '字典名称', exact: true }).fill('模拟修改手机');
   const appearance = await openAppearance(page, modal);
@@ -213,12 +190,11 @@ test('排序保存局部 loading，锁定重复操作，键盘排序可用', asy
   await page.locator('.user-dict-front').first().press('ArrowDown');
   await expect(page.locator('.user-dict-state [role="status"]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '新增', exact: true })).toBeDisabled();
-  const otherType = page.getByRole('button', { name: '运动类型', exact: true });
-  await expect(otherType).toBeDisabled();
+  await expect(page.getByRole('button', { name: '状态筛选', exact: true })).toBeDisabled();
   await page.locator('.user-dict-front').first().press('ArrowDown');
   expect(state.sorts).toHaveLength(1);
   await expect(page.locator('.user-dict-state [role="status"]')).toHaveCount(0);
-  await expect(otherType).toBeEnabled();
+  await expect(page.getByRole('button', { name: '状态筛选', exact: true })).toBeEnabled();
   await expect(page.locator('.user-dict-title').nth(1)).toHaveText('手机');
 });
 
@@ -274,7 +250,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
   await expect(page.getByRole('dialog')).toBeVisible();
   await waitForMotion(page);
   await page.screenshot({ path: info.outputPath('edit.png') });
-  const editor = page.getByRole('dialog', { name: '用户字典管理', exact: true });
+  const editor = page.getByRole('dialog', { name: '设备分类', exact: true });
   const modal = await openAppearance(page, editor);
   await expect(modal.locator('.appearance-current .category-icon-image')).toBeVisible();
   await waitForMotion(page);
@@ -350,7 +326,7 @@ test('鼠标长按跨行拖动不误触编辑', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('用户字典管理运动类型可配置按分钟计量，保存并回显公共默认值', async ({ page, apiMock }, info) => {
+test('管理员运动分类可配置按分钟计量，保存并回显公共默认值', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 440, height: 850 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-dict-fixture'));
@@ -380,10 +356,10 @@ test('用户字典管理运动类型可配置按分钟计量，保存并回显�
       return ok(true);
     },
   });
-  await page.goto('/#/pages/admin/index?kind=user-dict');
+  await page.goto('/#/pages/admin/index?kind=user-dict&dictType=exercise_type');
   await ready(page, 1);
   const edit = page.getByRole('button', { name: /^编辑跑步/ });
-  const dialog = page.getByRole('dialog', { name: '用户字典管理', exact: true });
+  const dialog = page.getByRole('dialog', { name: '运动分类', exact: true });
   const minutes = dialog.getByRole('switch', { name: '按分钟计量', exact: true });
   const save = dialog.getByRole('button', { name: '保存', exact: true });
   await page.getByRole('button',{name:/^编辑走跑与户外/}).click();

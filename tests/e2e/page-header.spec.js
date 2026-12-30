@@ -24,15 +24,15 @@ for (const width of [390, 768, 1280]) {
         id: String(i + 1), userId: '0', title: `模拟目标 ${i + 1}`, type: 1,
         status: 'in_progress', currentValue: 2, targetValue: 10,
         description: '用于验证长列表滚动时导航位置的模拟内容。',
-        dictType: 'fixture', dictLabel: `模拟字典 ${i + 1}`,
-        sortOrder: i, isReadonly: 'N',
+        dictType: 'device_type', dictLabel: `模拟字典 ${i + 1}`,
+        sortOrder: i, isReadonly: 0,
       }));
       await page.route('**/api/goals?*', route => route.fulfill({ json: { code: 0, message: null, data: rows } }));
       await page.route('**/api/userDictData/admin/query?*', route => route.fulfill({ json: { code: 0, message: null, data: { items: rows.map(row => ({ ...row, isEnabled: 1 })), total: rows.length } } }));
       // 分别覆盖 MobilePage 的 header 插槽和页面独立导航。
       for (const [route, card] of [
         ['/pages/tasks/goals', '.record-card'],
-        ['/pages/admin/index?kind=user-dict', '.user-dict-row'],
+        ['/pages/admin/index?kind=user-dict&dictType=device_type', '.user-dict-row'],
       ]) {
         await page.goto('/#' + route);
         await expect(page.locator(card)).toHaveCount(30);

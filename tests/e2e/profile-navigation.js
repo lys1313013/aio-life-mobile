@@ -11,8 +11,8 @@ const retainedProfilePages = Object.freeze({
 
 const settingsProfileEntries = ['反馈', '关于', '数据导出', '退出登录'];
 
-// 分类管理按类型直达。巡检完整字典的标签、筛选和编辑功能时使用独立页。
-const userDictionaryURL = '/#/pages/admin/index?kind=user-dict';
+// 管理页巡检使用设备分类，六个分类的实际入口由分类导航用例覆盖。
+const adminDeviceCategoryURL = '/#/pages/admin/index?kind=user-dict&dictType=device_type';
 
 function createProfileNavigation(click) {
   async function openProfileEntry(page, name) {
@@ -34,7 +34,7 @@ function createProfileNavigation(click) {
   }
 
   async function back(page) {
-    if (page.url().endsWith(userDictionaryURL)) {
+    if (page.url().endsWith(adminDeviceCategoryURL)) {
       await openProfileEntry(page, '管理与配置');
       return;
     }
@@ -58,4 +58,4 @@ function createProfileNavigation(click) {
   return { openProfileEntry, back };
 }
 
-module.exports = { retainedProfilePages, settingsProfileEntries, createProfileNavigation, userDictionaryURL };
+module.exports = { retainedProfilePages, settingsProfileEntries, createProfileNavigation, adminDeviceCategoryURL };

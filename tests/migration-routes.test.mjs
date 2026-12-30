@@ -24,11 +24,13 @@ const businessPaths=[
  '/finance/dashboard','/finance/income','/finance/expense','/finance/import','/finance/bank-cards',
  '/finance-management/dashboard','/finance-management/income','/finance-management/expense','/finance-management/import','/finance-management/bank-cards',
  '/my-hub/device','/wardrobe','/membership','/message','/mcp/tools','/mcp/api-keys',
- '/config-management/sysDictType','/config-management/sysDictData','/system/user','/system/menu','/system/user-dict','/system/feedback','/system/config','/system/operation-log','/system/access-log',
+ '/config-management/sysDictType','/config-management/sysDictData','/system/user','/system/menu','/system/feedback','/system/config','/system/operation-log','/system/access-log',
  '/system/bank-card-covers','/system/storage',
 ]
 test('当前业务菜单均指向已注册原生页面',()=>{
  assert.equal(nativeDestination('/analytics'), '')
+ assert.equal(nativeDestination('/system/user-dict'), '')
+ assert.equal(nativeDestination('/system'), '')
  for(const path of businessPaths){const destination=nativeDestination(path);assert.ok(destination,`${path} 缺少原生映射`);assert.ok(routes.includes(destination.split('?')[0].slice(1)),`${path} 指向未注册页面 ${destination}`)}
 })
 test('页面注册无重复或失效文件；底栏留在主包',async()=>{

@@ -35,11 +35,17 @@ async function openList(page, apiMock, list, handle, extra = {}) {
     ...(list.kind === 'dict-data' ? { 'GET /api/sysDictType/query': ok({ items: [type], total: 1 }) } : {}),
     ...(list.kind === 'user-dict' ? { 'GET /api/userDictType/dictTypeEnum': ok([{ value: type.dictType, label: type.dictName }]) } : {}),
     ...extra,
-    ['GET ' + list.path]: request => {
+    ['GET ' + list.path]: async request => {
       const query = Object.fromEntries(new URL(request.url()).searchParams);
       requests.push(query);
-      if (requests.length === 1) return ok({ items: Array.from({ length: 20 }, (_, i) => row(list.kind, i + 1)), total: 21 });
-      return handle(query, requests.length);
+      const response = requests.length === 1
+        ? ok({ items: Array.from({ length: 20 }, (_, i) => row(list.kind, i + 1)), total: 21 })
+        : await handle(query, requests.length);
+      if (list.kind === 'dict-data' && response.json.code === 0) {
+        const data = response.json.data;
+        data.typeCounts = query.page === '1' ? (data.total ? [{ dictType: type.dictType, count: data.total }] : []) : null;
+      }
+      return response;
     },
   });
   await page.goto('/#/pages/admin/index?kind=' + list.kind);
@@ -71,7 +77,7 @@ for (const list of lists) test('分页被刷新替代，失败重试保留内容
     if (list.kind === 'feedback') {
       await expect(page.getByRole('button', { name: '筛选反馈管理', exact: true })).toBeEnabled();
     } else {
-      await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: list.kind.startsWith('dict-') ? '展开搜索' : '查询', exact: true })).toBeEnabled();
       await expect(page.getByRole('button', { name: list.kind.includes('dict') ? '新增' : '导出日志', exact: true })).toBeEnabled();
     }
     await expect(rows).toHaveCount(20);

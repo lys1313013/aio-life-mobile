@@ -7,7 +7,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import { fetchUser, request } from '../../services/api.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
-import { adminCategoryPaths, nativeDestination } from '../../services/life-catalog.ts';
+import { adminCategoryPaths, adminDictionaryPage, nativeDestination } from '../../services/life-catalog.ts';
 import { menuVisualState } from '../../services/menu-visuals.ts';
 import { pushPage } from '../../services/page-push.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
@@ -18,7 +18,8 @@ const admin = ref(false);
 onLoad(params => { admin.value = params?.admin === '1'; });
 function dictionary(type: keyof typeof categoryTitles, visualPaths: string[], icon: string) {
   const path = admin.value ? adminCategoryPaths.general : '/my-hub/exercise/category-config';
-  return { title: categoryTitles[type], path, page: nativeDestination(path) + (admin.value ? '&' : '?') + 'dictType=' + type, visualPaths, icon };
+  const page = admin.value ? adminDictionaryPage + '&dictType=' + type : nativeDestination(path) + '?dictType=' + type;
+  return { title: categoryTitles[type], path, page, visualPaths, icon };
 }
 const timePath = computed(() => admin.value ? adminCategoryPaths.time : '/time/my-categories');
 const sections = computed(() => [

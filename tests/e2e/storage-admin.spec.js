@@ -68,7 +68,7 @@ test('管理目录保留授权顺序与完整路径，搜索存储前缀后可�
         { path: '/config-management/sysDictData', meta: { menuId: '1', title: '字典数据' } },
       ] },
       { path: '/system', meta: { title: '系统管理' }, children: [
-        { path: '/system/user-dict', meta: { menuId: '2', title: '专属分类入口' } },
+        { path: '/system/wardrobe-categories', meta: { menuId: '2', title: '专属分类入口' } },
         { path: '/system/storage', meta: { menuId: '3', title: '对象存储', icon: 'lucide:folder' } },
         { path: '/system/user', meta: { menuId: '4', title: '用户中心', hideInMenu: true } },
         { path: '/system/menu', meta: { menuId: '5', title: '菜单管理' } },

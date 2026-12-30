@@ -41,7 +41,9 @@ async function setup(page) {
 test('搜索即时查询、旧请求隔离、重置及新增',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page);
-  const search=page.getByRole('searchbox',{name:'字典名称',exact:true});
+  const search = page.getByRole('searchbox', { name:'搜索字典名称', exact:true });
+  await expect(search).toHaveCount(0);
+  await page.getByRole('button', { name:'展开搜索' }).click();
   const pending = Promise.withResolvers();
   state.pending = pending.promise;
   try {
@@ -57,6 +59,13 @@ test('搜索即时查询、旧请求隔离、重置及新增',async({page})=>{
   } finally { pending.resolve(); }
   await expect(page.locator('.dict-row .dict-title')).toHaveText(['设备']);
   expect(state.requests.at(-1)).toMatchObject({dictName:'设备',page:'1'});
+  await page.screenshot({path:out + '/390-light-search.png'});
+  await page.getByRole('button', { name: '收起搜索' }).click();
+  await page.getByRole('button', { name: '展开搜索' }).click();
+  await expect(search).toHaveValue('设备');
+  await page.getByRole('button', { name: '清空搜索' }).click();
+  await expect(page.locator('.dict-row')).toHaveCount(20);
+  expect(state.requests.at(-1)).toEqual({page:'1',pageSize:'20'});
   await search.fill('不存在');
   await expect(page.getByText('没有匹配的字典类型',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'重置筛选',exact:true}).click();
@@ -109,6 +118,7 @@ for(const width of [390,820,1440]) for(const dark of [false,true]) test(`布局 
   await expect(page.locator('.dict-row').first().getByRole('button',{name:'编辑',exact:true})).toHaveCount(0);
   await expect(page.locator('.dict-row').first().getByRole('button',{name:'删除',exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await waitForMotion(page);
   await page.screenshot({path:`${out}/${width}-${dark?'dark':'light'}.png`});
   await page.locator('.dict-row').first().getByRole('button',{name:/更多操作$/}).click();
   await expect(page.getByRole('dialog',{name:'字典类型操作'})).toBeVisible();
@@ -137,7 +147,7 @@ test('单行详情保留完整信息，更多菜单编辑及删除失败恢复',
   await expect.poll(()=>state.changes.length).toBe(1);
   expect(state.changes[0]).toEqual({method:'PUT',id:row(1).id,body:{dictName:'模拟修改'}});
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'查询',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'展开搜索',exact:true})).toBeEnabled();
   await first.getByRole('button',{name:/更多操作$/}).click();
   await page.getByRole('dialog').getByRole('button',{name:'删除',exact:true}).click();
   const confirm=page.getByRole('dialog').last();
@@ -169,7 +179,7 @@ for (const dark of [false,true]) test(`分页等待时名称保持可读 ${dark?
     await scrollPageToBottom(page);
     await expect(page.getByRole('status', { name: '正在加载更多', exact: true })).toBeVisible();
     await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
-    await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '展开搜索', exact: true })).toBeEnabled();
     await expect(page.locator('.dict-row-content').last()).toBeEnabled();
     const during=await page.locator('.dict-row .dict-title').last().evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.dict-row-content')).backgroundColor}));
     fs.writeFileSync(`${out}/pagination-${dark?'dark':'light'}.json`,JSON.stringify({before,during},null,2));

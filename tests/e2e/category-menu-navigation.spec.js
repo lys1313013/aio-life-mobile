@@ -15,7 +15,6 @@ const general = { id: '1508', name: 'exerciseCategoryConfig', path: '/my-hub/exe
 const personal = { id: '1303', name: 'CategoryConfig', path: '/time/my-categories', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
 const adminMenus = [
   ['1304', '/time/category-admin', '时迹分类'],
-  ['1903', '/system/user-dict', '用户字典管理'],
   ['1913', '/system/wardrobe-categories', '衣橱分类'],
 ].map(([id, path, title]) => ({ id, path, meta: { menuId: id, visibleClients: 3, title, hideInMenu: true } }));
 const tracker = { id: '1301', name: 'TimeTracker', path: '/time/time-tracker', meta: { visibleClients: 3, title: '时迹' } };
@@ -33,7 +32,7 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/message/unread-count': ok({ count: 0 }),
     'GET /api/menu/all': menuHandler || ok(menus(admin)),
-    'GET /api/menu/visuals': ok({ menus: admin ? adminMenus.map(row => ({ menuId: row.id, path: row.path, title: row.meta.title })) : [], cards: {} }),
+    'GET /api/menu/visuals': ok({ menus: admin ? [...menus().filter(row => row.path === '/system'), ...adminMenus].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title })) : [], cards: {} }),
     'GET /api/quick-nav/my': ok([]),
     'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? adminMenus : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
     'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
@@ -130,6 +129,7 @@ test('我中管理员分类紧随个人分类，八项直达各自的公共分�
     await button(name).click();
     await expect(page).toHaveURL('/#/pages/admin/index?kind=user-dict&dictType=' + type);
     await expect(page.locator('.admin-dict-heading')).toHaveText(name);
+    await expect(page).toHaveTitle(name);
     await expect(page.getByText('公共' + type, { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: '字典分类' })).toHaveCount(0);
     await button('返回').click();
@@ -142,11 +142,29 @@ test('我中管理员分类紧随个人分类，八项直达各自的公共分�
   await expect(page).toHaveURL(/pages\/categories\/index\?admin=1/);
   await expect(page.getByText('模拟公共时迹分类', { exact: true })).toBeVisible();
 });
+for (const suffix of ['', '&dictType=unknown', '&dictType=constructor']) {
+  test('缺少或非法分类参数只返回管理员分类目录 ' + suffix, async ({ page, apiMock }) => {
+    await setup(page, apiMock);
+    const requests = [];
+    page.on('request', request => {
+      if (request.url().includes('/api/userDict')) requests.push(request.url());
+    });
+    await page.goto('/#/pages/admin/index?kind=user-dict' + suffix);
+    await expect(page).toHaveURL('/#/pages/categories/directory?admin=1');
+    await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类']);
+    expect(requests).toEqual([]);
+  });
+}
 test('管理员目录按服务端授权显示，普通账号直达不能打开', async ({ page, apiMock }) => {
   await setup(page, apiMock, false);
   await page.goto('/#/pages/categories/directory?admin=1');
   await expect(page.getByRole('alert')).toContainText('当前账号没有管理员权限');
   await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
+});
+test('管理员仅有系统管理目录时显示六个公共字典分类', async ({ page, apiMock }) => {
+  await setup(page, apiMock, true, ok([{ id: '1900', path: '/system', meta: { menuId: '1900', title: '系统管理' } }]));
+  await page.goto('/#/pages/categories/directory?admin=1');
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(dictionaries.map(([, name]) => name));
 });
 test('管理员仅有公共时迹权限时不补用户字典和衣橱', async ({ page, apiMock }) => {
   await setup(page, apiMock, true, ok([adminMenus[0]]));

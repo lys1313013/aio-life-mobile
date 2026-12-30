@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
+import DictTypePicker from '../../components/DictTypePicker.uvue';
 import FormActions from '../../components/FormActions.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import ModalMotion from '../../components/ModalMotion.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
 import PageState from '../../components/PageState.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
+import type { SysDictTypeCountVO } from '../../services/api-payload.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
-import AdminSearch from './AdminSearch.uvue';
 
 const props = defineProps<{
   dataMode: boolean; rows: any[]; options: any[]; total: number; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
+  searchDraft: string; type: string; typeCounts: SysDictTypeCountVO[] | null;
   hasMore: boolean; busy: boolean; remove: (row: any) => Promise<unknown>;
 }>();
-const emit = defineEmits(['search', 'edit', 'retry']);
-const keyword = ref(''), type = ref(''), sort = ref('默认'), descending = ref(false), showSort = ref(false);
+const emit = defineEmits(['reset', 'select-type', 'sort', 'edit', 'retry']);
+const sort = ref('默认'), descending = ref(false), showSort = ref(false);
 const selected = ref<any>(null), removing = ref(false);
 const actionBusy = computed(() => props.loading || props.busy || removing.value);
 const objectName = computed(() => props.dataMode ? '字典数据' : '字典类型');
@@ -26,25 +29,38 @@ const menuItems = [
   { key: 'detail', label: '查看详情', icon: 'ant-design:eye-outlined' },
   { key: 'edit', label: '编辑', icon: 'aio:edit-square' },
 ];
-let timer: ReturnType<typeof setTimeout> | undefined;
-// 查询使用类型编码，编辑时才使用类型 ID。展示名允许重复。
-const typeOptions = computed(() => props.options.map(option => ({
-  id: option.type, name: option.label + ' · ' + option.type,
-})));
-const sortFields = computed<Record<string, string>>(() => props.dataMode
-  ? { '展示值': 'dictLabel', '实际值': 'dictValue', '字典名称': 'dictName', '字典类型': 'dictType', '排序': 'sortOrder', '状态': 'isEnabled', '备注': 'remark', '更新时间': 'updateTime' }
-  : { '名称': 'dictName', '标识': 'dictType', '备注': 'remark', '更新时间': 'updateTime' });
-const grouped = computed(() => props.dataMode && !type.value);
-// 只合并相邻的同类型数据，保留全局排序和跨页追加顺序。
-const groups = computed(() => {
-  const result: { id: string; name: string; code: string; items: any[] }[] = [];
-  for (const row of props.rows) {
-    const prev = result[result.length - 1];
-    if (prev && (!grouped.value || prev.code === row.dictType)) prev.items.push(row);
-    else result.push({ id: row.id, name: row.dictName, code: row.dictType, items: [row] });
+const choosingType = ref(false);
+// 查询使用类型编码，编辑时才使用类型 ID。仅重名标签额外显示编码。
+const typeTabs = computed(() => {
+  const labels = new Set<string>(), duplicates = new Set<string>();
+  for (const option of props.options) {
+    if (labels.has(option.label)) duplicates.add(option.label);
+    labels.add(option.label);
   }
-  return result;
+  const counts = new Map<string, number>();
+  for (const item of props.typeCounts || []) {
+    if (typeof item.dictType === 'string' && Number.isSafeInteger(item.count) && item.count >= 0)
+      counts.set(item.dictType, item.count);
+  }
+  return props.options.map(option => ({
+    id: option.type,
+    label: duplicates.has(option.label) ? option.label + ' · ' + option.type : option.label,
+    // 当前页的 total 包含未加载的分页，其他分类只使用本次搜索的汇总。
+    count: props.loaded && option.type === props.type ? props.total
+      : props.typeCounts == null ? null : counts.get(option.type) ?? 0,
+  }));
 });
+const typeIndex = computed(() => typeTabs.value.findIndex(tab => tab.id === props.type));
+const typeOptions = computed(() => props.options.map(option => ({
+  id: option.type, dictLabel: option.label + ' · ' + option.type,
+})));
+function selectType(code: string) {
+  choosingType.value = false;
+  if (code && props.type !== code) emit('select-type', code);
+}
+const sortFields: Record<string, string> = {
+  '名称': 'dictName', '标识': 'dictType', '备注': 'remark', '更新时间': 'updateTime',
+};
 const details = computed(() => {
   const row = selected.value;
   if (!row) return [];
@@ -69,20 +85,13 @@ function shortUpdated(value: unknown) {
   const date = String(value ?? '').match(/^\d{4}-(\d{2}-\d{2})/);
   return date ? date[1] + ' 更新' : '—';
 }
-function search() {
-  clearTimeout(timer);
-  selected.value = null;
-  emit('search', { keyword: keyword.value.trim(), type: type.value, sortField: sortFields.value[sort.value], descending: descending.value });
-}
-function input(value: string) {
-  if (keyword.value === value) return;
-  keyword.value = value;
-  clearTimeout(timer);
-  timer = setTimeout(search, 300);
+function applySort() {
+  emit('sort', sortFields[sort.value], descending.value);
 }
 function reset() {
-  keyword.value = ''; type.value = ''; sort.value = '默认'; descending.value = false;
-  search();
+  sort.value = '默认';
+  descending.value = false;
+  emit('reset');
 }
 function open(row: any, action: string) {
   if (!row || actionBusy.value) return;
@@ -104,36 +113,38 @@ async function removeRow(row: any) {
 function deleteMessage(row: any) {
   return '确定删除“' + title(row) + '”？删除后无法恢复。';
 }
-onUnmounted(() => clearTimeout(timer));
 </script>
 
 <template>
   <view class="ui-page-body">
-    <AdminSearch :label="dataMode ? '展示值' : '字典名称'" :keyword="keyword" :loading="loading" :filtered="!!type || sort !== '默认'" :stack-filter="!!type"
-      @input="input" @search="search" @reset="reset">
-      <template v-if="dataMode" #default>
-        <CategoryField label="字典类型筛选" filter hide-label compact stretch :model-value="type"
-          :options="typeOptions" empty-label="全部类型" @update:model-value="type = $event; search()" />
-      </template>
-    </AdminSearch>
-    <view class="dict-toolbar">
-      <text class="dict-count" :class="themeClass('dict-muted')">{{ loaded ? '共 ' + total + (dataMode ? ' 条' : ' 类') : error ? '加载失败' : '查询中…' }}</text>
+    <view v-if="dataMode && options.length" class="dict-tabs ui-mb-section">
+      <view class="dict-tabs-track">
+        <PagerTabs inline label="字典分类" id-prefix="dict-data-type" :items="typeTabs" :current="typeIndex"
+          @change="selectType(typeTabs[$event].id)" />
+      </view>
+      <MobileButton v-if="options.length > 10" label="字典类型筛选" icon="lucide:chevron-down" variant="ghost" @click="choosingType = true" />
+    </view>
+    <view v-else-if="dataMode && loading && !loaded" class="dict-tabs dict-tabs-loading dict-skeleton ui-mb-section" aria-hidden="true">
+      <view v-for="i in 4" :key="i" class="dict-tab-placeholder" :class="themeClass('dict-placeholder')" />
+    </view>
+    <view v-if="!dataMode" class="dict-toolbar">
+      <text class="dict-count" :class="themeClass('dict-muted')">{{ loaded ? '共 ' + total + ' 类' : error ? '加载失败' : '查询中…' }}</text>
+      <MobileButton v-if="searchDraft || sort !== '默认'" label="重置筛选" icon="lucide:x" variant="ghost" @click="reset" />
       <button hover-class="none" class="dict-sort-trigger" role="button" aria-label="排序设置" :aria-expanded="showSort" @click="showSort = !showSort">
-        <AppIcon name="lucide:list-ordered" :size="18" :color="themePalette().secondaryTextColor" />
+        <AppIcon name="aio:list-check" :size="18" :color="themePalette().secondaryTextColor" />
         <text class="dict-sort-label" :class="themeClass('dict-muted')">{{ sort === '默认' ? '默认排序' : sort + (descending ? '降序' : '升序') }}</text>
       </button>
     </view>
-    <view v-if="showSort" class="ui-toolbar">
-      <CategoryField label="排序" hide-label compact stretch :model-value="sort" @update:model-value="sort = $event; search()" :options="['默认', ...Object.keys(sortFields)]" />
-      <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; search()" />
+    <view v-if="!dataMode && showSort" class="ui-toolbar">
+      <CategoryField label="排序" hide-label compact stretch :model-value="sort" @update:model-value="sort = $event; applySort()" :options="['默认', ...Object.keys(sortFields)]" />
+      <MobileButton :label="descending ? '降序' : '升序'" :icon="descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'" variant="ghost" :disabled="sort === '默认'" @click="descending = !descending; applySort()" />
     </view>
     <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
-      :has-content="loaded" :retain-content="loaded" :empty-text="(keyword || type ? '没有匹配的' : '暂无') + objectName" @retry="emit('retry')">
+      :has-content="loaded" :retain-content="loaded" :empty-text="dataMode && !options.length ? '暂无字典类型' : (searchDraft ? '没有匹配的' : '暂无') + objectName" @retry="emit('retry')">
       <template #loading>
         <view class="dict-list dict-skeleton" role="status" :aria-label="'正在加载' + objectName">
-          <view v-for="n in (grouped ? 2 : 1)" :key="n" class="dict-card" :class="themeClass('dict-card')">
-            <view v-if="grouped" class="dict-group"><view class="dict-skeleton-title" :class="themeClass('dict-placeholder')" /></view>
-            <view v-for="i in (grouped ? 7 : 15)" :key="i" class="dict-skeleton-row">
+          <view class="dict-card" :class="themeClass('dict-card')">
+            <view v-for="i in 15" :key="i" class="dict-skeleton-row">
               <view class="dict-skeleton-name" :class="themeClass('dict-placeholder')" />
               <view class="dict-skeleton-value" :class="themeClass('dict-placeholder')" />
             </view>
@@ -141,12 +152,8 @@ onUnmounted(() => clearTimeout(timer));
         </view>
       </template>
       <view v-if="rows.length" class="dict-list">
-        <view v-for="group in groups" :key="group.id" class="dict-card" :class="themeClass('dict-card')">
-          <view v-if="grouped" class="dict-group">
-            <text class="dict-group-label" :class="themeClass('dict-primary')">{{ group.name || '未关联字典类型' }}</text>
-            <text v-if="group.code" class="dict-group-code" :class="themeClass('dict-muted')">{{ group.code }}</text>
-          </view>
-          <view v-for="(row, index) in group.items" :key="row.id" class="dict-row"
+        <view class="dict-card" :class="themeClass('dict-card')">
+          <view v-for="(row, index) in rows" :key="row.id" class="dict-row"
             :class="index ? ['dict-divider', themeClass('dict-divider')] : []">
             <button hover-class="none" class="dict-row-content" :aria-label="'查看' + title(row) + '详情' + (dataMode ? '，实际值 ' + row.dictValue + '，' + status(row) : '')"
               :disabled="actionBusy" @click="open(row, 'detail')">
@@ -165,6 +172,10 @@ onUnmounted(() => clearTimeout(timer));
         <text v-if="!hasMore" class="dict-end" :class="themeClass('dict-muted')">已全部加载</text>
       </view>
     </PageState>
+    <ModalMotion>
+      <DictTypePicker v-if="choosingType" label="字典类型筛选" filter :types="typeOptions" :selected-id="type"
+        @select="selectType" @close="choosingType = false" />
+    </ModalMotion>
     <ModalMotion>
       <AdaptiveModal v-if="selected" :label="dialogName + '详情'" :busy="actionBusy" :content-key="selected.id" @close="selected = null">
         <text class="dict-detail-title" :class="themeClass('dict-primary')">{{ title(selected) }}</text>
@@ -197,8 +208,11 @@ onUnmounted(() => clearTimeout(timer));
 @use '../../styles/status-tag' as tag;
 @use '../../styles/skeleton' as skeleton;
 
-.dict-toolbar, .dict-group, .dict-row, .dict-skeleton-row { flex-direction: row; align-items: center; }
-.dict-toolbar { justify-content: space-between; }
+.dict-tabs, .dict-toolbar, .dict-row, .dict-skeleton-row { flex-direction: row; align-items: center; }
+.dict-tabs-track { flex: 1; min-width: 0; }
+.dict-tabs-loading { height: $space-controlMin; gap: $space-section; }
+.dict-tab-placeholder { @include skeleton.shape; flex: 1; max-width: $space-modalActionMin; height: type-line('label'); }
+.dict-count { flex: 1; min-width: 0; }
 .dict-count, .dict-sort-label, .dict-end { @include type-style('caption'); color: $theme-text-secondary-light; }
 .dict-sort-trigger, .dict-row-content {
   display: flex;
@@ -217,15 +231,6 @@ onUnmounted(() => clearTimeout(timer));
 .dict-list { gap: $space-section; }
 .dict-card { border-radius: 16px; background-color: $theme-surface-light; padding-left: $space-card; }
 .dict-card-dark { background-color: $theme-surface-dark; }
-.dict-group {
-  justify-content: space-between;
-  gap: $space-inline;
-  min-height: $space-controlMin;
-  padding: $space-card $space-card $space-detail 0;
-  box-sizing: border-box;
-}
-.dict-group-label { @include type-style('card-title'); color: $theme-navigation-light; min-width: 0; overflow-wrap: anywhere; }
-.dict-group-code { @include type-style('caption'); color: $theme-text-secondary-light; max-width: 60%; overflow-wrap: anywhere; text-align: right; }
 .dict-divider { border-top: $space-hairline solid rgba($theme-navigation-light, .07); }
 .dict-divider-dark { border-top-color: rgba($theme-navigation-dark, .07); }
 .dict-row-content { flex: 1; min-width: 0; gap: $space-inline; text-align: left; }
@@ -250,8 +255,7 @@ onUnmounted(() => clearTimeout(timer));
 .dict-muted-dark { color: $theme-text-secondary-dark; }
 .dict-skeleton { @include skeleton.pulse; }
 .dict-skeleton-row { min-height: $space-controlMin + $space-hairline; justify-content: space-between; padding-right: $space-card; }
-.dict-skeleton-title, .dict-skeleton-name, .dict-skeleton-value { @include skeleton.shape; height: type-line('caption') - $space-detail; }
-.dict-skeleton-title { width: 32%; }
+.dict-skeleton-name, .dict-skeleton-value { @include skeleton.shape; height: type-line('caption') - $space-detail; }
 .dict-skeleton-name { width: 24%; }
 .dict-skeleton-value { width: 18%; }
 .dict-placeholder-dark { @include skeleton.dark; }

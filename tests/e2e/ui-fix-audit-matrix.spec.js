@@ -4,7 +4,7 @@ const path = require('node:path');
 const { setup: recordsSetup, openWardrobeCategories } = require('./qa-records-fixtures');
 const { start: domainStart } = require('./qa-domains-ui');
 const { setup: platformSetup, admin } = require('./qa-platform-fixtures');
-const { userDictionaryURL } = require('./profile-navigation');
+const { adminDeviceCategoryURL } = require('./profile-navigation');
 const { setupMapFixture } = require('./footprint-map-fixture.cjs');
 const { waitForMotion } = require('./support/motion');
 const { waitForAuditContent } = require('./support/audit');
@@ -276,7 +276,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     const audit = evidence(page, info);
     await platformSetup(page, true);
     if (kind === 'user-dict') {
-      await page.goto(userDictionaryURL);
+      await page.goto(adminDeviceCategoryURL);
     } else {
       await page.goto('/#/pages/admin/directory');
       await page.getByRole('button', { name: title, exact: true }).click();

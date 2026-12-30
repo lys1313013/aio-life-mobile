@@ -5,6 +5,7 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import ExerciseMinuteSwitch from '../../components/ExerciseMinuteSwitch.uvue';
 import { exerciseMinutePatch, measuresMinutes } from '../../services/exercise-minutes.ts';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
+import type { SysDictTypeCountVO } from '../../services/api-payload.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import { isRequired } from '../../services/form-required.ts';
 import MenuManager from './components/MenuManager.uvue';
@@ -73,6 +74,7 @@ const minuteHelpOpen = ref(false);
 const dictPanel = ref<any>(null), dictDragging = ref(false), dictWorking = ref(false), dictScrollTop = ref(0);
 const spec = computed(() => specs[kind.value]);
 const category = ref<keyof typeof categoryTitles | null>(null);
+const missingCategory = computed(() => kind.value === 'user-dict' && !category.value);
 const pageTitle = computed(() => category.value ? categoryTitles[category.value] : spec.value.title);
 const rows = ref<any[]>([]),
   options = ref<any[]>([]),
@@ -95,11 +97,20 @@ const error = ref(''),
   busyId = ref(''),
   keyword = ref(''),
   userSearchDraft = ref(''),
+  dictSearchDraft = ref(''),
   typeFilter = ref(''),
   statusFilter = ref(''),
   startDate = ref(''),
   endDate = ref('');
+const dictCounts = ref<SysDictTypeCountVO[] | null>(null);
 const dictSort = ref<{ sortField?: string; descending?: boolean }>({});
+const dictSortOpen = ref(false);
+const dataSortOptions = [
+  { id: 'dictLabel', name: '展示值' }, { id: 'dictValue', name: '实际值' },
+  { id: 'dictName', name: '字典名称' }, { id: 'dictType', name: '字典类型' },
+  { id: 'sortOrder', name: '排序' }, { id: 'isEnabled', name: '状态' },
+  { id: 'remark', name: '备注' }, { id: 'updateTime', name: '更新时间' },
+];
 const opened = ref(false),
   original = ref<any>(null),
   form = ref<any>({}),
@@ -175,6 +186,7 @@ onLoad((params) => {
   if (kind.value === 'user-dict' && typeof params?.dictType === 'string' && Object.hasOwn(categoryTitles, params.dictType)) {
     category.value = params.dictType as keyof typeof categoryTitles;
     typeFilter.value = category.value;
+    uni.setNavigationBarTitle({ title: pageTitle.value });
   }
 });
 watch(() => session.token, () => {
@@ -184,6 +196,10 @@ watch(() => session.token, () => {
   cancelListRequest();
   resetList();
   options.value = [];
+  dictCounts.value = null;
+  dictSortOpen.value = false;
+  dictSort.value = {};
+  dictSearchDraft.value = '';
   dictParent.value = null;
   busyId.value = ''; opened.value = false; saving.value = false;
 }, { flush: 'sync' });
@@ -207,6 +223,10 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
+  if (missingCategory.value) {
+    uni.redirectTo({ url: '/pages/categories/directory?admin=1' });
+    return;
+  }
   if (resumeQuery) {
     resumeQuery = false;
     void load();
@@ -227,13 +247,33 @@ function resetList() {
   error.value = '';
   moreError.value = '';
 }
+function applyDictFilters(type = typeFilter.value, order = dictSort.value) {
+  searchDictionary({ type, keyword: dictSearchDraft.value.trim(), ...order });
+}
+function sortDictionary(sortField?: string, descending = false) {
+  applyDictFilters(typeFilter.value, sortField ? { sortField, descending } : {});
+}
+function resetDictionary() {
+  dictSearchDraft.value = '';
+  dictSortOpen.value = false;
+  sortDictionary();
+}
+watch(dictSearchDraft, (draft, _, onCleanup) => {
+  if (draft.trim() === keyword.value) return;
+  const timer = setTimeout(() => {
+    // 切换分类或排序可能已带上最新搜索词。
+    if (draft.trim() !== keyword.value && active && authorized.value) applyDictFilters();
+  }, 300);
+  onCleanup(() => clearTimeout(timer));
+});
 function searchDictionary(value) {
   const previous = JSON.stringify(filters());
   dictParent.value = value.parent || null;
   dictSort.value = value.sortField ? { sortField: value.sortField, descending: value.descending } : {};
+  if (kind.value === 'dict-data' && keyword.value !== value.keyword) dictCounts.value = null;
   keyword.value = value.keyword;
-  typeFilter.value = value.type;
   if (kind.value === 'user-dict') statusFilter.value = value.isEnabled;
+  else typeFilter.value = value.type;
   if (JSON.stringify(filters()) !== previous) resetList();
   load();
 }
@@ -265,7 +305,7 @@ function loadMore() {
   if (!moreError.value) void load('more');
 }
 async function load(mode: ListRequest = 'load') {
-  if (kind.value === 'user-dict' && (dictDragging.value || dictWorking.value || busyId.value)) return;
+  if (kind.value === 'user-dict' && (!category.value || dictDragging.value || dictWorking.value || busyId.value)) return;
   const more = mode === 'more';
   if (more && (listRequest.value || error.value || !hasMore.value || !authorized.value)) return;
   if (mode === 'refresh' && loading.value) {
@@ -287,9 +327,24 @@ async function load(mode: ListRequest = 'load') {
     if (kind.value === 'user-dict' && !options.value.length) {
       const types = await adminOptions(kind.value);
       if (!active || !task.isCurrent(generation) || token !== session.token) return;
-      if (category.value && !types.some(type => type.value === category.value)) throw Error('分类类型不可用');
+      if (!types.some(type => type.value === category.value)) throw Error('分类类型不可用');
       options.value = types;
-      if (!typeFilter.value) typeFilter.value = types[0]?.value || '';
+    }
+    // 字典数据始终属于一个真实类型，先确定编码，避免首屏或重置时发出无类型的查询。
+    if (kind.value === 'dict-data' && (!options.value.length || mode === 'refresh')) {
+      const types = await adminOptions(kind.value);
+      if (!active || !task.isCurrent(generation) || token !== session.token) return;
+      options.value = types;
+      if (!types.some(option => option.type === typeFilter.value)) {
+        typeFilter.value = types[0]?.type || '';
+        resetList();
+      }
+      if (!typeFilter.value) {
+        dictCounts.value = [];
+        page.value = 1;
+        pageEnded.value = true;
+        return;
+      }
     }
     const [result, loadedOptions] = await Promise.all([
       queryAdmin(kind.value, { ...filters(), page: nextPage, pageSize: 20 }),
@@ -304,6 +359,7 @@ async function load(mode: ListRequest = 'load') {
       total.value = result.total;
       page.value = nextPage;
       options.value = loadedOptions;
+      if (!more && kind.value === 'dict-data') dictCounts.value = result.typeCounts;
       if (!more) selected.value = [];
       for (const row of rows.value)
         if (kind.value === 'config' && configValues.value[row.configKey] === undefined)
@@ -631,7 +687,7 @@ async function download() {
 }
 </script>
 <template>
-  <view class="admin-page">
+  <view v-if="!missingCategory" class="admin-page">
     <PageSearch v-if="kind === 'users'" v-model="userSearchDraft" :title="spec.title" label="搜索用户名或昵称"
       back manual clearable :enabled="authorized" :active="!!keyword" :loading="loading"
       :actions-min-width="authorized ? spacing.controlMin : 0"
@@ -640,16 +696,28 @@ async function download() {
         <MobileButton prevent-repeat navigation label="新增" icon="lucide:plus" variant="ghost" :disabled="loading || !!busyId" @click="edit()" />
       </template>
     </PageSearch>
+    <PageSearch v-else-if="kind === 'dict-data' || kind === 'dict-types'" v-model="dictSearchDraft" :title="spec.title"
+      :label="kind === 'dict-data' ? '搜索展示值' : '搜索字典名称'"
+      back clearable :enabled="authorized" :actions-min-width="authorized ? spacing.controlMin * (kind === 'dict-data' ? 2 : 1) : 0"
+      :content-min-width="spacing.controlMin * 2" @back="uni.navigateBack()">
+      <template v-if="authorized" #trailing-actions>
+        <MobileButton v-if="kind === 'dict-data'" navigation label="排序设置" icon="aio:list-check" variant="ghost"
+          :aria-expanded="dictSortOpen" :icon-color="dictSortOpen || dictSort.sortField ? themePalette().accentColor : undefined"
+          @click="dictSortOpen = !dictSortOpen" />
+        <MobileButton prevent-repeat navigation label="新增" icon="lucide:plus" variant="ghost"
+          :disabled="loading || !!busyId || (kind === 'dict-data' && !options.length)" @click="edit()" />
+      </template>
+    </PageSearch>
     <PageHeader v-else-if="kind !== 'menus'" :title="pageTitle" :local-title="!!category" back
       :actions-min-width="authorized && kind === 'feedback' ? spacing.controlMin : 0" @back="uni.navigateBack()">
       <template v-if="authorized && kind === 'feedback'" #actions>
         <FilterTrigger navigation label="筛选反馈管理" :open="feedbackFiltersOpen" :active="!!(keyword || typeFilter || statusFilter)" @click="openFeedbackFilters" />
       </template>
-      <template v-if="['dict-data', 'dict-types', 'user-dict'].includes(kind)" #default>
+      <template v-if="kind === 'user-dict'" #default>
         <text class="admin-dict-heading" :class="themeClass('admin-dict-heading')">{{ pageTitle }}</text>
         <MobileButton prevent-repeat navigation v-if="authorized" label="新增" icon="lucide:plus" variant="ghost"
           :icon-color="category ? themePalette().accentColor : undefined"
-          :disabled="loading || !!busyId || dictWorking || dictDragging" @click="edit()" />
+          :disabled="loading || !!busyId || dictWorking || dictDragging || (kind === 'user-dict' && !options.length)" @click="edit()" />
       </template>
     </PageHeader>
     <MobilePage
@@ -662,8 +730,16 @@ async function download() {
       @refresh="load('refresh')"
       @reachbottom="loadMore"
     >
-      <template v-if="kind === 'menus'" #header>
-        <PageHeader :title="pageTitle" back in-header-slot @back="uni.navigateBack()"
+      <template #header>
+        <view v-if="kind === 'dict-data' && authorized && dictSortOpen" class="dict-data-sort ui-row ui-header-inset">
+          <CategoryField label="排序" hide-label compact stretch empty-label="默认" :options="dataSortOptions"
+            :model-value="dictSort.sortField || ''" @update:model-value="sortDictionary($event, !!dictSort.descending)" />
+          <MobileButton :label="dictSort.descending ? '降序' : '升序'" variant="ghost" :disabled="!dictSort.sortField"
+            :icon="dictSort.descending ? 'ant-design:arrow-down-outlined' : 'ant-design:arrow-up-outlined'"
+            @click="sortDictionary(dictSort.sortField, !dictSort.descending)" />
+          <MobileButton v-if="dictSearchDraft || dictSort.sortField" label="重置筛选" icon="lucide:x" variant="ghost" @click="resetDictionary" />
+        </view>
+        <PageHeader v-else-if="kind === 'menus'" :title="pageTitle" back in-header-slot @back="uni.navigateBack()"
           :content-min-width="spacing.controlMin * 2" :actions-min-width="authorized ? spacing.controlMin * 3 : 0">
           <template v-if="authorized" #actions>
             <MobileButton label="检查图标" variant="ghost" @click="iconAuditOpen = true" />
@@ -675,16 +751,16 @@ async function download() {
       <UserPanel v-else-if="kind === 'users'" :rows="rows" :total="total" :filtered="!!keyword"
         :loading="loading" :loaded="loaded" :error="error" :busy="saving || !!busyId" :remove="remove"
         @edit="edit" @retry="load()" />
-      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :fixed-type="!!category" :parent="dictParent"
+      <UserDictPanel v-else-if="kind === 'user-dict'" ref="dictPanel" :parent="dictParent"
         :rows="rows" :options="options" :total="total" :type="typeFilter"
         :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error"
         :busy="saving || opened || !!busyId" :busy-id="busyId" :remove="remove" :reorder="sortUserDict"
         @update:rows="updateDictRows" @search="searchDictionary" @edit="edit" @retry="load()"
         @dragging="dictDragging = $event" @working="dictWorking = $event" @scroll-top="dictScrollTop = $event" />
       <DictListPanel v-else-if="kind === 'dict-data' || kind === 'dict-types'" :data-mode="kind === 'dict-data'"
-        :rows="rows" :options="options" :total="total"
+        :rows="rows" :options="options" :total="total" :type="typeFilter" :type-counts="dictCounts" :search-draft="dictSearchDraft"
         :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error" :has-more="hasMore" :busy="!!busyId" :remove="remove"
-        @search="searchDictionary" @edit="edit" @retry="load()" />
+        @select-type="applyDictFilters($event)" @sort="sortDictionary" @reset="resetDictionary" @edit="edit" @retry="load()" />
       <AccessLogPanel v-else-if="isLog" :operation="kind === 'operation'" :rows="rows"
         :loading="loading" :loaded="loaded" :refreshing="refreshing" :error="error" :exporting="exporting"
         @search="searchLogs" @retry="load()" @export="download" />
@@ -822,7 +898,7 @@ async function download() {
     <ModalMotion><IconAudit v-if="authorized && kind === 'menus' && iconAuditOpen" @close="iconAuditOpen = false" /></ModalMotion>
     <ModalMotion><AdaptiveModal ref="modalMotion0"
       v-if="opened"
-      :label="spec.title"
+      :label="pageTitle"
       :busy="saving"
       :content-key="editorError + ':' + menuAdvanced + ':' + minuteHelpOpen"
       @close="opened = false"
@@ -945,6 +1021,15 @@ async function download() {
 @use '../../styles/skeleton';
 @include type-utilities('body');
 
+// 导航背景向下渐隐一个页面边距，排序框从渐变下沿开始。
+.dict-data-sort {
+  width: 100%;
+  max-width: $space-contentMax;
+  align-self: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  padding-top: $space-page;
+}
 .admin-dict-heading { @include type-style('title'); flex: 1; min-width: 0; color: #242428; }
 .admin-dict-heading-dark { color: #eeeeef; }
 .admin-page {

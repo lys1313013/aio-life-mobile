@@ -25,7 +25,7 @@ async function click(p,n){
   await waitForMotion(p);
  }
 }
-const { createProfileNavigation, settingsProfileEntries, userDictionaryURL } = require('./profile-navigation');
+const { createProfileNavigation, settingsProfileEntries, adminDeviceCategoryURL } = require('./profile-navigation');
 const { openProfileEntry, back } = createProfileNavigation(click);
 
 async function shot(p, n) {
@@ -69,7 +69,7 @@ for(const [entry,key,action] of [['基本设置','settings',null],['账号绑定
   await shot(p, '390-light-admin-directory');
   for (const [kind, , title] of admin) {
     await p.emulateMedia({ colorScheme: i++ % 2 ? 'dark' : 'light' });
-    if (kind === 'user-dict') await p.goto(userDictionaryURL);
+    if (kind === 'user-dict') await p.goto(adminDeviceCategoryURL);
     else await click(p, title);
     if (kind === 'feedback') {
       await expect(p.getByRole('button', { name: '选择反馈', exact: true })).toBeVisible();

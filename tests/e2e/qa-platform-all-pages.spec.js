@@ -41,8 +41,8 @@ async function shot(page, name) {
   }
 }
 async function click(page,name){
- // 独立字典页仍用于检查完整类型切换，按分类直达另由 category-menu-navigation 覆盖。
- if (name === '用户字典管理' && page.url().endsWith('/pages/admin/directory')) return page.goto(userDictionaryURL);
+ // 公共分类不在管理目录中展示，使用设备分类验证共用的管理操作。
+ if (name === '设备分类' && page.url().endsWith('/pages/admin/directory')) return page.goto(adminDeviceCategoryURL);
  if ((name === 'API Key' || settingsProfileEntries.includes(name)) && page.url().includes('/pages/profile/index')) return openProfileEntry(page, name);
  if (page.url().includes('/pages/mcp/api-keys')) {
   name = ({ '新增': '创建 API Key', '删除': '删除 API Key', '保存': '创建' })[name] || name;
@@ -65,7 +65,7 @@ async function click(page,name){
   await waitForMotion(page);
  }
 }
-const { retainedProfilePages, createProfileNavigation, settingsProfileEntries, userDictionaryURL } = require('./profile-navigation');
+const { retainedProfilePages, createProfileNavigation, settingsProfileEntries, adminDeviceCategoryURL } = require('./profile-navigation');
 const { openProfileEntry, back } = createProfileNavigation(click);
 async function profileEntries(page, width, theme, entries) {
   for (const [entry, action] of entries) {
@@ -344,17 +344,22 @@ expect(errors).toEqual([]);
 });
 test('390补漏：管理深层picker逐个开关',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
-await openProfileEntry(page,'管理与配置');for(const [kind,title,fields] of [['users','用户中心',['角色']],['menus','菜单管理',['父菜单']],['dict-data','字典数据',['字典类型']],['user-dict','用户字典管理',['字典类型','状态','只读']]]){await click(page,title);await click(page,kind==='menus'?'编辑模拟菜单':kind==='user-dict'?'编辑模拟字典值，排序 0，启用':'编辑');for(const field of fields)await nativePicker(page,page.getByRole('dialog').locator(`[aria-label="${field}"]`),`admin-${kind}-${field}`);await dismissModal(page);await back(page);}
+await openProfileEntry(page,'管理与配置');for(const [kind,title,fields] of [['users','用户中心',['角色']],['menus','菜单管理',['父菜单']],['dict-data','字典数据',['字典类型']],['user-dict','设备分类',['字典类型','状态','只读']]]){await click(page,title);await click(page,kind==='menus'?'编辑模拟菜单':kind==='user-dict'?'编辑模拟字典值，排序 0，启用':'编辑');for(const field of fields)await nativePicker(page,page.getByRole('dialog').locator(`[aria-label="${field}"]`),`admin-${kind}-${field}`);await dismissModal(page);await back(page);}
 expect(errors).toEqual([]);
 });
 test('390补漏：筛选深层picker逐个开关',async({page})=>{
 await page.setViewportSize({width:390,height:900});const errors=[];page.on('pageerror',e=>errors.push(e.message));await setup(page,true);await page.locator('uni-tabbar').getByText('我',{exact:true}).click();
 await openProfileEntry(page,'管理与配置');
-for (const [title, fields] of [['字典数据', ['字典类型筛选', '排序']], ['用户字典管理', ['状态筛选']], ['反馈管理', ['类型', '状态']]]) {
+for (const [title, fields] of [['字典数据', ['排序']], ['设备分类', ['状态筛选']], ['反馈管理', ['类型', '状态']]]) {
   await click(page, title);
-  if (title === '用户字典管理') {
+  if (title === '字典数据') {
     const tabs = page.getByRole('group', { name: '字典分类', exact: true });
     await expect(tabs.getByRole('button', { name: '模拟字典', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(tabs.getByRole('button', { name: '全部', exact: true })).toHaveCount(0);
+  }
+  if (title === '设备分类') {
+    await expect(page.locator('.admin-dict-heading')).toHaveText('设备分类');
+    await expect(page.getByRole('group', { name: '字典分类' })).toHaveCount(0);
   }
   if (title === '反馈管理') await click(page, '筛选反馈管理');
   for (const field of fields) {

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AdminSearch from './AdminSearch.uvue';
-import PagerTabs from '../../components/PagerTabs.uvue';
 import CategoryField from '../../components/CategoryField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import PageState from '../../components/PageState.uvue';
@@ -10,7 +9,7 @@ import UserDictRow from './UserDictRow.uvue';
 import { useUserDictOrder } from './services/use-user-dict-order.ts';
 import { isDark } from '../../services/theme.ts';
 const props = defineProps<{
-  fixedType?: boolean; parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
+  parent?: any; rows: any[]; options: any[]; total: number; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
   busy: boolean; busyId: string; type: string;
   remove: (row: any) => Promise<unknown>;
   reorder: (row: any, target: any, delta: number) => Promise<any>;
@@ -23,31 +22,26 @@ const order = useUserDictOrder({ rows: rowsModel, disabled: () => props.loading 
 const { dragging, saving } = order;
 const locked = computed(() => props.busy || !!dragging.value || !!saving.value);
 const selectedType = computed(() => props.options.find(item => item.value === props.type));
-const selectedTypeIndex = computed(() => props.options.findIndex(item => item.value === props.type));
 watch(dragging, value => emit('dragging', !!value));
 watch(saving, value => emit('working', !!value));
 watch(order.scrollTop, value => emit('scrollTop', value));
 watch(() => props.loading, value => {
   if (value) { order.reset(); revealed.value = ''; }
 });
-function search(type = props.type, parent = props.parent) {
+function search(parent = props.parent) {
   clearTimeout(timer);
   if (locked.value) return;
   order.reset(); revealed.value = '';
-  emit('search', { parent, keyword: keyword.value.trim(), type, isEnabled: status.value });
+  emit('search', { parent, keyword: keyword.value.trim(), isEnabled: status.value });
 }
 function input(value: string) {
   keyword.value = value; clearTimeout(timer);
   timer = setTimeout(() => search(), 300);
 }
-function selectType(type: string) {
-  if (type === props.type || locked.value) return;
-  search(type, null);
-}
 function openLevel(parent: any) {
   keyword.value = '';
   status.value = '';
-  search(props.type, parent);
+  search(parent);
 }
 const statusOptions = [{ id: '1', name: '启用' }, { id: '0', name: '禁用' }];
 function resetFilters() { keyword.value = ''; status.value = ''; search(); }
@@ -57,11 +51,6 @@ defineExpose({ cancel, scrolled: order.scrolled });
 </script>
 <template>
   <view class="user-dict-panel ui-page-body" :class="{ 'user-dict-panel-dark': isDark }">
-    <PagerTabs inline
-      v-if="!fixedType && options.length" :items="options" :current="selectedTypeIndex"
-      label="字典分类" id-prefix="user-dict-type"
-      :disabled="locked" @change="selectType(options[$event].value)"
-    />
     <MobileButton v-if="parent" :label="'‹ 一级分类 / ' + parent.dictLabel" variant="ghost" :disabled="locked" @click="openLevel(null)" />
     <AdminSearch label="字典名称" :keyword="keyword" :loading="loading" :filtered="!!status" :disabled="locked"
       @input="input" @search="search()" @reset="resetFilters">
