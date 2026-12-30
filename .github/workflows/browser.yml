@@ -1,30 +1,14 @@
 name: Browser regression
-run-name: Browser regression · ${{ github.event.workflow_run.head_sha || github.sha }}
 on:
   workflow_call:
-  # 仅主分支推送的扩展验证独立出结果。PR 不通过 workflow_run 检出外部代码。
-  workflow_run:
-    workflows: [Validate]
-    branches: [main]
-    types: [completed]
 
 permissions:
   contents: read
   actions: read
 
-env:
-  SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-  SOURCE_RUN: ${{ github.event.workflow_run.id || github.run_id }}
-
 jobs:
   plan:
     name: Browser test selection
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       github.event.workflow_run.head_branch == 'main' &&
-       contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -32,93 +16,45 @@ jobs:
       filters: ${{ steps.select.outputs.filters }}
       version: ${{ steps.select.outputs.version }}
       counts: ${{ steps.select.outputs.counts }}
-      before: ${{ steps.select.outputs.before }}
+      before: ${{ steps.base.outputs.sha }}
+      previous: ${{ steps.base.outputs.run }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name != 'workflow_run'
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: github.event_name != 'workflow_run'
         with:
           node-version: 22.23.4
           cache: npm
-      - name: Find previous browser plan
+      - name: Find previous comparable run
         id: base
-        if: github.event_name == 'push' && !github.event.forced
+        if: github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced)
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE_SHA: ${{ github.event.before }}
         run: node scripts/ci-e2e.cjs --base
       - name: Collect tests and plan shards
-        if: github.event_name != 'workflow_run'
+        id: select
         env:
-          BEFORE_SHA: ${{ steps.base.outputs.sha }}
+          BEFORE_SHA: ${{ steps.base.outputs.sha || github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          FORCE_PUSH: ${{ github.event.forced }}
         run: |
           npm ci --prefer-offline
-          mkdir -p "$RUNNER_TEMP/browser-plan"
           npx --no-install playwright test --list --reporter=json > "$RUNNER_TEMP/tests.json"
-          node scripts/ci-e2e.cjs "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/browser-plan/plan.json"
+          node scripts/ci-e2e.cjs "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/plan.json"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
         with:
-          name: browser-plan-${{ env.SOURCE_SHA }}
-          path: ${{ runner.temp }}/browser-plan/plan.json
+          name: browser-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/plan.json
           retention-days: 7
           if-no-files-found: error
           overwrite: true
-      - name: Check upstream H5 build
-        id: build
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "H5 build") | .conclusion')
-          test -n "$result"
-          if [[ "$result" != success ]]; then
-            echo "unavailable=true" >> "$GITHUB_OUTPUT"
-            echo "H5 构建未成功，无法运行扩展回归。请查看 Validate 的 H5 build。" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/download-artifact@v4
-        if: github.event_name == 'workflow_run' && !steps.build.outputs.unavailable
-        with:
-          name: browser-plan-${{ env.SOURCE_SHA }}
-          path: ${{ runner.temp }}/browser-plan
-          run-id: ${{ env.SOURCE_RUN }}
-          github-token: ${{ github.token }}
-      - name: Select this run's tests
-        id: select
-        if: ${{ !steps.build.outputs.unavailable }}
-        run: |
-          set -euo pipefail
-          plan="$RUNNER_TEMP/browser-plan/plan.json"
-          jq -e --arg sha "$SOURCE_SHA" '.sha == $sha and (.version | test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$plan" > /dev/null
-          case "$GITHUB_EVENT_NAME" in
-            push)         select='.suite == "core"' ;;
-            workflow_run) select='.suite != "core"' ;;
-            *)            select='true' ;;
-          esac
-          matrix=$(jq -c ".jobs | map(select($select))" "$plan")
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "filters=$(jq -c .filters "$plan")" >> "$GITHUB_OUTPUT"
-          echo "version=$(jq -r .version "$plan")" >> "$GITHUB_OUTPUT"
-          echo "counts=$(jq -c .counts "$plan")" >> "$GITHUB_OUTPUT"
-          echo "before=$(jq -r '.before // empty' "$plan")" >> "$GITHUB_OUTPUT"
-          echo "[Validate · $SOURCE_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN)" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '.reason' "$plan" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$matrix" == '[]' ]]; then
-            echo "该范围已由核心用例覆盖，无扩展分片。" >> "$GITHUB_STEP_SUMMARY"
-          else
-            jq -r --argjson jobs "$matrix" '.counts as $counts | $jobs | group_by(.suite)[] |
-              "- \(.[0].suite) · \($counts[.[0].suite]) 条 · \(length) 个分片"' "$plan" >> "$GITHUB_STEP_SUMMARY"
-          fi
 
   test:
     name: Browser regression (${{ matrix.suite }} ${{ matrix.shard }}/${{ matrix.total }})
     needs: plan
-    if: needs.plan.outputs.matrix && needs.plan.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.plan.outputs.version }}-noble
@@ -126,14 +62,12 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # 独立回归开始时镜像已结束，PR 和手动运行保留一个并发位置给镜像任务。
-      max-parallel: ${{ github.event_name == 'workflow_run' && 20 || 19 }}
+      max-parallel: 19
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -142,23 +76,21 @@ jobs:
       - run: npm ci --prefer-offline
       - uses: actions/download-artifact@v4
         with:
-          name: h5-${{ env.SOURCE_SHA }}
+          name: h5-${{ github.sha }}
           path: dist/build/h5/
-          run-id: ${{ env.SOURCE_RUN }}
-          github-token: ${{ github.event_name == 'workflow_run' && github.token || '' }}
       - name: Run browser regression
         env:
           AIO_E2E_PREBUILT: '1'
           PLAYWRIGHT_WORKERS: '2'
           SUITE: ${{ matrix.suite }}
           FILTER: ${{ fromJSON(needs.plan.outputs.filters)[matrix.suite] }}
-          SHARD: ${{ matrix.shard }}/${{ matrix.total }}
+          AIO_E2E_SHARD: ${{ matrix.shard }}/${{ matrix.total }}
         run: |
           if [ "$SUITE" = core ]; then
             npm run test:e2e -- --grep '@core\b'
           else
             test -n "$FILTER"
-            npm run test:e2e -- "$FILTER" --grep-invert '@core\b' --shard="$SHARD"
+            npm run test:e2e -- "$FILTER" --grep-invert '@core\b' --shard="$AIO_E2E_SHARD"
           fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -169,20 +101,23 @@ jobs:
           retention-days: 7
           overwrite: true
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (failure() || matrix.suite == 'audit' || github.event_name == 'workflow_dispatch') }}
         with:
           name: playwright-${{ matrix.suite }}-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
             artifacts/e2e-diagnostics/
+            artifacts/spacing-audit/
+            artifacts/web-parity*/
+            artifacts/ui-fixes-*/screenshots/
           retention-days: 7
           overwrite: true
 
   summary:
     name: Browser regression summary
     needs: [plan, test]
-    if: ${{ !cancelled() && needs.plan.outputs.matrix && needs.plan.outputs.matrix != '[]' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -190,30 +125,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: summary-*
           path: ${{ runner.temp }}/summaries
-      - name: Find comparable results for the previous push
-        if: env.BEFORE_SHA != ''
+      - name: Download comparable results
+        if: needs.plan.outputs.previous != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIOUS_RUN: ${{ needs.plan.outputs.previous }}
         run: |
-          # 历史只用于辅助诊断，过期或未完成时仍严格核对本次全部分片。
-          [[ "$BEFORE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          # 只对比同一事件的完整结果。历史附件过期不影响当前覆盖检查。
           name="outcomes-$GITHUB_EVENT_NAME-$BEFORE_SHA"
-          if run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
-            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and
-              .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty') &&
-            [[ -n "$run" ]] &&
-            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/prior-results" &&
+          if gh run download "$PREVIOUS_RUN" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/prior-results" &&
             jq -e 'type == "object" and all(.[]; type == "string")' "$RUNNER_TEMP/prior-results/outcomes.json" >/dev/null; then
             mkdir -p "$RUNNER_TEMP/previous"
             cp "$RUNNER_TEMP/prior-results/outcomes.json" "$RUNNER_TEMP/previous/"
           else
-            echo "上次同层结果不可用，仅汇总本次运行。" >> "$GITHUB_STEP_SUMMARY"
+            echo "上次结果不可用，仅汇总本次运行。" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Check coverage and combine failures
         env:
@@ -221,9 +151,17 @@ jobs:
           BROWSER_COUNTS: ${{ needs.plan.outputs.counts }}
         run: node scripts/e2e-summary-reporter.cjs "$RUNNER_TEMP/summaries" "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_run') }}
+        if: failure()
         with:
-          name: outcomes-${{ github.event_name }}-${{ env.SOURCE_SHA }}
+          name: browser-failures
+          path: ${{ runner.temp }}/combined/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        with:
+          name: outcomes-${{ github.event_name }}-${{ github.sha }}
           path: ${{ runner.temp }}/outcomes.json
           if-no-files-found: ignore
           retention-days: 7

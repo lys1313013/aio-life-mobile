@@ -46,7 +46,7 @@ H5 生产部署默认使用同源 `/api`，LeetCode 页面也通过业务后端�
 
 [CI](.github/workflows/ci.yml) 在单元测试、H5 构建和微信包体检查通过后，用 `dist/build/h5/` 构建 [Nginx 镜像](Dockerfile)。容器健康、首页、图标和缺失资源检查通过后，向 `main` 推送或在 GitHub Actions 的 `Validate` 中手动运行 `main` 默认会发布 `aio-life-mobile:latest`。发布前只做完整验证时勾选 `verify_only`，仍会检查本地镜像。旧提交、PR、其他分支和 fork 均不发布。服务器更新单独执行。
 
-每次推送的 `Validate` 都跑核心浏览器用例。结束后，[Browser regression](.github/workflows/browser.yml) 按改动范围独立报告扩展回归。PR 和手动运行在 `Validate` 内跑完整回归。所有分片复用对应提交的同一次 H5 构建。浏览器测试与镜像任务没有发布依赖，失败不会回退镜像。确认发布结果时查看 `H5 runtime image` 的运行摘要。
+每次分支推送和 PR 都会跑核心浏览器用例，普通回归按变更范围选测。北京时间每天 03:17 单独执行全页巡检，只构建 H5，不发布镜像。手动运行 `Validate` 可执行全部用例。各分片共享本次构建，在 `Browser regression summary` 查看合并后的报错。浏览器测试不阻塞镜像发布，发布结果以 `H5 runtime image` 为准。详见[选测和失败定位](docs/E2E测试维护与故障定位.md#ci-分片)。
 
 在 **Mobile 仓库** 的 GitHub Actions Secrets 配置 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME` 和 `ALIYUN_ACR_PASSWORD`。确认地址和命名空间与主仓库 Compose 一致，账号可推送和读取 `aio-life-mobile`。缺少任一项时发布失败。ACR 只推送 `latest`，推送回执与远端摘要一致后记录提交号和镜像摘要。
 

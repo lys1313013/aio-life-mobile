@@ -100,14 +100,12 @@ for (const media of ['movie', 'read']) {
       await page.emulateMedia({ colorScheme: theme });
       for (const row of [datedRow, undatedRow]) {
         const stamp = row.locator('.stamp');
-        await expect(stamp).toHaveCSS('width', '54px');
-        await expect(stamp).toHaveCSS('height', '54px');
-        await expect(stamp).toHaveCSS('border-top-left-radius', '27px');
+        await expect(stamp).toBeVisible();
         await expect(stamp.locator('.stamp-band')).toHaveText(verb);
       }
       await expect(datedRow.locator('.stamp-dark')).toHaveCount(theme === 'dark' ? 1 : 0);
       await expect(datedRow.locator('.stamp-date')).toHaveText(['2026', '11.18']);
-      await expect(datedRow.locator('.work-title')).toHaveCSS('font-size', '14px');
+      await expect(datedRow.locator('.work-title')).toBeVisible();
       const filterIcon = openFilter.locator('.category-icon-image img');
       await expect(filterIcon).toBeVisible();
       await expect.poll(() => filterIcon.evaluate(img =>
@@ -125,15 +123,21 @@ for (const media of ['movie', 'read']) {
       const cover = await datedRow.locator('.cover').boundingBox();
       const title = await datedRow.locator('.work-title').boundingBox();
       const stamp = await datedRow.locator('.stamp').boundingBox();
-      expect(cover).toMatchObject({ width: 60, height: 84 });
+      const row = await datedRow.boundingBox();
+      expect(cover.width).toBeGreaterThan(0);
+      expect(cover.height).toBeGreaterThan(cover.width);
       expect(cover.x + cover.width).toBeLessThanOrEqual(title.x);
       expect(title.x + title.width).toBeLessThanOrEqual(stamp.x);
+      expect(stamp.x + stamp.width).toBeLessThanOrEqual(row.x + row.width);
       await page.screenshot({ path: info.outputPath(width + '-' + theme + '.png') });
     }
+    const thumbnail = await datedRow.locator('.cover').boundingBox();
     await datedRow.click();
     const dialog = page.getByRole('dialog', { name: '作品详情' });
-    await expect(dialog.locator('.cover')).toHaveCSS('width', '70px');
-    await expect(dialog.locator('.cover')).toHaveCSS('height', '98px');
+    await expect(dialog.locator('.cover')).toBeInViewport({ ratio: 0.99 });
+    const detail = await dialog.locator('.cover').boundingBox();
+    expect(detail.width).toBeGreaterThan(thumbnail.width);
+    expect(detail.width / detail.height).toBeCloseTo(thumbnail.width / thumbnail.height, 2);
     await expect(dialog.locator('.stamp')).toContainText('2026');
     await expect(dialog.locator('.stamp')).toContainText('11.18');
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();

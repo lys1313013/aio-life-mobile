@@ -17,6 +17,8 @@ test('统一间距生成物未漂移，编译后的实际类消费配置变量',
   assert.match(rule('ui-card'), new RegExp(`gap: ${spacing.inline}px;`));
   assert.match(rule('ui-field-compact'), /margin-bottom: 0;/);
   assert.match(rule('ui-toolbar'), /display: flex;/);
+  assert.match(rule('ui-toolbar'), new RegExp(`gap: ${spacing.inline}px;`));
+  assert.match(rule('ui-modal-content'), new RegExp(`padding: ${spacing.modal}px;`));
 });
 
 test('引用间距类的组件均导入公共SCSS，禁止遗留失效CSS路径', () => {

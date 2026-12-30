@@ -114,16 +114,21 @@ test('跨分片汇总合并同一断言，保留原分片和不同用例数量',
   assert.equal(result.status, 'failed');
   assert.equal(result.counts.unexpected, 2);
   assert.equal(result.groups.length, 1);
-  assert.deepEqual(result.groups[0].cases.map(c => c.title), ['[audit-1] 主题 1', '[audit-2] 主题 2']);
+  assert.deepEqual(result.groups[0].cases.map(c => [c.shard, c.title]), [['audit-1', '主题 1'], ['audit-2', '主题 2']]);
+  const text = Reporter.markdown(result);
+  assert.match(text, /2 \| audit-1, audit-2/);
+  assert.doesNotMatch(text, /audit-1 failed/);
 });
 
-test('汇总只核对本轮计划，缺报告、错片、重复、跳过或数量不足都不能报通过', () => {
+test('汇总核对全部计划，缺报告、错片、重复、跳过或数量不足都不能报通过', () => {
   const jobs = [{ suite: 'core', shard: 1, total: 1 }];
   const report = {
     status: 'passed', counts: { expected: 1, unexpected: 0, flaky: 0, skipped: 0 },
     testIds: ['test-id'], groups: [], globalErrors: [],
   };
-  const check = result => Reporter.combine(jobs, { core: 1, regular: 10 }, () => result);
+  const check = result => Reporter.combine(jobs, { core: 1 }, () => result);
+  assert.equal(Reporter.combine(jobs, { core: 1, regular: 10 }, () => report).status, 'failed');
+  assert.equal(Reporter.combine([], {}, () => report).status, 'failed');
   assert.equal(check(report).status, 'passed');
   assert.match(Reporter.markdown(check(null)), /缺少摘要/);
   assert.match(Reporter.markdown(check({ ...report, shard: { current: 1, total: 2 } })), /编号与计划不符/);
@@ -147,11 +152,64 @@ test('相邻推送按用例对比，缩小选测范围不能把没再执行的�
   assert.equal(current.same, 'tests/e2e/example.spec.js:20:3');
   assert.equal(Reporter.outcomeIndex(summary, 5), null, '缺少分片不能当成完整基线');
   const previous = { same: 'old.js:1', fixed: 'old.js:2', new: 'passed', absent: 'old.js:3' };
-  const report = Reporter.changesMarkdown(previous, current, 'a'.repeat(40));
-  assert.match(report, /恢复通过 \| old.js:2 \| 1/);
-  assert.match(report, /上次失败，本次未覆盖 \| old.js:3 \| 1/);
-  for (const text of ['持续失败', '新增失败', '上次未覆盖，本次失败']) {
-    assert.ok(report.includes(text + ' | tests/e2e/example.spec.js:20:3 | 1'));
+  const report = Reporter.markdown(summary, { previous, current, sha: 'a'.repeat(40) });
+  assert.match(report, /上次失败位置 \| 恢复通过 \| 本次未覆盖/);
+  assert.match(report, /old.js:2 \| 1 \| 0/);
+  assert.match(report, /old.js:3 \| 0 \| 1/);
+  assert.equal(report.split('tests/e2e/example.spec.js:20:3').length, 2, '同一失败位置不重复显示');
+  for (const text of ['持续失败 1', '新增失败 1', '上次未覆盖 1']) assert.ok(report.includes(text));
+});
+
+test('同一个辅助操作跨声明合并，但区分定位器、操作和失败状态，原始附件保留', () => {
+  const at = { file: '/repo/tests/e2e/modal.js', line: 7, column: 32 };
+  function failure(id, locator, operation = 'toBeVisible', status = 'failed', expected = 'visible') {
+    const message = 'Error: expect(locator).' + operation + '() failed\nLocator: ' + locator + '\nExpected: ' + expected + '\nTimeout: ' + id + 'ms';
+    const error = { message, location: at };
+    const result = { status, errors: [error], attachments: [{ name: 'trace', path: '/repo/results/' + id + '.zip' }] };
+    return { id: String(id), ...fakeTest('场景 ' + id, { declaration: id, results: [result] }) };
   }
-  assert.equal(Reporter.changesMarkdown({ ok: 'passed' }, { ok: 'passed' }, 'a'.repeat(40)), '');
+  const cases = [
+    failure(1, 'dialog'), failure(2, 'dialog'), failure(3, 'toolbar'),
+    failure(4, 'dialog', 'toBeHidden'), failure(5, 'dialog', 'toBeVisible', 'timedOut'),
+    failure(6, 'title', 'toHaveText', 'failed', '支出'), failure(7, 'title', 'toHaveText', 'failed', '收入'),
+  ];
+  const output = Reporter.summaryFor({ allTests: () => cases }, '/repo', { status: 'failed' }, []);
+  assert.deepEqual(output.groups.map(group => group.cases.length), [2, 1, 1, 1, 1, 1]);
+  assert.deepEqual(output.groups[0].cases.map(c => c.attachments[0].path), ['results/1.zip', 'results/2.zip']);
+  assert.notEqual(output.groups[0].cases[0].declaration, output.groups[0].cases[1].declaration);
+  assert.equal(output.counts.unexpected, 7);
+});
+
+test('相同运行器错误合并并标出所有分片，不能将其写成可比较的成功基线', () => {
+  const jobs = [1, 2].map(shard => ({ suite: 'regular', shard, total: 2 }));
+  const combined = Reporter.combine(jobs, { regular: 2 }, label => ({
+    shard: { current: Number(label.at(-1)), total: 2 },
+    status: 'failed', counts: { expected: 1, unexpected: 0, flaky: 0, skipped: 0 },
+    testIds: [label], groups: [], globalErrors: ['preview failed', 'preview failed'],
+  }));
+  assert.equal(combined.status, 'failed');
+  assert.deepEqual(combined.globalErrors, ['regular-1, regular-2 preview failed']);
+  assert.equal(Reporter.outcomeIndex(combined, 2), null);
+});
+
+test('CI 分片只写诊断文件，不向 GitHub 重复追加分片摘要', () => {
+  const outputDir = mkdtempSync(path.join(os.tmpdir(), 'e2e-diagnostics-'));
+  const file = path.join(outputDir, 'github-step.md');
+  const env = { GITHUB_STEP_SUMMARY: process.env.GITHUB_STEP_SUMMARY, AIO_E2E_SHARD: process.env.AIO_E2E_SHARD };
+  try {
+    process.env.GITHUB_STEP_SUMMARY = file;
+    process.env.AIO_E2E_SHARD = '1/2';
+    const reporter = new Reporter({ root: '/repo', outputDir });
+    reporter.onBegin({ shard: { current: 1, total: 2 } }, { allTests: () => [fakeTest('矩阵失败')] });
+    reporter.onEnd({ status: 'failed' });
+    assert.equal(existsSync(file), false);
+    assert.match(readFileSync(path.join(outputDir, 'summary.md'), 'utf8'), /矩阵失败/);
+    assert.equal(JSON.parse(readFileSync(path.join(outputDir, 'summary.json'), 'utf8')).counts.unexpected, 1);
+  } finally {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(outputDir, { recursive: true, force: true });
+  }
 });

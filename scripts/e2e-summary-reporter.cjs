@@ -15,6 +15,19 @@ function relativeLocation(root, location) {
   if (!location) return '(unknown)';
   return `${path.relative(root, location.file)}:${location.line}:${location.column || 1}`;
 }
+
+// 同一辅助断言可被多个测试、主题和尺寸调用。只有操作、定位器和期望一致时才跨声明归并。
+function addFailure(groups, { failure, status }, item) {
+  const message = item.error || '';
+  const headline = message.trim().split(/\r?\n/, 1)[0].replace(/\b\d+ms\b/g, '<ms>');
+  const locator = message.match(/^[ \t]*Locator:[ \t]*(.+)$/m)?.[1].trim();
+  const expected = message.match(/^[ \t]*Expected(?: [^:\r\n]+)?:[ \t]*(.+)$/m)?.[1].trim();
+  const target = locator ? [locator, expected] : item.declaration;
+  const key = JSON.stringify([failure, status, headline, target]);
+  if (!groups.has(key)) groups.set(key, { failure, status, cases: [] });
+  groups.get(key).cases.push(item);
+}
+
 function summaryFor(suite, root, run, globalErrors, shard) {
   const counts = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
   const groups = new Map();
@@ -27,10 +40,8 @@ function summaryFor(suite, root, run, globalErrors, shard) {
       const step = failedStep(result.steps, error);
       const declaration = relativeLocation(root, test.location);
       const failure = relativeLocation(root, error?.location || step?.location || test.location);
-      // 按测试声明 + 失败位置 + 状态分组，不把不同断言或不同测试合并成“同一根因”。
-      const key = `${declaration}|${failure}|${result.status}`;
-      if (!groups.has(key)) groups.set(key, { declaration, failure, status: result.status, cases: [] });
-      groups.get(key).cases.push({
+      addFailure(groups, { failure, status: result.status }, {
+        declaration,
         id: test.id,
         title: test.titlePath().filter(Boolean).join(' › '),
         step: step?.titlePath().join(' › ') || '（无匹配步骤）',
@@ -51,8 +62,10 @@ function combine(jobs, planned, read) {
   const counts = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
   const groups = new Map();
   const errors = [];
+  const runnerErrors = new Map();
   const ids = new Set();
-  const totals = new Map();
+  const totals = new Map(Object.keys(planned).map(suite => [suite, 0]));
+  if (!jobs.length) errors.push('浏览器分片计划为空');
   for (const { suite, shard, total } of jobs) {
     const label = suite + '-' + shard;
     totals.set(suite, totals.get(suite) || 0);
@@ -64,8 +77,13 @@ function combine(jobs, planned, read) {
     if ((result.shard?.current ?? 1) !== shard || (result.shard?.total ?? 1) !== total) {
       errors.push(label + ' 分片编号与计划不符');
     }
-    if (result.status !== 'passed') errors.push(label + ' ' + result.status);
-    for (const message of result.globalErrors) errors.push(label + ' ' + message);
+    // 普通用例失败已在下方给出次数和分片，避免再逐片打印 failed。
+    const explained = result.status === 'failed' && (result.counts.unexpected > 0 || result.globalErrors.length > 0);
+    if (result.status !== 'passed' && !explained) errors.push(label + ' ' + result.status);
+    for (const message of result.globalErrors) {
+      if (!runnerErrors.has(message)) runnerErrors.set(message, new Set());
+      runnerErrors.get(message).add(label);
+    }
     for (const key of Object.keys(counts)) counts[key] += result.counts[key];
     if (!result.testIds.length) errors.push(label + ' 没有发现用例');
     const reported = Object.keys(counts).reduce((sum, key) => sum + result.counts[key], 0);
@@ -76,13 +94,12 @@ function combine(jobs, planned, read) {
     }
     totals.set(suite, totals.get(suite) + result.testIds.length);
     for (const group of result.groups) {
-      const key = [group.declaration, group.failure, group.status].join('|');
-      if (!groups.has(key)) groups.set(key, { ...group, cases: [] });
       for (const item of group.cases) {
-        groups.get(key).cases.push({ ...item, title: '[' + label + '] ' + item.title });
+        addFailure(groups, group, { declaration: group.declaration, ...item, shard: label });
       }
     }
   }
+  for (const [message, labels] of runnerErrors) errors.push([...labels].join(', ') + ' ' + message);
   for (const [suite, actual] of totals) {
     if (planned[suite] !== actual) errors.push(`${suite} 计划 ${planned[suite]} 条，发现 ${actual} 条`);
   }
@@ -93,6 +110,7 @@ function combine(jobs, planned, read) {
 
 // 仅对可确认的结果做前后对比。按用例 ID 对齐，同一断言的不同尺寸可能只恢复了一部分。
 function outcomeIndex(summary, plannedCount) {
+  if (summary.globalErrors.length || summary.counts.skipped || summary.counts.flaky) return null;
   const { expected, unexpected } = summary.counts;
   if (summary.testIds.length !== plannedCount || expected + unexpected !== plannedCount) return null;
   const outcomes = new Map(summary.testIds.map(id => [id, 'passed']));
@@ -108,50 +126,60 @@ function outcomeIndex(summary, plannedCount) {
   return Object.fromEntries(outcomes);
 }
 
-function changesMarkdown(previous, current, sha) {
-  const changes = new Map();
-  function add(label, location) {
-    if (!changes.has(label)) changes.set(label, new Map());
-    const counts = changes.get(label);
-    counts.set(location, (counts.get(location) || 0) + 1);
-  }
-  for (const [id, location] of Object.entries(current)) {
-    if (location === 'passed') continue;
-    if (!Object.hasOwn(previous, id)) add('上次未覆盖，本次失败', location);
-    else add(previous[id] === 'passed' ? '新增失败' : '持续失败', location);
-  }
-  for (const [id, location] of Object.entries(previous)) {
-    if (location === 'passed') continue;
-    if (!Object.hasOwn(current, id)) add('上次失败，本次未覆盖', location);
-    else if (current[id] === 'passed') add('恢复通过', location);
-  }
-  if (!changes.size) return '';
-  const lines = ['', '### 与 ' + sha.slice(0, 10) + ' 的同层用例对比', '',
-    '| 用例变化 | 报错位置 | 条数 |', '| --- | --- | ---: |'];
-  for (const [label, counts] of changes) {
-    for (const [location, count] of counts) lines.push(`| ${label} | ${cell(location)} | ${count} |`);
-  }
-  return lines.join('\n') + '\n';
-}
 const cell = value => String(value).replace(/[\r\n|`<>]/g, ' ');
-function markdown(summary) {
+
+function formatChanges(cases, previous) {
+  const changes = new Map();
+  for (const id of new Set(cases.map(item => item.id))) {
+    const label = !Object.hasOwn(previous, id) ? '上次未覆盖' : previous[id] === 'passed' ? '新增失败' : '持续失败';
+    changes.set(label, (changes.get(label) || 0) + 1);
+  }
+  return [...changes].map(([name, count]) => name + ' ' + count).join('，');
+}
+
+function markdown(summary, comparison) {
+  const { expected, unexpected, flaky, skipped } = summary.counts;
   const lines = [
-    `## Mobile E2E${summary.shard ? ` — 分片 ${summary.shard.current}/${summary.shard.total}` : ''}`,
+    '## Mobile E2E' + (summary.shard ? ' — 分片 ' + summary.shard.current + '/' + summary.shard.total : ''),
     '',
-    `结果：${summary.status}；符合预期 ${summary.counts.expected}，失败 ${summary.counts.unexpected}，重试后通过 ${summary.counts.flaky}，跳过 ${summary.counts.skipped}。`,
-    '',
-    `共 ${summary.groups.length} 个首个失败位置分组（仅用于排查，不代表已经确认根因）。`,
+    summary.status + ' · 符合预期 ' + expected + ' · 失败 ' + unexpected + ' · 重试后通过 ' + flaky + ' · 跳过 ' + skipped,
   ];
-  if (summary.globalErrors.length) lines.push('', '分片或运行器错误：', ...summary.globalErrors.map(message => `- ${cell(message).slice(0, 500)}`));
+  if (summary.globalErrors.length) {
+    lines.push('', '### 分片或运行器错误', ...summary.globalErrors.map(message => '- ' + cell(message).slice(0, 500)));
+  }
+  if (comparison) lines.push('', '与 ' + comparison.sha.slice(0, 10) + ' 的同类运行对比');
   if (summary.groups.length) {
-    lines.push('', '| 失败位置 | 次数 | 示例用例 / 步骤 |', '| --- | ---: | --- |');
-    for (const group of summary.groups) {
-      const example = group.cases[0];
-      lines.push(`| ${cell(group.failure)} | ${group.cases.length} | ${cell(example.title)} / ${cell(example.step)} |`);
+    lines.push('', '共 ' + summary.groups.length + ' 组报错，按失败位置和操作合并，不代表已经确认根因。',
+      '', '| 失败位置 | 次数 | 涉及分片 | 示例用例 / 步骤 |' + (comparison ? ' 变化 |' : ''),
+      '| --- | ---: | --- | --- |' + (comparison ? ' --- |' : ''));
+    for (const { failure, cases } of summary.groups) {
+      const example = cases[0];
+      const shards = [...new Set(cases.map(item => item.shard).filter(Boolean))].join(', ');
+      const fields = [failure, cases.length, shards || '本地', example.title + ' / ' + example.step];
+      if (comparison) fields.push(formatChanges(cases, comparison.previous));
+      lines.push('| ' + fields.map(cell).join(' | ') + ' |');
     }
   }
-  lines.push('', '详情：artifacts/e2e-diagnostics/summary.json；HTML 报告中的 failure-context 附件记录 API 状态、未完成请求及页面路径。结合 trace/截图判断页面、fixture、定位器或环境问题；HTTP 错误也可能是用例故意模拟的。', '');
-  return lines.join('\n');
+  // 本次失败的变化已合入上表。没再执行的用例单独标明，不计为恢复。
+  if (comparison) {
+    const { previous, current } = comparison;
+    const earlier = new Map();
+    for (const [id, location] of Object.entries(previous)) {
+      if (location === 'passed') continue;
+      const key = !Object.hasOwn(current, id) ? 'missing' : current[id] === 'passed' ? 'fixed' : null;
+      if (!key) continue;
+      if (!earlier.has(location)) earlier.set(location, { fixed: 0, missing: 0 });
+      earlier.get(location)[key]++;
+    }
+    if (earlier.size) {
+      lines.push('', '| 上次失败位置 | 恢复通过 | 本次未覆盖 |', '| --- | ---: | ---: |');
+      for (const [location, { fixed, missing }] of earlier) lines.push('| ' + cell(location) + ' | ' + fixed + ' | ' + missing + ' |');
+    }
+  }
+  if (summary.status !== 'passed') {
+    lines.push('', '各用例的失败步骤、原始报错和附件路径见 summary.json。按分片查看 Playwright 报告、截图和 trace。');
+  }
+  return lines.join('\n') + '\n';
 }
 
 class E2ESummaryReporter {
@@ -173,7 +201,10 @@ class E2ESummaryReporter {
     fs.mkdirSync(output, { recursive: true });
     fs.writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
     fs.writeFileSync(path.join(output, 'summary.md'), markdown(summary));
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(summary));
+    // CI 只在汇总作业发布一次。各分片仍保留独立 JSON 和完整的 Playwright 报告。
+    if (process.env.GITHUB_STEP_SUMMARY && !process.env.AIO_E2E_SHARD) {
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(summary));
+    }
     // 不修改 Playwright 的结果；flaky/中断/启动失败均如实记录。
   }
   printsToStdio() { return false; }
@@ -184,7 +215,6 @@ module.exports.summaryFor = summaryFor;
 module.exports.markdown = markdown;
 module.exports.combine = combine;
 module.exports.outcomeIndex = outcomeIndex;
-module.exports.changesMarkdown = changesMarkdown;
 
 if (require.main === module) {
   const jobs = JSON.parse(process.env.BROWSER_JOBS);
@@ -193,18 +223,23 @@ if (require.main === module) {
     const file = path.join(process.argv[2], 'summary-' + label, 'summary.json');
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
   });
-  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(summary));
-  if (summary.status !== 'passed') process.exitCode = 1;
+  let comparison;
   if (process.argv[3]) {
     const suites = new Set(jobs.map(job => job.suite));
-    const index = outcomeIndex(summary, [...suites].reduce((sum, suite) => sum + counts[suite], 0));
-    if (index) {
-      fs.writeFileSync(path.join(process.argv[3], 'outcomes.json'), JSON.stringify(index));
+    const current = outcomeIndex(summary, [...suites].reduce((sum, suite) => sum + counts[suite], 0));
+    if (current) {
+      fs.writeFileSync(path.join(process.argv[3], 'outcomes.json'), JSON.stringify(current));
       const file = path.join(process.argv[3], 'previous', 'outcomes.json');
-      if (fs.existsSync(file)) {
-        const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
-        fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, changesMarkdown(previous, index, process.env.BEFORE_SHA));
+      if (fs.existsSync(file) && process.env.BEFORE_SHA) {
+        comparison = { previous: JSON.parse(fs.readFileSync(file, 'utf8')), current, sha: process.env.BEFORE_SHA };
       }
     }
+    if (summary.status !== 'passed') {
+      const output = path.join(process.argv[3], 'combined');
+      fs.mkdirSync(output, { recursive: true });
+      fs.writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    }
   }
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(summary, comparison));
+  if (summary.status !== 'passed') process.exitCode = 1;
 }

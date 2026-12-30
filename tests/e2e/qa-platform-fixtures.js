@@ -4,7 +4,8 @@ const admin=[['users','/system/user','用户中心'],['menus','/system/menu','�
 const legalFixture = require('./support/legal-fixture');
 async function setup(page, populated=false){
 const state={writes:[],fail:false,failPath:'',status:200};
-await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),p=u.pathname;if(u.origin!==new URL(test.info().project.use.baseURL).origin)return route.fulfill({body:'<!doctype html><html><body>模拟第三方测试页</body></html>',contentType:'text/html; charset=utf-8'});if(!p.startsWith('/api/'))return route.continue();if(state.failPath===p)return route.fulfill({status:state.status,json:{code:1,message:'模拟加载失败'}});let data=dashboardFixture(p);if(req.method()!=='GET')state.writes.push({path:p,body:req.postData()});
+// 同源资源继续交给上下文的插画 fixture，避免直连 Java 源站。
+await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),p=u.pathname;if(u.origin!==new URL(test.info().project.use.baseURL).origin)return route.fulfill({body:'<!doctype html><html><body>模拟第三方测试页</body></html>',contentType:'text/html; charset=utf-8'});if(!p.startsWith('/api/'))return route.fallback();if(state.failPath===p)return route.fulfill({status:state.status,json:{code:1,message:'模拟加载失败'}});let data=dashboardFixture(p);if(req.method()!=='GET')state.writes.push({path:p,body:req.postData()});
 if(p==='/api/auth/login')data={accessToken:'platform-fixture'};
 if(p==='/api/auth/legal')data=legalFixture;
 if(p==='/api/user/info')data={id:'9223372036854775807',username:'fixture',nickname:'页面检查用户',hasPassword:true,wechatBound:false,email:'fixture@example.test',roles:['admin']};

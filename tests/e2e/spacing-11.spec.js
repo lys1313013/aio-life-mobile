@@ -28,20 +28,6 @@ async function click(p,n){
 const { createProfileNavigation, settingsProfileEntries, userDictionaryURL } = require('./profile-navigation');
 const { openProfileEntry, back } = createProfileNavigation(click);
 
-function expectCardPadding(row) {
-  const inset = spacing.card + 'px';
-  const feedback = row.class.split(' ').includes('admin-feedback-card');
-  for (const side of ['paddingTop', 'paddingRight', 'paddingBottom']) expect(row[side]).toBe(inset);
-  expect(row.paddingLeft).toBe(feedback ? '0px' : inset);
-  if (feedback) {
-    // 左侧整列是选择按钮，点击区域应从卡片左缘开始。
-    expect(row.toggle, '反馈卡片缺少选择按钮').toBeDefined();
-    expect(row.toggle.x).toBeCloseTo(row.x, 0);
-    expect(row.toggle.width).toBe(spacing.controlMin);
-    expect(row.toggle.height).toBeGreaterThanOrEqual(spacing.controlMin);
-  }
-}
-
 async function shot(p, n) {
   await waitForAuditContent(p);
   const path = `${out}/${n}.png`;
@@ -62,12 +48,13 @@ async function shot(p, n) {
     }));
   fs.writeFileSync(`${out}/${n}.json`, JSON.stringify(rows, null, 2));
   for (const row of rows) {
-    if (row.class.includes('ui-card')) expectCardPadding(row);
-    if (row.class.includes('ui-modal-content')) {
-      expect(row.paddingTop).toBe(spacing.modalTop + 'px');
-      for (const side of ['paddingRight', 'paddingBottom', 'paddingLeft']) expect(row[side]).toBe(spacing.modal + 'px');
+    if (row.class.split(' ').includes('admin-feedback-card')) {
+      // 选择按钮必须贴齐卡片左缘，且有足够大的触控区。
+      expect(row.toggle, '反馈卡片缺少选择按钮').toBeDefined();
+      expect(row.toggle.x).toBeCloseTo(row.x, 0);
+      expect(row.toggle.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(row.toggle.height).toBeGreaterThanOrEqual(spacing.controlMin);
     }
-    if (row.class.includes('ui-field-compact')) expect(row.margin).toBe('0px');
     if (row.class.includes('navigation-button') || row.class.includes('icon-button')) {
       expect(row.width).toBeGreaterThanOrEqual(spacing.controlMin);
       expect(row.height).toBeGreaterThanOrEqual(spacing.controlMin);

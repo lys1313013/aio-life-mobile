@@ -3,52 +3,52 @@ const fs = require('node:fs');
 const path = require('node:path');
 const tabs = new Set(require('../src/services/tab-bar.generated.json').map(tab => tab.pagePath.split('/')[1]));
 
-// 按业务选择测试，再按耗时分片。audit/regular 只影响分片，不代表重要程度。
-const audit = /^(qa-|time[.-]|ui-fix-|web-parity-|spacing-|tab-bar\.|life-footprints\.)/;
+// 只将整页巡检、跨业务矩阵和 Web 对照移至每日运行。时迹、足迹和底栏仍是业务回归。
+const audit = /^(?:qa-.+-all-pages|ui-fix-audit-matrix|spacing-\d+|web-parity-.+)\.spec\.js$/;
 // 除直接访问业务路由的 spec，还要包含通过菜单、首页、公共 fixture 进入的流程。
 const related = {
-  about: /^(auth-policy|profile|navigation|qa-platform-)/,
-  admin: /^(admin-|dict-|menu-|storage-admin|users-|user-dict|bank-card-covers-admin|membership-providers|qa-platform-|ui-fix-audit)/,
+  about: /^(auth-policy|profile|navigation)/,
+  admin: /^(admin-|dict-|menu-|storage-admin|users-|user-dict|bank-card-covers-admin|membership-providers)/,
   'annual-report': /^annual-report/,
-  auth: /^(auth|secondary-unlock|web-scan|binding-menu|qa-platform-)/,
-  'body-profile': /^(body-profile|ui-fix-body|profile|qa-domains-)/,
-  categories: /^(categor|exercise-|time[.-]|wardrobe-categories|business-icons|finance-category|ui-fix-categories|qa-domains-)/,
-  coding: /^(coding-|ui-fix-coding|loading-states|dashboard|qa-domains-)/,
-  'daily-status': /^(daily-status|calendar|qa-records-)/,
-  'data-export': /^(data-export|profile|qa-platform-)/,
-  finance: /^(finance-|expense-|bank-card-|ledger-|wechat-bill|home-finance-|home-summary-|web-parity-finance|qa-domains-)/,
-  goods: /^(device-|wardrobe-|household|home-wardrobe|home-business|home-summary|web-parity-finance|qa-domains-)/,
-  home: /^(home-|dashboard|overview-|business-|card-pin-|loading-states|tab-bar|auth|secondary-unlock|qa-platform-)/,
-  'home-settings': /^(home-|dashboard|profile|qa-platform-)/,
-  life: /^(life\.|navigation|menu-|binding-menu|secondary-unlock|tab-bar|qa-platform-)/,
+  auth: /^(auth|secondary-unlock|web-scan|binding-menu)/,
+  'body-profile': /^(body-profile|ui-fix-body|profile)/,
+  categories: /^(categor|exercise-|time[.-]|wardrobe-categories|business-icons|finance-category|ui-fix-categories)/,
+  coding: /^(coding-|ui-fix-coding|loading-states|dashboard)/,
+  'daily-status': /^(daily-status|calendar)/,
+  'data-export': /^(data-export|profile)/,
+  finance: /^(finance-|expense-|bank-card-|ledger-|wechat-bill|home-finance-|home-summary-)/,
+  goods: /^(device-|wardrobe-|household|home-wardrobe|home-business|home-summary)/,
+  home: /^(home-|dashboard|overview-|business-|card-pin-|loading-states|tab-bar|auth|secondary-unlock)/,
+  'home-settings': /^(home-|dashboard|profile)/,
+  life: /^(life\.|navigation|menu-|binding-menu|secondary-unlock|tab-bar)/,
   'life-footprints': /^life-footprints/,
-  login: /^(auth|secondary-unlock|web-scan|client-reset|qa-platform-)/,
-  mcp: /^(mcp-|api-keys|qa-platform-)/,
-  member: /^(member|home-membership|home-business|qa-domains-)/,
-  messages: /^(messages-|weekly-analysis|web-parity-social|qa-domains-)/,
-  personality: /^(personality-|profile|qa-domains-)/,
-  profile: /^(profile|achievement|menu-|api-keys|secondary-unlock|tab-bar|qa-platform-)/,
-  'profile-settings': /^(profile|preferences|menu-|numeric-secondary|secondary-unlock|qa-platform-)/,
-  records: /^(record|activity-|anniversary|exercise-|honor-|library|media-|movie-|note-|reading-|top250|video-|weread-|home-|time[.-]|qa-records-|web-parity-records)/,
-  relationship: /^(relationship|card-pin-|ui-fix-relationship|web-parity-social|qa-domains-)/,
-  'scan-login': /^(web-scan|auth|qa-platform-)/,
-  tasks: /^(tasks-|records-tasks|goal-|home-|dashboard|ui-fix-goals|web-parity-tasks|qa-records-)/,
-  time: /^(time[.-]|exercise-|home-time-|dashboard|category-|tab-bar|qa-records-|web-parity-tasks)/,
-  vault: /^(vault|ui-fix-vault|secondary-unlock|qa-domains-)/,
+  login: /^(auth|secondary-unlock|web-scan|client-reset)/,
+  mcp: /^(mcp-|api-keys)/,
+  member: /^(member|home-membership|home-business)/,
+  messages: /^(messages-|weekly-analysis)/,
+  personality: /^(personality-|profile)/,
+  profile: /^(profile|achievement|menu-|api-keys|secondary-unlock|tab-bar)/,
+  'profile-settings': /^(profile|preferences|menu-|numeric-secondary|secondary-unlock)/,
+  records: /^(record|activity-|anniversary|exercise-|honor-|library|media-|movie-|note-|reading-|top250|video-|weread-|home-|time[.-])/,
+  relationship: /^(relationship|card-pin-|ui-fix-relationship)/,
+  'scan-login': /^(web-scan|auth)/,
+  tasks: /^(tasks-|records-tasks|goal-|home-|dashboard|ui-fix-goals)/,
+  time: /^(time[.-]|exercise-|home-time-|dashboard|category-|tab-bar)/,
+  vault: /^(vault|ui-fix-vault|secondary-unlock)/,
 };
 
 const validSha = value => /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
 
-// GitHub 可取消前一个 push。跨过未完成的运行，保留从上次已生成计划的提交到当前提交的所有变化。
-// 单测或镜像失败时浏览器仍可能已排期，因此不能只查全绿的 Validate。
-function previousBase(before, runNumber, api) {
-  if (!validSha(before)) return null;
-  const { workflow_runs: runs } = api('actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20');
+// 跨过取消或尚未完成的提交。每日与推送分别找基线，即使重复巡检同一 SHA 也按运行 ID 下载。
+function previousRun(before, runNumber, api, event = 'push') {
+  if (event !== 'schedule' && (event !== 'push' || !validSha(before))) return null;
+  const { workflow_runs: runs } = api('actions/workflows/ci.yml/runs?branch=main&event=' + event + '&status=completed&per_page=20');
   const previous = runs.find(run => run.run_number < runNumber && ['success', 'failure'].includes(run.conclusion));
   if (!previous || !validSha(previous.head_sha)) return null;
   const name = 'browser-plan-' + previous.head_sha;
-  const { artifacts } = api(`actions/runs/${previous.id}/artifacts?name=${name}`);
-  return artifacts.some(artifact => artifact.name === name && !artifact.expired) ? previous.head_sha : null;
+  const { artifacts } = api('actions/runs/' + previous.id + '/artifacts?name=' + name);
+  if (!artifacts.some(artifact => artifact.name === name && !artifact.expired)) return null;
+  return { sha: previous.head_sha, run: previous.id };
 }
 
 function changedFiles(before, sha, git = (...args) => execFileSync('git', args, { encoding: 'utf8' })) {
@@ -77,16 +77,23 @@ function entrySources(name, read, seen = new Set()) {
   return parts.join('\n');
 }
 
-function selectFiles(changes, files, read = name => fs.readFileSync(path.join(__dirname, '../tests/e2e', name), 'utf8')) {
+function selectFiles(changes, names, read = name => fs.readFileSync(path.join(__dirname, '../tests/e2e', name), 'utf8')) {
+  const files = names.filter(name => !audit.test(name));
   const all = reason => ({ scope: 'full', reason, files });
-  if (!changes?.length) return all('完整验证或变更范围不可用');
+  if (changes == null) return all('无法可靠确定改动范围');
+  if (changes.length === 0) return { scope: 'core', reason: '与基线无文件差异', files: [] };
   const areas = new Set();
+  const helpers = new Set();
   const edited = new Set();
   for (const file of changes) {
-    if (/^(docs\/|(?:README|AGENTS)\.md$|tests\/[^/]+\.test\.mjs$)/.test(file)) continue;
+    if (/^(docs\/|(?:README|AGENTS)\.md$|tests\/[^/]+\.test\.mjs$|tests\/e2e-maintenance-budget\.json$)/.test(file)) continue;
     const spec = file.match(/^tests\/e2e\/(.+)$/)?.[1];
-    if (spec && files.includes(spec)) {
-      edited.add(spec);
+    if (spec && names.includes(spec)) {
+      if (!audit.test(spec)) edited.add(spec);
+      continue;
+    }
+    if (spec && !spec.endsWith('.spec.js') && /\.[cm]?js$/.test(spec)) {
+      helpers.add(spec);
       continue;
     }
     const candidate = file.match(/^src\/pages\/([^/]+)\//)?.[1];
@@ -99,9 +106,19 @@ function selectFiles(changes, files, read = name => fs.readFileSync(path.join(__
     return sources.get(name);
   };
   const entries = new Map();
-  if (areas.size) {
+  if (areas.size || helpers.size) {
+    const referenced = new Set();
     try {
-      for (const name of files) entries.set(name, entrySources(name, cached));
+      for (const name of helpers.size ? names : files) {
+        const dependencies = new Set();
+        entries.set(name, entrySources(name, cached, dependencies));
+        for (const helper of helpers) {
+          if (!dependencies.has(helper)) continue;
+          referenced.add(helper);
+          if (!audit.test(name)) edited.add(name);
+        }
+      }
+      if (referenced.size !== helpers.size) return all('无法确认辅助文件的引用范围');
     } catch (error) {
       // 例如引用了目录入口或条件加载的文件，无法静态确认影响范围。真实加载错误由 --list 报告。
       if (['ENOENT', 'EISDIR', 'ENOTDIR'].includes(error.code)) return all('无法解析用例依赖');
@@ -120,13 +137,13 @@ function selectFiles(changes, files, read = name => fs.readFileSync(path.join(__
     if (!matches.length) return all('没有找到对应的业务测试');
     matches.forEach(name => edited.add(name));
   }
-  if (!edited.size) return { scope: 'core', reason: '仅文档或单元测试变更', files: [] };
-  const reason = areas.size ? '业务目录 ' + [...areas].join('、') + ' 和改动的用例' : '改动的浏览器用例';
+  if (!edited.size) return { scope: 'core', reason: '仅文档、单元测试或每日巡检变更', files: [] };
+  const reason = areas.size ? '业务目录 ' + [...areas].join('、') + ' 和改动的用例' : '改动的用例及其辅助文件';
   return { scope: 'affected', reason, files: [...edited].sort() };
 }
 
-// 使用 Playwright 实际发现的用例计数。参数化测试、嵌套 describe 和文件内混合标签均计入。
-function createPlan(report, changes, read) {
+// 从 Playwright 实际清单计数。@core 优先于文件归类，非核心分片再通过 --grep-invert 排除它。
+function createPlan(report, changes, read, mode = 'changes') {
   if (report.errors?.length) throw new Error('Playwright 收集失败：' + report.errors[0].message);
   const sizes = new Map();
   let core = 0;
@@ -140,11 +157,18 @@ function createPlan(report, changes, read) {
   }
   collect(report);
   if (!core || ![...sizes.values()].some(Boolean)) throw new Error('核心或扩展用例清单为空');
-  const selected = selectFiles(changes, [...sizes.keys()], read);
-  const jobs = [{ suite: 'core', shard: 1, total: 1 }];
-  const counts = { core };
-  const filters = {};
-  // 让耗时较长的 regular 分片先排队。小范围改动不启动空分片。
+  const names = [...sizes.keys()];
+  let selected;
+  if (mode === 'changes') selected = selectFiles(changes, names, read);
+  else if (mode === 'audit') selected = { scope: 'audit', reason: '每日全页巡检', files: names.filter(name => audit.test(name)) };
+  else if (mode === 'full') selected = { scope: 'full', reason: '手动完整验证', files: names };
+  else throw new Error('未知的浏览器测试范围 ' + mode);
+
+  const jobs = [], counts = {}, filters = {};
+  if (mode !== 'audit') {
+    counts.core = core;
+    jobs.push({ suite: 'core', shard: 1, total: 1 });
+  }
   for (const suite of ['regular', 'audit']) {
     const files = selected.files.filter(name => sizes.get(name) && audit.test(name) === (suite === 'audit'));
     if (!files.length) continue;
@@ -156,33 +180,58 @@ function createPlan(report, changes, read) {
     filters[suite] = '/tests/e2e/(?:' + escaped.join('|') + ')$';
     for (let shard = 1; shard <= total; shard++) jobs.push({ suite, shard, total });
   }
+  if (mode !== 'changes' && !counts.audit) throw new Error('全页巡检清单为空，请检查文件分组');
   return { ...selected, counts, jobs, filters };
 }
 
+function planForEvent(report, env, git = (...args) => execFileSync('git', args, { encoding: 'utf8' })) {
+  const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_SHA: sha, BEFORE_SHA, FORCE_PUSH, PUSH_BEFORE } = env;
+  if (event === 'schedule') return createPlan(report, null, undefined, 'audit');
+  if (event === 'workflow_dispatch') return createPlan(report, null, undefined, 'full');
+  if (!['push', 'pull_request'].includes(event)) throw new Error('未知的 CI 事件 ' + event);
+  let before = BEFORE_SHA;
+  if (event === 'push' && ref !== 'refs/heads/main') {
+    before = PUSH_BEFORE;
+    if (/^0{40}$/.test(before) && validSha(sha)) {
+      // 新分支首次推送没有前一个 SHA，只选择与主分支分叉后的变更。
+      try { before = git('merge-base', 'refs/remotes/origin/main', sha).trim(); } catch { before = null; }
+    }
+  }
+  const changes = FORCE_PUSH === 'true' ? null : changedFiles(before, sha, git);
+  return { ...createPlan(report, changes), before };
+}
+
+function outputs(values) {
+  if (!process.env.GITHUB_OUTPUT) return;
+  for (const [key, value] of Object.entries(values)) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n');
+  }
+}
+
 if (require.main === module && process.argv[2] === '--base') {
-  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_NUMBER: number, BEFORE_SHA: before } = process.env;
+  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_NUMBER: number, BEFORE_SHA: before, GITHUB_EVENT_NAME: event } = process.env;
   try {
-    const sha = previousBase(before, Number(number), endpoint =>
-      JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + endpoint], { encoding: 'utf8' })));
-    if (sha) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'sha=' + sha + '\n');
+    const previous = previousRun(before, Number(number), endpoint =>
+      JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + endpoint], { encoding: 'utf8' })), event);
+    if (previous) outputs(previous);
   } catch {
-    console.warn('无法核对上一次浏览器计划，本次执行全量回归。');
+    console.warn('无法核对历史计划，按本次事件的完整范围运行。');
   }
 } else if (require.main === module) {
-  const { GITHUB_SHA: sha, GITHUB_EVENT_NAME: event, BEFORE_SHA: before } = process.env;
   const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-  const plan = createPlan(report, event === 'push' ? changedFiles(before, sha) : null);
+  const plan = planForEvent(report, process.env);
   const version = require('@playwright/test/package.json').version;
-  fs.writeFileSync(process.argv[3], JSON.stringify({ sha, version, before, ...plan }, null, 2));
+  const { counts, filters, jobs } = plan;
+  fs.writeFileSync(process.argv[3], JSON.stringify({ sha: process.env.GITHUB_SHA, version, ...plan }, null, 2));
+  outputs({ matrix: jobs, filters, version, counts });
+  const labels = { core: '核心', regular: '普通回归', audit: '全页巡检' };
   const summary = [
-    '## 浏览器测试计划', '',
-    plan.reason + ' · 选定 ' + plan.files.length + ' 个文件，始终包含核心用例',
-    event !== 'push' ? '核心与全部扩展用例在本次运行中执行。'
-      : plan.jobs.length === 1 ? '本次只需运行核心用例。'
-        : '核心用例随 Validate 执行。扩展结果见同一提交的 Browser regression。',
+    '## 浏览器测试计划', '', plan.reason, '',
+    ...Object.entries(counts).map(([suite, count]) =>
+      '- ' + labels[suite] + ' · ' + count + ' 条 · ' + jobs.filter(job => job.suite === suite).length + ' 个分片'),
     '',
-  ];
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n'));
-  console.log(summary.join('\n'));
+  ].join('\n');
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+  console.log(summary);
 }
-module.exports = { previousBase, changedFiles, selectFiles, createPlan };
+module.exports = { previousRun, changedFiles, selectFiles, createPlan, planForEvent };

@@ -33,23 +33,6 @@
   "scroll-pagination.spec.js": {
     "fixedWait": 1
   },
-  "spacing-06.spec.js": {
-    "fixedWait": 1
-  },
-  "spacing-07.spec.js": {
-    "fixedWait": 2
-  },
-  "spacing-08.spec.js": {
-    "fixedWait": 2
-  },
-  "spacing-09.spec.js": {
-    "fixedWait": 1,
-    "networkIdle": 1
-  },
-  "spacing-10.spec.js": {
-    "fixedWait": 1,
-    "networkIdle": 2
-  },
   "user-dict.spec.js": {
     "fixedWait": 1
   },

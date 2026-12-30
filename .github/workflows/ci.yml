@@ -1,8 +1,12 @@
 name: Validate
+run-name: ${{ github.event_name == 'schedule' && 'Daily page audit' || github.event.pull_request.title || github.event.head_commit.message || 'Validate' }}
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
+  schedule:
+    # 每天北京时间 03:17，使用默认分支当次构建的 H5。
+    - cron: '17 19 * * *'
   workflow_dispatch:
     inputs:
       verify_only:
@@ -14,12 +18,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: validate-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # 每次 push 都要跑核心用例。只有相同 PR 的旧验证可被新提交取消。
+  group: validate-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:
     name: Unit tests
+    if: &standard_check github.event_name != 'schedule' && (github.event_name != 'push' || (!github.event.deleted && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,6 +39,7 @@ jobs:
 
   build:
     name: H5 build
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,6 +59,7 @@ jobs:
 
   weixin:
     name: Weixin build and package size
+    if: *standard_check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -71,7 +79,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # 每次推送跑核心流程。PR 和手动验证同时跑完整回归，始终使用当前 H5 产物。
+  # 核心和普通回归共享一次选测、一次汇总。定时任务只跑巡检，手动验证跑全部。
   e2e:
     needs: build
     permissions:
@@ -81,7 +89,10 @@ jobs:
 
   image:
     name: H5 runtime image
+    if: *standard_check
     needs: [unit, build, weixin]
+    # 推送之间不再互相取消，只串行处理同一分支的镜像，发布前仍核对 main HEAD。
+    concurrency: mobile-h5-image-${{ github.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -115,7 +126,7 @@ jobs:
           curl -fsS "$url/static/logo.png" -o /dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/assets/missing.js")" = 404
       - name: Publish main to Alibaba Cloud ACR
-        if: github.event_name != 'pull_request' && !inputs.verify_only && github.ref == 'refs/heads/main' && !github.event.repository.fork
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.verify_only && github.ref == 'refs/heads/main' && !github.event.repository.fork
         env:
           GH_TOKEN: ${{ github.token }}
           ACR_REGISTRY: ${{ secrets.ALIYUN_ACR_REGISTRY }}
