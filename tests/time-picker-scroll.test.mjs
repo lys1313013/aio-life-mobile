@@ -337,6 +337,16 @@ test('触控板连续的小位移累积到下一分钟，不在每个滚动结�
   assert.equal(h.minuteScrollTop.value, 600 * row)
 })
 
+test('Duo 外屏、展开、分屏与反向横屏时，时间选择器始终居中于安全区', t => {
+  const h = harness(t, {}, 'app-ios')
+  for (const [windowWidth, left, right] of [[466, 0, 84], [951, 0, 84], [469, 0, 0], [951, 84, 0]]) {
+    h.viewport.value = { windowWidth, windowHeight: 669, safeAreaInsets: { left, right } }
+    const panel = h.placement.value
+    assert.equal(panel.left + panel.width / 2, (windowWidth + left - right) / 2)
+    assert.equal(panel.width, Math.min(spacing.controlMin * 9, windowWidth - left - right - 2 * spacing.overlayInline))
+  }
+})
+
 test('横屏两侧放不下时仍能看到相邻行，安全区内保留底部操作', t => {
   const h = harness(t, { anchor: { top: 130, height: 64 } })
   h.viewport.value = { windowWidth: 720, windowHeight: 320, safeAreaInsets: { top: 22, bottom: 24 } }

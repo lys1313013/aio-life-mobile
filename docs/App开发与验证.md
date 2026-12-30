@@ -32,13 +32,17 @@
 
 ## iOS 本地测试包
 
-面向个人 iPhone 和 iPad 开发调试，目标为 iOS / iPadOS 15.6 及以上、arm64。使用完整 Xcode、XcodeGen（`brew install xcodegen`）、HBuilderX 5.39 正式版及其 Vapor 和 iOS UTS 插件。首次使用先安装仓库锁定的 npm 依赖，打开 HBuilderX 完成插件安装。可用 `AIO_HBUILDERX_ROOT` 指向应用内的 `Contents/HBuilderX`。
+面向个人 iPhone 和 iPad 开发调试，目标为 iOS / iPadOS 15.6 及以上、arm64。使用完整 Xcode 27.1 或更高版本、XcodeGen（`brew install xcodegen`）、HBuilderX 5.39 正式版及其 Vapor 和 iOS UTS 插件。首次使用先安装仓库锁定的 npm 依赖，打开 HBuilderX 完成插件安装。可用 `AIO_HBUILDERX_ROOT` 指向应用内的 `Contents/HBuilderX`。
 
 首次执行会从 [DCloud 官方下载页](https://doc.dcloud.net.cn/uni-app-x/native/download/ios.html)对应的地址下载约 777 MB 的 5.39 蒸汽模式 SDK，核对固定的 SHA-256 后解压所需文件。离线机器可预先放置同一份压缩包到 `artifacts/ios/sdk.zip`。项目模板在 [native/ios](../native/ios)，实际生成的工程、账号配置、资源和日志都在 Git 忽略目录内。
 
 ### iPhone 与 iPad 布局
 
 - 原生宿主和 `pages.json` 同时开启方向自适应。iPhone 支持竖屏和左右横屏，iPad 支持四个方向。窗口缩放后按实际可用宽度重新排版。[iOS 构建脚本](../scripts/prepare-ios-window.mjs)在快照中将窗口读取统一接入 [iosPageWindow](../src/services/ios-window.ts)，使用当前 UniPage 的宽高，避免 iPad 浮窗继续按屏幕宽度分列。
+- iPhone Duo 展开后，SDK 5.39 的全局窗口尺寸可能仍为外屏尺寸。只有 iPad 浮窗额外预留系统窗口按钮的高度。旋转时若页面先收到新尺寸，[iOS 宿主](../native/ios/App.swift) 会在系统安全区变化后通知 [useWindowResize](../src/services/window-resize.ts) 重新测量，换行的操作栏和弹窗也需避开侧边状态区。
+- [Vapor 5.39 内置标签栏](https://doc.dcloud.net.cn/uni-app-x/tutorial/iphone-duo-adaptation-guide.html)独立于系统标签控制器。[VerticalTabs](../native/ios/VerticalTabs.swift) 在 iOS 27.1 及以上跟随系统的 [`verticalBarEdge`](https://developer.apple.com/documentation/uikit/uitraitcollection/verticalbaredge)，外屏和内屏横向使用系统侧栏，分屏时靠窗口外侧，内屏竖向、普通 iPhone 和 iPad 保留原底栏。侧栏宽度取自控制器的 `contentLayoutGuide`，和同侧系统安全区取较大值，左分屏仅靠窗口安全区会遮住内容。修改 Swift 后需重建并安装完整 App。
+- [侧栏交互](../src/services/ios-vertical-tabs.ts)沿用四个原始标签的图标、名称和顺序，点击调用 `uni.switchTab`，页面显示后才更新选中项。进入子页面或打开模态表单时隐藏侧栏。验收时检查四个按钮的实际排列、点击与选中状态，确认弹窗开关和页面返回后只有一套导航。
+- Duo 验收时从外屏打开时迹，展开后将内屏横竖屏来回切换，核对筛选按钮、时间轴和新增按钮的位置。输入标题后连续展开、合上，检查草稿、键盘、保存按钮和关闭后的底栏。保持时间选择器打开再折叠，核对面板与编辑器的水平中心、底部操作和文字是否重叠。内屏左右分屏分别检查，合回外屏后再次点击筛选。
 - iOS 使用 [系统玻璃底栏](https://doc.dcloud.net.cn/uni-app-x/collocation/pagesjson.html#tabbar)，系统 26 起使用液态玻璃，旧版降级为毛玻璃。时间轴、悬浮按钮和拖动边界取当前页面的 `safeAreaInsets.bottom`，其中已包含原生栏。大屏 iPad 另按[平板底栏尺寸规则](图标与样式维护.md)补足原生内容放大后的上沿。打开模态表单时隐藏原生栏，关闭最后一层后恢复。
 - iOS 构建时将简单类的 `min-width` 和 `max-width` 像素媒体查询转为按窗口宽度启用的样式，按同一断点计算列宽和间距。复杂选择器和其他媒体功能仍需检查编译器提示。
 - 验收时从四个菜单间切换，在不同页面旋转后返回，确认长列表末行、横屏两侧、时迹图表、输入法和弹窗。确认浅色和深色冷启动、系统外观切换以及手动主题。新增真机仍需注册设备并验证描述文件覆盖该设备。

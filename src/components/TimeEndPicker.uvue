@@ -6,6 +6,7 @@ import { clampTimeSelection, nearestTime, resolveTimeWheelSelection } from '../s
 import spacing from '../styles/spacing.json'
 import { isDark, themeClass } from '../services/theme.ts'
 import { useWindowResize } from '../services/window-resize.ts'
+import { modalHorizontalBounds } from '../services/mobile-ui.ts'
 // #ifdef MP-WEIXIN
 import { registerModal } from '../services/modal-presence.ts'
 import WeixinModalBackGuard from './WeixinModalBackGuard.uvue'
@@ -87,11 +88,10 @@ const viewport = ref(uni.getWindowInfo())
 useWindowResize(() => { viewport.value = uni.getWindowInfo() })
 const placement = computed(() => {
   const info = viewport.value
-  const inset = spacing.overlayInline
   const minTop = (info.safeAreaInsets?.top || 0) + spacing.inline
   const maxBottom = info.windowHeight - (info.safeAreaInsets?.bottom || 0) - spacing.inline
   // 只水平居中，垂直沿用字段下方优先的定位；空间不足时缩减行数或改放上方。
-  const width = Math.min(spacing.controlMin * 9, info.windowWidth - inset * 2)
+  const { start, end, width } = modalHorizontalBounds(info, spacing.controlMin * 9)
   const reservedHeight = spacing.section + spacing.controlMin + spacing.inline + spacing.detail
   const below = props.anchor.top + props.anchor.height + spacing.detail
   const belowSpace = maxBottom - below
@@ -107,7 +107,7 @@ const placement = computed(() => {
     useAbove ? props.anchor.top - spacing.detail - height : below,
     maxBottom - height,
   ))
-  return { left: (info.windowWidth - width) / 2, top, width, rows }
+  return { left: (start + end - width) / 2, top, width, rows }
 })
 const panelStyle = computed(() => ({
   left: placement.value.left + 'px', top: placement.value.top + 'px', width: placement.value.width + 'px',
@@ -598,6 +598,11 @@ function useCurrentTime() {
   background-color: rgba($theme-surface-dark, .94);
   box-shadow: 0 $space-detail $space-overlayBlock rgba(0, 0, 0, .20);
 }
+/* #ifdef APP-IOS */
+// 原生面板没有背景模糊，避免底下的保存按钮透到时间操作区。
+.time-end-panel { background-color: $theme-surface-light; }
+.time-end-panel-dark { background-color: $theme-surface-dark; }
+/* #endif */
 /* #ifdef MP-WEIXIN */
 // 缩小模糊半径，并去掉底下保存按钮透出的蓝色。
 .time-end-panel {

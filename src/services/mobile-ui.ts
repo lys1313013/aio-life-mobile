@@ -41,6 +41,18 @@ export function isPhoneLayout(info) {
   return Math.min(info.windowWidth, info.windowHeight) < spacing.tabBarTabletMinSide
 }
 
+// 独立浮层与弹窗内部网格都按面板实际可用宽度计算。Duo 的状态区可能只在一侧。
+export function modalHorizontalBounds(info, maxWidth) {
+  let start = spacing.overlayInline
+  let end = info.windowWidth - spacing.overlayInline
+  // #ifdef APP-IOS
+  start += info.safeAreaInsets?.left || 0
+  end -= info.safeAreaInsets?.right || 0
+  // #endif
+  const width = Math.max(0, Math.min(maxWidth, end - start))
+  return { start, end, width }
+}
+
 export function modalAvailableHeight(visibleHeight, safeTop = 0, safeBottom = 0, verticalInset = spacing.overlayBlock) {
   return Math.max(80, visibleHeight - safeTop - safeBottom - verticalInset * 2)
 }

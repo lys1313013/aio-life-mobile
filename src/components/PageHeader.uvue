@@ -40,7 +40,14 @@ const statusBarHeight = computed(() => layout.value.statusBarHeight)
 const navigationHeight = computed(() => layout.value.navigationHeight)
 const rightInset = computed(() => layout.value.rightInset)
 const wrapActions = computed(() => layout.value.wrapActions)
-const actionsHeight = computed(() => layout.value.actionsHeight)
+const actionsRowStyle = computed(() => ({
+  height: layout.value.actionsHeight + 'px',
+  // #ifdef APP-IOS
+  // 分屏合回外屏后，静态 env 可能保留分屏值。换行仍沿用首行测得的左右边距。
+  paddingLeft: layout.value.leftInset + 'px',
+  paddingRight: layout.value.rightInset + 'px',
+  // #endif
+}))
 const headerHeight = computed(() => layout.value.headerHeight)
 function updateLayout() {
   windowInfo.value = uni.getWindowInfo()
@@ -79,7 +86,7 @@ onMounted(() => {
       </view>
       <LoadingIndicator v-if="secondaryLock.checking" compact label="正在加载" />
     </view>
-    <view v-if="wrapActions" class="navigation-actions-row" :class="{ 'navigation-actions-compact': compactActions }" :style="{ height: actionsHeight + 'px' }">
+    <view v-if="wrapActions" class="navigation-actions-row" :class="{ 'navigation-actions-compact': compactActions }" :style="actionsRowStyle">
       <view class="navigation-actions-content" :style="{ maxWidth: (contentMaxWidth - spacing.page * 2) + 'px' }"><slot name="actions" :wrapped="true" /></view>
     </view>
     <slot name="extension" />

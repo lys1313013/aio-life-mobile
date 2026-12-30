@@ -141,7 +141,7 @@ export async function modalHarness({ platform = 'mp-weixin', headerSize = 0, foo
       }),
     },
   }
-  const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, anchorStyle, onScrollToLower, requestClose: close, closing, drag, sheetStyle, backdropStyle, panelMotionClass'
+  const exposed = 'props, motionReady, height, availableHeight, footerHeight, measure, resize, viewportTop, windowHeight, useViewportFrame, maskBottom, safeBottom, sideStyle, anchorStyle, onScrollToLower, requestClose: close, closing, drag, sheetStyle, backdropStyle, panelMotionClass'
   const component = setupModalComponent('AdaptiveModal', platform, fixtures,
     exposed + (platform === 'mp-weixin' ? ', keyboardHeight, keyboardEdge, scrollAnchor, scrollStyle, docked, nativeBody, visibleBody, fieldOffset, onBodyMove' : ', scrollTop, onScroll, revealFocusedInput'), runtime)
   if (onScrollAnchor) cleanups.push(watch(component.scrollAnchor, target => {

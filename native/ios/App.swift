@@ -51,6 +51,14 @@ final class SceneDelegate: UniAppRootSceneDelegate {
 
 // 自建窗口时由宿主通知 SDK，避免冷启动把系统深色识别为 auto。
 private final class AppWindow: UIWindow {
+    // Duo 旋转、折叠时，页面 resize 可早于系统安全区更新。等 UIKit 完成本轮布局再通知当前页。
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        DispatchQueue.main.async {
+            if UniAppXSDK.currentApp != nil { UniUTSJS.emit("aio-safe-area-change") }
+        }
+    }
+
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
@@ -61,6 +69,7 @@ private final class AppWindow: UIWindow {
 
 private final class LaunchController: UIViewController {
     private var opening = false
+    private var verticalTabs: AnyObject?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -85,6 +94,11 @@ private final class LaunchController: UIViewController {
             self.opening = false
             if case .success = result {
                 UniAppXSDK.osThemeDidChange()
+                DispatchQueue.main.async { [weak self] in
+                    guard #available(iOS 27.1, *), let self, let parent = self.presentedViewController,
+                          parent.traitCollection.userInterfaceIdiom == .phone else { return }
+                    self.verticalTabs = VerticalTabs(parent: parent)
+                }
             } else if case let .failure(error) = result {
                 let alert = UIAlertController(title: "AIO Life 启动失败",
                                               message: error.localizedDescription, preferredStyle: .alert)

@@ -11,9 +11,11 @@ const noop = () => {}
 
 // 先按目标端裁剪条件编译块，再注入组件依赖，以便在同一用例中驱动真实的响应式逻辑。
 export function setup(path, deps, result, platform = 'mp-weixin') {
-  const { descriptor } = parse(readFileSync('src/' + path + '.uvue', 'utf8'))
+  const module = path.endsWith('.ts')
+  const source = readFileSync('src/' + path + (module ? '' : '.uvue'), 'utf8')
+  const body = module ? source.replace(/^export /gm, '') : parse(source).descriptor.scriptSetup.content
   const context = initScopedPreContext(platform, {}, undefined, true).preUVueContext
-  const script = preprocess(descriptor.scriptSetup.content, context, { type: 'js' }).replace(/^import .*$/gm, '')
+  const script = preprocess(body, context, { type: 'js' }).replace(/^import .*$/gm, '')
   const { code } = transformSync(script, { loader: 'ts' })
   const bindings = { computed, nextTick, reactive, ref, shallowRef, watch, onMounted: noop, onUnmounted: noop, ...deps }
   return new Function(...Object.keys(bindings), code + '\nreturn ' + result)(...Object.values(bindings))

@@ -10,7 +10,7 @@ import MobileButton from './MobileButton.uvue';
 import ModalMotion from './ModalMotion.uvue';
 import catalog, { dictIconPresets } from '../services/icons/catalog.ts';
 import { categoryColorPresets, categoryIconColor } from '../services/icons/category-colors.ts';
-import { modalAvailableHeight } from '../services/mobile-ui.ts';
+import { modalAvailableHeight, modalHorizontalBounds } from '../services/mobile-ui.ts';
 import { isDark, themeClass, themePalette } from '../services/theme.ts';
 import { useWindowResize } from '../services/window-resize.ts';
 import spacing from '../styles/spacing.json';
@@ -37,7 +37,7 @@ useWindowResize(() => { viewport.value = uni.getWindowInfo(); });
 const maxWidth = 440;
 // 图标和颜色都保留最小点击区，色板按可用宽度均分为完整的行。
 const columns = computed(() => {
-  const available = Math.min(maxWidth, viewport.value.windowWidth - 2 * spacing.overlayInline) - 2 * spacing.modal;
+  const available = modalHorizontalBounds(viewport.value, maxWidth).width - 2 * spacing.modal;
   const count = Math.floor(available / spacing.controlMin);
   return count >= 8 ? 8 : Math.max(1, Math.min(6, count));
 });

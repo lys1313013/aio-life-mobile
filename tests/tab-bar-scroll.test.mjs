@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { transformSync } from 'esbuild'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 const require = createRequire(import.meta.url)
 const { preprocess } = require('@dcloudio/uni-cli-shared/lib/preprocess')
@@ -303,6 +303,64 @@ test('手机和平板底栏收放时都给图标和文字留出至少 44px 的�
   }
 })
 
+function verticalTabs(uni) {
+  const tabs = require('../src/services/tab-bar.generated.json')
+  const source = readFileSync('src/services/ios-vertical-tabs.ts', 'utf8')
+  const script = transformSync(source.replace(/^import .*$/gm, '').replace(/export /g, ''), { loader: 'ts' }).code
+  return new Function('uni', 'tabs', script + '\nreturn { updateIOSTabs, iosTabSafeArea }')(uni, tabs)
+}
+
+test('Duo 原生侧栏跟随当前路由和弹窗状态，收到新一页后忽略旧页离开', () => {
+  const handlers = {}, states = [], switches = [], bars = []
+  const { updateIOSTabs: update, iosTabSafeArea } = verticalTabs({
+    $on(name, fn) { assert.ok(!handlers[name]); handlers[name] = fn },
+    $emit(name, value) {
+      if (name === 'aio-safe-area-change') return
+      assert.equal(name, 'aio-tabs-state')
+      states.push(JSON.parse(value))
+    },
+    hideTabBar() { bars.push('hide') }, showTabBar() { bars.push('show') },
+    switchTab({ url }) { switches.push(url) },
+  })
+  const home = { path: 'pages/home/index', modal: false, dark: false, measure() {} }
+  const time = { ...home, path: 'pages/time/index', dark: true }
+  update(home, true)
+  handlers['aio-tabs-ready']()
+  assert.deepEqual(states.at(-1), { index: 0, dark: false })
+  assert.deepEqual(bars, [])
+  const select = handlers['aio-tabs-select'], vertical = handlers['aio-tabs-vertical']
+  select(1)
+  const safe = { left: 0, right: 0, top: 0, bottom: 34 }
+  vertical(-84)
+  assert.deepEqual(iosTabSafeArea(home.path, safe), { ...safe, left: 84 })
+  assert.equal(iosTabSafeArea(time.path, safe).left, 84)
+  assert.equal(iosTabSafeArea('pages/profile-settings/preferences', safe), safe)
+  vertical(84)
+  assert.deepEqual(iosTabSafeArea(home.path, { ...safe, right: 84 }), { ...safe, right: 84 })
+  assert.equal(iosTabSafeArea(home.path, { ...safe, right: 92 }).right, 92)
+  select(0)
+  select(9)
+  select(1)
+  assert.deepEqual(switches, ['/pages/time/index'])
+  // 只有真实页面进入后才更新选中项。
+  assert.equal(states.at(-1).index, 0)
+  update(time, true)
+  update(home, false)
+  assert.deepEqual(states.at(-1), { index: 1, dark: true })
+  update({ ...time, modal: true }, true)
+  assert.equal(states.at(-1).index, -1)
+  select(0)
+  vertical(0)
+  assert.deepEqual(bars, ['hide'])
+  update(time, true)
+  assert.deepEqual(bars, ['hide', 'show'])
+  vertical(84)
+  update(time, false)
+  assert.equal(states.at(-1).index, -1)
+  select(2)
+  assert.deepEqual(switches, ['/pages/time/index'])
+})
+
 test('iOS 从当前页取得系统玻璃底栏高度，嵌套弹窗只收放一次，后台页不覆盖新窗口', async () => {
   const hooks = {}, events = [], values = {}
   const tab = { initial: true, pagePath: 'pages/time/index' }
@@ -310,15 +368,25 @@ test('iOS 从当前页取得系统玻璃底栏高度，嵌套弹窗只收放一�
   const page = { route: tab.pagePath, safeAreaInsets: { bottom: 83 } }
   const uni = {
     getDeviceInfo: () => ({ deviceType: 'phone', osVersion: '27.2.1' }),
+    $on() {}, $emit() {},
     hideTabBar() { events.push('hide'); page.safeAreaInsets.bottom = 34 },
     showTabBar(options) { events.push('show'); page.safeAreaInsets.bottom = 83; options.success() },
   }
+  const { updateIOSTabs, iosTabSafeArea } = verticalTabs(uni)
   const bar = new Function('uni', 'ref', 'nextTick', 'provide', 'getCurrentPages', 'spacing', 'tab',
-    compile('ios') + '\nreturn useTabBarScroll(tab)')(uni, ref, nextTick, (key, value) => { values[key] = value }, () => [page], spacing, tab)
+    'watch', 'isDark', 'updateIOSTabs', 'iosTabSafeArea', 'useIOSSafeAreaChange', compile('ios') + '\nreturn useTabBarScroll(tab)')(
+    uni, ref, nextTick, (key, value) => { values[key] = value }, () => [page], spacing, tab,
+    watch, ref(false), updateIOSTabs, iosTabSafeArea, fn => { hooks.safeArea = fn })
   hooks.Ready()
   assert.equal(bar.appTabInset(), 83)
   assert.equal(bar.tabBarInset(), 83)
-  assert.deepEqual(bar.tabContentStyle(), { paddingBottom: 83 + spacing.page + 'px' })
+  assert.equal(bar.tabContentStyle().paddingBottom, 83 + spacing.page + 'px')
+  page.safeAreaInsets.right = 84
+  hooks.safeArea()
+  assert.equal(bar.tabContentStyle().paddingRight, spacing.page + 84 + 'px')
+  page.safeAreaInsets.right = 0
+  hooks.Resize()
+  assert.equal(bar.tabContentStyle().paddingRight, spacing.page + 'px')
   const closeOuter = values.iosTabModal()
   const closeInner = values.iosTabModal()
   hooks.Resize()
@@ -351,9 +419,9 @@ test('iPad 玻璃底栏按当前窗口复用平板尺寸，缩小、恢复、弹
     showTabBar(options) { page.safeAreaInsets.bottom = 77; options.success() },
   }
   const create = new Function('uni', 'ref', 'nextTick', 'provide', 'getCurrentPages', 'spacing', 'tab',
-    'tabBarHeight', 'setTabBarScale', compile('ios') + '\nreturn useTabBarScroll(tab)')
+    'tabBarHeight', 'setTabBarScale', 'iosTabSafeArea', 'useIOSSafeAreaChange', compile('ios') + '\nreturn useTabBarScroll(tab)')
   const mount = () => create(uni, ref, nextTick, (key, value) => { values[key] = value },
-    () => [page], spacing, tab, tabBarHeight, scale => scales.push(scale))
+    () => [page], spacing, tab, tabBarHeight, scale => scales.push(scale), verticalTabs(uni).iosTabSafeArea, fn => { hooks.safeArea = fn })
   const bar = mount()
   hooks.Ready()
   const tablet = spacing.tabBarTabletHeight / spacing.tabBarHeight

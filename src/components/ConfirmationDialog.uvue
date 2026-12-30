@@ -50,6 +50,9 @@ const maxWidth = computed(() => layout.value === 'center' ? 360 : props.wideWidt
 @use '../styles/theme-tokens' as *;
 .confirmation-body { gap: $space-detail; }
 .confirmation-message { @include type-style('body'); color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* #ifdef WEB */
+.confirmation-message { text-wrap: balance; }
+/* #endif */
 .confirmation-message-dark { color: $theme-navigation-dark; }
 .confirmation-error { @include type-style('label'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
 .confirmation-error-dark { color: $theme-text-secondary-dark; }

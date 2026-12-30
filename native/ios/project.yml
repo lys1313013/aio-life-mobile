@@ -23,6 +23,7 @@ targets:
     platform: iOS
     sources:
       - App.swift
+      - VerticalTabs.swift
       - WidgetHost.swift
       - WidgetCore
       - Assets.xcassets

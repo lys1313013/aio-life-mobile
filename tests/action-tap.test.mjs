@@ -78,7 +78,7 @@ test('普通按钮保留连续操作，禁用及等待中的操作不触发', ()
   assert.equal(calls, 2)
 })
 
-const { isPhoneLayout } = compile(read('services/mobile-ui.ts'), { spacing }, 'isPhoneLayout')
+const { isPhoneLayout, modalHorizontalBounds } = compile(read('services/mobile-ui.ts'), { spacing }, 'isPhoneLayout, modalHorizontalBounds')
 function confirmation(action, width = 768) {
   const events = [], anchors = []
   let dispose
@@ -86,7 +86,7 @@ function confirmation(action, width = 768) {
   const instance = setup('components/ConfirmAction', {
     defineProps: () => props, withDefaults: value => value,
     defineEmits: () => name => events.push(name), onUnmounted: fn => { dispose = fn },
-    getCurrentInstance: () => null, spacing, isPhoneLayout,
+    getCurrentInstance: () => null, spacing, isPhoneLayout, modalHorizontalBounds,
     uni: {
       getWindowInfo: () => ({ windowWidth: width, windowHeight: 800 }),
       createSelectorQuery() {

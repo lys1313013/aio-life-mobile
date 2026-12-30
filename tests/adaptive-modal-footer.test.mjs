@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { modalHarness as harness, modalSource, platforms } from './support/modal.mjs'
+
+test('Duo 从分屏合回外屏后，居中弹窗、底部筛选和锚定菜单避开右侧状态区', async () => {
+  const h = await harness({ platform: 'app-ios' })
+  const { overlayInline } = JSON.parse(readFileSync('src/styles/spacing.json', 'utf8'))
+  try {
+    Object.assign(h.windowInfo, { windowWidth: 466, safeAreaInsets: { right: 84 } })
+    h.resize()
+    assert.equal(h.sideStyle.value.paddingRight, 84 + overlayInline + 'px')
+    h.props.anchor = { left: 340, top: 100, width: 44, height: 44 }
+    assert.equal(parseFloat(h.anchorStyle.value.left) + parseFloat(h.anchorStyle.value.width), 466 - 84 - overlayInline)
+    h.props.anchor = null
+    h.props.placement = 'bottom'
+    assert.equal(h.sideStyle.value.paddingRight, '84px')
+    h.windowInfo.safeAreaInsets.right = 0
+    h.resize()
+    assert.equal(h.sideStyle.value.paddingRight, '0px')
+  } finally { h.close() }
+})
 
 test('iOS Vapor 无组件 $nextTick 时也能显示成就灯箱浮层', async () => {
   const h = await harness({ platform: 'app-ios', lightbox: true, footer: false, viewTick: null })

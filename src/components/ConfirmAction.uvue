@@ -5,7 +5,10 @@ import MobileButton from './MobileButton.uvue';
 import ConfirmationDialog from './ConfirmationDialog.uvue';
 import ConfirmationFooter from './ConfirmationFooter.uvue';
 import ModalMotion from './ModalMotion.uvue';
-import { isPhoneLayout } from '../services/mobile-ui.ts';
+import { isPhoneLayout, modalHorizontalBounds } from '../services/mobile-ui.ts';
+// #ifdef APP-IOS
+import { useWindowResize } from '../services/window-resize.ts';
+// #endif
 import AppIcon from './AppIcon.uvue';
 import { themeClass, type ThemeAppearance } from '../services/theme.ts';
 // #ifdef MP-WEIXIN
@@ -43,18 +46,24 @@ let active = true;
 let locating = false;
 function position(anchor: AnchorRect, height: number) {
   const info = uni.getWindowInfo();
-  const inset = spacing.overlayInline;
+  const { start, end } = modalHorizontalBounds(info, width.value);
+  let minTop = spacing.overlayInline;
+  let maxBottom = info.windowHeight - spacing.overlayInline;
+  // #ifdef APP-IOS
+  minTop += info.safeAreaInsets?.top || 0;
+  maxBottom -= info.safeAreaInsets?.bottom || 0;
+  // #endif
   const beside = anchor.left - spacing.detail - width.value;
-  const fitsBeside = !!props.anchor && beside >= inset;
+  const fitsBeside = !!props.anchor && beside >= start;
   const below = anchor.top + anchor.height + spacing.detail;
   let x = props.anchor ? anchor.left + anchor.width - width.value : anchor.left;
-  let y = below + height <= info.windowHeight - inset ? below : anchor.top - height - spacing.detail;
+  let y = below + height <= maxBottom ? below : anchor.top - height - spacing.detail;
   if (fitsBeside) {
     x = beside;
     y = anchor.top + (anchor.height - height) / 2;
   }
-  left.value = Math.max(inset, Math.min(x, info.windowWidth - inset - width.value));
-  top.value = Math.max(inset, Math.min(y, info.windowHeight - inset - height));
+  left.value = Math.max(start, Math.min(x, end - width.value));
+  top.value = Math.max(minTop, Math.min(y, maxBottom - height));
 }
 async function place() {
   await nextTick();
@@ -85,12 +94,20 @@ function show(anchor?: AnchorRect) {
     return;
   }
   panelHeight.value = Math.max(80, Math.min(200, info.windowHeight - spacing.overlayInline * 2 - spacing.controlMin - spacing.detail));
-  width.value = Math.min(props.compact ? 280 : 240, info.windowWidth - spacing.overlayInline * 2);
+  width.value = modalHorizontalBounds(info, props.compact ? 280 : 240).width;
   position(anchor, panelHeight.value);
   opened.value = true;
   place();
 }
 watch(error, place);
+// #ifdef APP-IOS
+// 折叠后旧的锚点可能已移出窗口。窄屏交给居中弹窗，宽屏重新测量。
+useWindowResize(() => {
+  if (!opened.value || centered.value) return;
+  if (isPhoneLayout(uni.getWindowInfo())) centered.value = true;
+  else place();
+});
+// #endif
 watch(() => props.anchor, anchor => { if (anchor) show(anchor); }, { immediate: true });
 function open() {
   if (!active || locating || opened.value || busy.value || props.triggerDisabled) return;
@@ -206,6 +223,9 @@ onUnmounted(() => {
   @include type-style('body-strong');
   color: #20232a;
 }
+/* #ifdef WEB */
+.confirm-message { text-wrap: balance; }
+/* #endif */
 .confirm-message-dark { color: #f5f5f7; }
 .confirm-error {
   @include type-style('label');

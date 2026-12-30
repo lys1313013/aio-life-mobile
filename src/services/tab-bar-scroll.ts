@@ -10,10 +10,15 @@ import { provideAndroidTabBar } from './android-tab-bar.ts'
 import { weixinTabSafeBottom } from './navigation-layout.ts'
 // #endif
 // #ifdef WEB
-import { onMounted, watch } from 'vue'
+import { onMounted } from 'vue'
+// #endif
+// #ifdef WEB || APP-IOS
+import { watch } from 'vue'
 import { isDark } from './theme.ts'
 // #endif
 // #ifdef APP-IOS
+import { iosTabSafeArea, updateIOSTabs } from './ios-vertical-tabs.ts'
+import { useIOSSafeAreaChange } from './window-resize.ts'
 import { setTabBarScale } from '../uni_modules/aio-tab-bar'
 // #endif
 // #ifdef WEB || MP-WEIXIN || APP-IOS
@@ -121,13 +126,21 @@ export function useTabBarScroll(tab: {
   // 液态玻璃栏在页面内悬浮。只有 UniPage 的安全区包含整条底栏，
   // getWindowInfo 仅包含系统手势区，不能再把两者相加。
   const iosBottom = ref(0)
+  const iosLeft = ref(0)
+  const iosRight = ref(0)
   const device = uni.getDeviceInfo()
   const glassPad = device.deviceType === 'pad' && parseInt(device.osVersion, 10) >= 26
+  const supportsVerticalTabs = device.deviceType === 'phone' && parseFloat(device.osVersion) >= 27.1
   let modalCount = 0
   let visible = tab.initial
   let hidden = false
   function updateBar() {
     const hide = visible && modalCount > 0
+    if (supportsVerticalTabs) {
+      hidden = hide
+      updateIOSTabs({ path: tab.pagePath, modal: hide, dark: isDark.value, measure: measureInset }, visible)
+      return
+    }
     if (hide === hidden) return
     hidden = hide
     if (hide) uni.hideTabBar({ animation: false })
@@ -145,7 +158,12 @@ export function useTabBarScroll(tab: {
   function readPageInset() {
     const pages = getCurrentPages()
     const page = pages[pages.length - 1]
-    if (!hidden && page && page.route === tab.pagePath) {
+    if (page && page.route === tab.pagePath) {
+      // 从分屏合回外屏时 Vapor 可能保留旧的 env 值，显式同步页面两侧的安全区。
+      const safe = iosTabSafeArea(tab.pagePath, page.safeAreaInsets)
+      iosLeft.value = safe?.left ?? 0
+      iosRight.value = safe?.right ?? 0
+      if (hidden) return
       const bottom = Math.max(0, page.safeAreaInsets?.bottom ?? 0)
       if (!glassPad) { iosBottom.value = bottom; return }
       // 原生栏使用系统图标和字体，按既有平板与手机高度之比整体缩放。
@@ -160,10 +178,15 @@ export function useTabBarScroll(tab: {
     readPageInset()
     nextTick(readPageInset)
   }
+  if (supportsVerticalTabs) {
+    watch(isDark, () => { if (visible) updateBar() })
+    tab.onReady(() => { if (visible) updateBar() })
+  }
   tab.onReady(measureInset)
   tab.onShow(() => { visible = true; updateBar(); measureInset() })
   tab.onHide(() => { visible = false; updateBar() })
   tab.onResize(measureInset)
+  useIOSSafeAreaChange(readPageInset)
   // #endif
   // #ifdef MP-WEIXIN
   const safeBottom = ref(weixinTabSafeBottom(uni.getWindowInfo(), spacing))
@@ -215,7 +238,11 @@ export function useTabBarScroll(tab: {
   function tabContentStyle() {
     // #ifdef APP-IOS
     // 弹窗暂时隐藏原生底栏时保持原有滚动范围。
-    if (iosBottom.value > 0) return { paddingBottom: (iosBottom.value + spacing.page) + 'px' }
+    return {
+      paddingLeft: (spacing.page + iosLeft.value) + 'px',
+      paddingRight: (spacing.page + iosRight.value) + 'px',
+      paddingBottom: iosBottom.value > 0 ? (iosBottom.value + spacing.page) + 'px' : undefined,
+    }
     // #endif
     // #ifdef APP-ANDROID
     if (appBar.visible.value) return { paddingBottom: appBar.expanded.value.contentBottom + 'px' }

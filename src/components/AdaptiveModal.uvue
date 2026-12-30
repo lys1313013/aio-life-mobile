@@ -5,7 +5,7 @@ import { useWindowResize } from '../services/window-resize.ts'
 useWindowResize(resize)
 import spacing from '../styles/spacing.json'
 import MobileButton from './MobileButton.uvue'
-import { filterPanelMaxHeight, modalAvailableHeight } from '../services/mobile-ui.ts'
+import { filterPanelMaxHeight, modalAvailableHeight, modalHorizontalBounds } from '../services/mobile-ui.ts'
 import { useFilterSheetDrag } from '../services/filter-sheet-drag.ts'
 import type { ModalAnchor } from '../services/modal-motion.ts'
 import { themeClass } from '../services/theme.ts'
@@ -107,6 +107,12 @@ const keyboardHeight = ref(0)
 let keyboardListenerId: number | null = null
 // #endif
 const safeTop = ref(initialWindow.safeAreaInsets?.top || 0)
+const safeLeft = ref(0)
+const safeRight = ref(0)
+// #ifdef APP-IOS
+safeLeft.value = initialWindow.safeAreaInsets?.left || 0
+safeRight.value = initialWindow.safeAreaInsets?.right || 0
+// #endif
 // #ifdef MP-WEIXIN
 const windowSafeBottom = ref(weixinWindowBottom(initialWindow) ?? 0)
 // #endif
@@ -115,6 +121,16 @@ const windowSafeBottom = ref(initialWindow.safeAreaInsets?.bottom || 0)
 // #endif
 const verticalInset = computed(() => props.verticalInset ?? spacing.overlayBlock)
 const bottomSheet = computed(() => props.placement === 'bottom')
+// 遮罩覆盖全屏，面板在可用区域内居中。底部面板不额外增加常规弹窗边距。
+const sideStyle = computed(() => {
+  // #ifdef APP-IOS
+  const inset = bottomSheet.value ? 0 : spacing.overlayInline
+  return { paddingLeft: (safeLeft.value + inset) + 'px', paddingRight: (safeRight.value + inset) + 'px' }
+  // #endif
+  // #ifndef APP-IOS
+  return {}
+  // #endif
+})
 const filterSheet = computed(() => bottomSheet.value && props.filterPanel)
 // H5 的进场由外层 ModalMotion 驱动。接手尚未结束的进场或回弹时先保留当前位移。
 function interruptSheet() {
@@ -259,9 +275,10 @@ const anchorLayout = computed(() => {
   const required = props.anchorIfFits ? contentHeight.value + footerHeight.value : undefined
   if (Math.max(above, below) < (required ?? spacing.controlMin * 2)) return null
   const placeAbove = below < (required ?? spacing.controlMin * 4) && above > below
-  const width = Math.min(props.maxWidth || 600, windowWidth.value - spacing.overlayInline * 2)
-  const left = Math.min(windowWidth.value - width - spacing.overlayInline,
-    Math.max(spacing.overlayInline, anchor.left + (anchor.width - width) / 2))
+  const { start, end, width } = modalHorizontalBounds({
+    windowWidth: windowWidth.value, safeAreaInsets: { left: safeLeft.value, right: safeRight.value },
+  }, props.maxWidth || 600)
+  const left = Math.min(end - width, Math.max(start, anchor.left + (anchor.width - width) / 2))
   return { placeAbove, edge: placeAbove ? aboveEdge : belowEdge, space: placeAbove ? above : below, left, width }
 })
 // 固定区在滚动区域外。短表单按内容收缩，长表单仅正文滚动。
@@ -521,6 +538,10 @@ function resize() {
   windowHeight.value = info.windowHeight
   windowWidth.value = info.windowWidth
   safeTop.value = info.safeAreaInsets?.top || 0
+  // #ifdef APP-IOS
+  safeLeft.value = info.safeAreaInsets?.left || 0
+  safeRight.value = info.safeAreaInsets?.right || 0
+  // #endif
   // #ifdef MP-WEIXIN
   windowSafeBottom.value = weixinWindowBottom(info) ?? windowSafeBottom.value
   // #endif
@@ -597,7 +618,7 @@ onUnmounted(() => {
   <view class="modal-mask"
     :role="lightbox ? 'dialog' : undefined" :aria-label="lightbox ? label : undefined" :aria-modal="lightbox ? 'true' : undefined"
     @keydown.esc="lightbox && close()" @touchstart="checkTouches"
-    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-blur': blurBackdrop, 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off' && !interacted, 'modal-mask-leave': closing && !interacted, 'modal-mask-filter': filterSheet }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
+    :data-modal-motion="motion" :class="[themeClass('modal-mask'), { 'modal-mask-blur': blurBackdrop, 'modal-mask-lightbox': lightbox, 'modal-mask-bottom': bottomSheet, 'modal-mask-docked': docked, 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor, 'modal-mask-enter': motion !== 'off' && !interacted, 'modal-mask-leave': closing && !interacted, 'modal-mask-filter': filterSheet }, themeClass({ 'modal-mask-loading': bare, 'modal-mask-anchored': !!anchor })]" :style="{ ...sideStyle, paddingTop: (topInset + safeTop) + 'px', paddingBottom: maskBottom + 'px', ...(useViewportFrame ? { top: viewportTop + 'px', height: windowHeight + 'px', bottom: 'auto' } : {}) }" @click="close">
     <slot v-if="lightbox" name="backdrop" />
     <!-- 模糊层独立于内容，避免改变内嵌确认框 / picker 的 fixed 定位参照。 -->
     <!-- 实色表单可单独保留外层模糊。确认框只传 plain，遮罩和面板都不模糊。 -->

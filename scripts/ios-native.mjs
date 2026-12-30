@@ -36,7 +36,7 @@ export function generate(manifest, { team, bundle }) {
   if (!mapKey) console.warn('未配置 AIO_TENCENT_MAP_IOS_KEY，生活足迹使用时间线，可在腾讯地图核对位置');
   if (!/^[\w-]*$/.test(mapKey) || !/^\d+(\.\d+){0,2}$/.test(manifest.versionName) ||
       !/^\d+$/.test(manifest.versionCode)) throw new Error('请检查地图 Key 和应用版本格式');
-  for (const name of ['App.swift', 'project.yml', 'WidgetHost.swift', 'Widgets', 'WidgetCore']) {
+  for (const name of ['App.swift', 'VerticalTabs.swift', 'project.yml', 'WidgetHost.swift', 'Widgets', 'WidgetCore']) {
     const dest = path.join(host, name);
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(path.join(root, 'native/ios', name), dest, { recursive: true });
