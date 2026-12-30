@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import MobileButton from '../../../components/MobileButton.uvue';
+import { themeClass } from '../../../services/theme.ts';
+
+defineProps<{ type: 'MBTI' | 'CBTI'; count?: number; loading?: boolean; placeholder?: boolean }>();
+const emit = defineEmits(['start']);
+</script>
+
+<template>
+  <view v-if="placeholder" class="test-placeholder" role="status" aria-label="正在加载测试">
+    <view class="test-intro" :class="themeClass('test-intro')" aria-hidden="true">
+      <view class="mark-line"><view class="shape mark-shape" :class="themeClass('shape')" /></view>
+      <view class="title-line"><view class="shape title-shape" :class="themeClass('shape')" /></view>
+      <view class="caption-line"><view class="shape caption-shape" :class="themeClass('shape')" /></view>
+      <view class="test-start shape start-shape" :class="themeClass('shape')" />
+    </view>
+    <view class="section-line"><view class="shape title-shape" :class="themeClass('shape')" /></view>
+  </view>
+  <view v-else class="test-intro" :class="themeClass('test-intro')">
+    <text class="test-mark" :class="themeClass('test-mark')">{{ type }}</text>
+    <text class="test-title" :class="themeClass('test-title')">{{ type === 'CBTI' ? '程序员行为类型测试' : '人格测试' }}</text>
+    <text class="test-caption" :class="themeClass('test-caption')">{{ type === 'CBTI'
+      ? count + ' 道题，测出你的编程人格'
+      : '了解你的性格类型，发现真实的自我' }}</text>
+    <view class="test-start">
+      <MobileButton pill label="开始测试" :loading="loading" :disabled="type === 'CBTI' && !count" @click="emit('start')" />
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/skeleton';
+
+.test-intro {
+  align-items: center;
+  padding: $space-overlayBlock $space-card;
+  margin-bottom: $space-modal;
+  border-radius: 16px;
+  background-color: $theme-surface-light;
+}
+.test-intro-dark { background-color: $theme-surface-dark; }
+.test-mark { @include type-style('display'); color: $theme-info-light; }
+.test-mark-dark { color: $theme-info-dark; }
+.test-title { @include type-style('title'); color: $theme-navigation-light; }
+.test-title-dark { color: $theme-navigation-dark; }
+.test-caption { @include type-style('label'); color: $theme-text-secondary-light; margin-top: $space-detail; text-align: center; }
+.test-caption-dark { color: $theme-text-secondary-dark; }
+.test-start { margin-top: $space-modal; width: $space-modalActionMin * 2; }
+.test-placeholder { @include skeleton.pulse; }
+.shape { @include skeleton.shape; }
+.shape-dark { @include skeleton.dark; }
+.mark-line { height: type-line('display'); justify-content: center; }
+.title-line, .section-line { height: type-line('title'); justify-content: center; }
+.caption-line { height: type-line('label'); margin-top: $space-detail; justify-content: center; }
+.section-line { margin-bottom: $space-inline; }
+.mark-shape { width: $space-modalActionMin + $space-overlayBlock; height: type-line('heading'); }
+.title-shape { width: $space-modalActionMin; height: $space-card; }
+.caption-shape { width: $space-modalActionMin * 2; height: $space-inline; }
+.start-shape { height: $space-controlMin; border-radius: $space-controlMin * 0.5; }
+@include skeleton.motion('.test-placeholder');
+</style>

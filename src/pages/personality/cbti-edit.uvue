@@ -6,6 +6,8 @@ import FormActions from '../../components/FormActions.uvue';
 import FormField from '../../components/FormField.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
+import RequiredMark from '../../components/RequiredMark.uvue';
+import { themeClass } from '../../services/theme.ts';
 import { fetchUser } from '../../services/api.ts';
 import { isRequired } from '../../services/form-required.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
@@ -16,10 +18,7 @@ import { getPersonalities, getQuestions, savePersonality } from './services/inde
 
 const levels = ['低', '中', '高'];
 const formFields = [
-  { key: 'code', label: '人格代码' },
-  { key: 'name', label: '名称' },
   { key: 'motto', label: '格言' },
-  { key: 'color', label: '颜色' },
   { key: 'description', label: '描述', kind: 'textarea' },
   { key: 'strengths', label: '优势（每行一项）', kind: 'textarea' },
   { key: 'weaknesses', label: '弱点（每行一项）', kind: 'textarea' },
@@ -27,14 +26,16 @@ const formFields = [
   { key: 'spirit', label: '精神' },
 ];
 const skeleton = [
+  'pair', 'pair',
   ...formFields.map(field => field.kind === 'textarea' ? 'textarea' : 'field'),
-  'switch', 'switch', ...Array(personalityDimensionCount).fill('field'),
+  'toggle', ...Array(personalityDimensionCount).fill('toggle'),
 ];
 const id = ref('');
 const form = ref<any>(null), dimensions = ref<any[]>([]);
 const vectorJson = ref(''), vectorJsonMode = ref(false);
 const loading = ref(false), saving = ref(false), loadError = ref(''), formError = ref('');
 const isAdmin = computed(() => session.user?.roles?.includes('admin'));
+const colorPreview = computed(() => /^#([\da-f]{3}|[\da-f]{6})$/i.test(form.value?.color) ? form.value.color : '');
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 function clear() {
   source = null;
@@ -111,9 +112,6 @@ function toggleVectorMode() {
     formError.value = error.message;
   }
 }
-function vectorChange(index: number, value: string) {
-  form.value.vector[index] = levels.indexOf(value);
-}
 async function save() {
   if (saving.value || !form.value || !isAdmin.value) return;
   saving.value = true;
@@ -139,23 +137,45 @@ async function save() {
     :skeleton="skeleton"
     skeleton-label="正在加载人格" loading-actions-label="正在加载人格操作" plain-actions @back="back" @retry="load">
     <template v-if="!!form && isAdmin">
+      <view class="ui-field-row">
+        <FormField compact stretch label="人格代码" :required="isRequired('personality', 'code')" v-model="form.code" :disabled="saving" />
+        <FormField compact stretch label="名称" :required="isRequired('personality', 'name')" v-model="form.name" :disabled="saving" />
+      </view>
+      <view class="ui-field-row">
+        <view class="color-field ui-field-stretch">
+          <FormField compact label="颜色" v-model="form.color" :disabled="saving" />
+          <view v-if="colorPreview" class="color-preview" :style="{ backgroundColor: colorPreview }" aria-hidden="true" />
+        </view>
+        <FormField compact stretch label="特殊人格">
+          <MobileSwitch :checked="form.isSpecial" :disabled="saving" aria-label="特殊人格"
+            @change="form.isSpecial = $event.detail.value" />
+        </FormField>
+      </view>
       <FormField v-for="field in formFields" :key="field.key"
         :label="field.label" :required="isRequired('personality', field.key)"
         :kind="field.kind || 'text'" v-model="form[field.key]" :disabled="saving" />
-      <FormField label="特殊人格">
-        <MobileSwitch :checked="form.isSpecial" :disabled="saving" aria-label="特殊人格"
-          @change="form.isSpecial = $event.detail.value" />
-      </FormField>
-      <FormField label="JSON 编辑向量">
+      <view class="dimension-row">
+        <text class="dimension-label" :class="themeClass('dimension-label')">JSON 编辑向量</text>
         <MobileSwitch :checked="vectorJsonMode" :disabled="saving" aria-label="JSON 编辑向量" @change="toggleVectorMode" />
-      </FormField>
+      </view>
       <FormField v-if="vectorJsonMode" label="15 项向量（0低/1中/2高）" :required="isRequired('personality', 'vector')"
         kind="textarea" v-model="vectorJson" :disabled="saving" />
       <template v-else>
-        <FormField v-for="(dimension, i) in dimensions" :key="dimension.code"
-          :required="isRequired('personality', 'vector')" :label="dimension.modelName + ' · ' + dimension.name"
-          kind="selector" :model-value="levels[form.vector[i]]" :options="levels" :disabled="saving"
-          @update:model-value="vectorChange(i, $event)" />
+        <view v-for="(dimension, i) in dimensions" :key="dimension.code" class="dimension-row"
+          role="group" :aria-label="dimension.modelName + ' · ' + dimension.name">
+          <view class="dimension-name">
+            <RequiredMark v-if="isRequired('personality', 'vector')" />
+            <text class="dimension-label" :class="themeClass('dimension-label')">{{ dimension.modelName }} · {{ dimension.name }}</text>
+          </view>
+          <view class="levels" :class="themeClass('levels')">
+            <button v-for="(level, value) in levels" :key="level" hover-class="none" role="button" class="level"
+              :class="form.vector[i] === value ? ['level-selected', themeClass('level-selected')] : []"
+              :aria-label="dimension.name + ' · ' + level" :aria-pressed="form.vector[i] === value"
+              :disabled="saving" @click="form.vector[i] = value">
+              <text class="level-text" :class="form.vector[i] === value ? ['selected-text', themeClass('selected-text')] : themeClass('level-text')">{{ level }}</text>
+            </button>
+          </view>
+        </view>
       </template>
     </template>
     <template #actions>
@@ -166,3 +186,48 @@ async function save() {
     </template>
   </RecordEditPage>
 </template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing.scss';
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+.color-field { position: relative; }
+.color-preview {
+  position: absolute;
+  right: $space-card;
+  bottom: ($space-controlMin - $space-modal) * 0.5;
+  width: $space-modal;
+  height: $space-modal;
+  border-radius: $space-modal * 0.5;
+  /* #ifndef APP */
+  pointer-events: none;
+  /* #endif */
+}
+.dimension-row { flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin; }
+.dimension-name { flex: 1; min-width: 0; flex-direction: row; align-items: center; }
+.dimension-label { @include type-style('label'); color: $theme-navigation-light; flex: 1; overflow-wrap: anywhere; }
+.dimension-label-dark { color: $theme-navigation-dark; }
+.levels { flex-direction: row; background-color: $theme-page-light; border-radius: 12px; margin: $space-detail 0; }
+.levels-dark { background-color: $theme-surface-dark; }
+.level {
+  @include button-background(transparent);
+  display: flex;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  border-radius: 12px;
+  @include borderless-button;
+}
+.level-selected { @include button-background($theme-accent-light); }
+.level-selected-dark { @include button-background($theme-accent-dark); }
+.level-text { @include type-style('label-strong'); color: $theme-text-secondary-light; }
+.level-text-dark { color: $theme-text-secondary-dark; }
+.selected-text { color: $theme-on-accent-light; }
+.selected-text-dark { color: $theme-on-accent-dark; }
+</style>

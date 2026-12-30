@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import PublicImage from '../../components/PublicImage.uvue';
-import PhotoPreviewButton from '../../components/PhotoPreviewButton.uvue';
+import spacing from '../../styles/spacing.json';
+import ContentSkeleton from '../../components/ContentSkeleton.uvue';
+import TestIntro from './components/TestIntro.uvue';
+import TestHistory from './components/TestHistory.uvue';
+import CbtiProfile from './components/CbtiProfile.uvue';
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
 import { publicImageUrl } from '../../services/image-path.ts';
@@ -8,8 +11,8 @@ import ModalMotion from "../../components/ModalMotion.uvue";
 import { openRecordEditor } from '../../services/record-editor-navigation.ts';
 import { pageDataSignature } from '../../services/page-refresh-state.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { appButtonTextColor, appTextColor } from '../../services/app-layout.ts'
-import { computed, ref, watch } from 'vue';
+import { useAppLayout } from '../../services/app-layout.ts'
+import { computed, nextTick, ref, watch } from 'vue';
 import { onBackPress, onShow, onUnload } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -34,6 +37,7 @@ import {
   uploadPersonality,
 } from './services/index.ts';
 import { personalityDimensionCount, shareText } from './services/contract.ts';
+const { appGridCell } = useAppLayout();
 const { openPhoto, backFromPhoto } = usePhotoPreview();
 onBackPress(event => event.from === 'backbutton' && backFromPhoto());
 const loading = ref(false),
@@ -54,6 +58,17 @@ const phase = ref('home'),
   selectedType = ref<any>(null);
 const adminOpen = ref(false),
   adminSearch = ref('');
+const scrollTop = ref(0);
+let lastTop = 0, homeTop = 0;
+function trackScroll(event) { lastTop = Math.max(0, event.detail.scrollTop); }
+// 同一滚动容器切换答题、结果时回到题干或人格名称，返回目录恢复先前的历史记录位置。
+watch([phase, index], ([next], [previous]) => {
+  if (previous === 'home') homeTop = lastTop;
+  scrollTop.value = lastTop;
+  nextTick(() => {
+    if (next === phase.value) scrollTop.value = next === 'home' ? homeTop : 0;
+  });
+});
 const dataVersion = () => pageDataSignature(['cbti']);
 let version = dataVersion();
 const task = createLatestTask();
@@ -61,6 +76,8 @@ let active = true,
   account = '';
 const questions = computed(() => data.value?.questions || []),
   current = computed(() => questions.value[index.value]);
+const answeredCount = computed(() => Object.keys(answers.value).length);
+const answerPercent = computed(() => Math.round(answeredCount.value * 100 / (questions.value.length || 1)));
 const isAdmin = computed(() => session.user?.roles?.includes('admin'));
 watch(() => session.token, () => {
   adminOpen.value = false;
@@ -293,297 +310,244 @@ async function upload(row) {
     uploading.value = '';
   }
 }
+function back() {
+  if (phase.value === 'home') uni.navigateBack();
+  else if (!saving.value) {
+    phase.value = 'home';
+    error.value = '';
+  }
+}
+function optionLetter(i: number) { return String.fromCharCode(65 + i); }
+function levelDescription(dimension, index: number) {
+  const value = selectedType.value?.vector?.[index] || 0;
+  const description = dimension.levels?.[['L', 'M', 'H'][value]];
+  return description && description !== levels[value] ? description : '';
+}
 </script>
+
 <template>
-  <view class="cbti-page"
-    ><PageHeader title="CBTI 测试" back @back="uni.navigateBack()" /><MobilePage
-      :refreshing="refreshing"
-      @refresh="load(true)"
-      ><PageState skeleton="form"
-        :loading="loading"
-        :error="error"
-        @retry="phase === 'hidden1' || phase === 'hidden2' ? calculate() : load()"
-      >
-        <view v-if="phase === 'home'" class="test-intro ui-card" :class="themeClass('test-intro')"><text class="cbti-muted" :class="themeClass('cbti-muted')">PROGRAMMER BEHAVIOR TEST</text><text class="cbti-title" :style="appTextColor()">CBTI</text><text class="cbti-title" :style="appTextColor()">程序员行为类型测试</text><text class="cbti-muted" :class="themeClass('cbti-muted')">你是 SUDO 还是 NULL？是 996 还是 404？</text><text class="cbti-muted" :class="themeClass('cbti-muted')">30 道题，测出你的编程人格</text></view>
-        <view class="cbti-actions ui-toolbar"
-          ><MobileButton
-            v-if="phase === 'home'"
-            label="开始测试"
-            :disabled="!data"
-            :loading="loading"
-            @click="start" /><MobileButton
-            v-else
-            label="返回"
-            icon="ant-design:left-outlined"
-            variant="quiet"
-            :disabled="saving"
-            @click="phase = 'home'" /><MobileButton
-            v-if="isAdmin"
-            label="人格管理"
-            icon="ant-design:setting-outlined"
-            variant="quiet"
-            :loading="loading"
-            @click="openAdmin"
-        /></view>
-        <view
-          v-if="phase === 'questions' && current"
-          class="cbti-card ui-card"
-          :class="themeClass('cbti-card')"
-          ><text class="cbti-muted" :class="themeClass('cbti-muted')"
-            >{{ index + 1 }} / {{ questions.length }} · 已答
-            {{ Object.keys(answers).length }} 题</text
-          ><text class="cbti-section-title" :style="appTextColor()">{{ current.text }}</text
-          ><view class="cbti-options ui-gap-sm"
-            ><MobileButton
-              v-for="option in current.options"
-              :key="option.value"
-              :label="option.label"
-              :variant="answers[current.id] === option.value ? 'primary' : 'quiet'"
-              @click="choose(option.value)"><text :style="appButtonTextColor(answers[current.id] === option.value)" class="cbti-option-label">{{ option.label }}</text></MobileButton></view
-          ><view class="cbti-actions ui-row"
-            ><MobileButton
-              label="上一题"
-              icon="ant-design:left-outlined"
-              variant="quiet"
-              :disabled="index === 0"
-              @click="index--" /><MobileButton
-              :label="index === questions.length - 1 ? '完成问卷' : '下一题'"
-              @click="next" /></view
-          ><view class="cbti-actions ui-row"
-            ><MobileButton
-              v-for="(question, i) in questions"
-              :key="question.id"
-              :label="'第' + (i + 1) + '题'"
-              :variant="answers[question.id] === undefined ? 'quiet' : 'primary'"
-              @click="index = i"
-              ><text :style="appButtonTextColor(answers[question.id] !== undefined)" class="ui-type-body">{{ i + 1 }}</text></MobileButton
-            ></view
-          ></view
-        >
-        <view
-          v-if="phase === 'hidden1' || phase === 'hidden2'"
-          class="cbti-card ui-card"
-          :class="themeClass('cbti-card')"
-          ><text class="cbti-title" :style="appTextColor()">{{
-            data.hiddenQuestions[phase === 'hidden1' ? 0 : 1]?.text
-          }}</text
-          ><view class="cbti-options ui-gap-sm"
-            ><MobileButton
-              v-for="option in data.hiddenQuestions[phase === 'hidden1' ? 0 : 1]?.options || []"
-              :key="option.value"
-              :label="option.label"
-              :loading="saving"
-              @click="chooseHidden(option.value)" /></view
-        ></view>
-        <view v-if="phase === 'result' && result" class="cbti-card ui-card" :class="themeClass('cbti-card')"
-          ><view v-if="publicImageUrl(result.personality.imageUrl)" class="cbti-image">
-            <PhotoPreviewButton :source="publicImageUrl(result.personality.imageUrl)" :label="result.personality.name + '人格图片'">
-              <PublicImage class="cbti-art" :src="publicImageUrl(result.personality.imageUrl)" mode="aspectFit" aria-hidden="true" />
-            </PhotoPreviewButton>
-          </view><text class="cbti-title" :style="appTextColor()"
-            >{{ result.personality.code }} · {{ result.personality.name }}</text
-          ><text class="ui-type-body" :style="appTextColor()">{{ result.personality.motto }}</text
-          ><text class="ui-type-body" :style="appTextColor()">匹配度 {{ result.similarity }}%</text
-          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.description }}</text
-          ><text class="cbti-content" :style="appTextColor()">{{
-            '优势：' + (result.personality.strengths || []).join('、')
-          }}</text
-          ><text class="cbti-content" :style="appTextColor()">{{
-            '弱点：' + (result.personality.weaknesses || []).join('、')
-          }}</text
-          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.techStack }}</text
-          ><text class="cbti-content" :style="appTextColor()">{{ result.personality.spirit }}</text
-          ><view v-for="dimension in result.dimensions" :key="dimension.code" class="cbti-dimension ui-gap-sm"
-            ><text class="ui-type-body" :style="appTextColor()"
-              >{{ dimension.modelName }} · {{ dimension.name }} · {{ dimension.percentage }}%</text
-            ><view class="cbti-bar"
-              ><view
-                class="cbti-bar-value"
-                :style="{ width: Math.min(100, Math.max(0, dimension.percentage)) + '%' }" /></view
-            ><text class="cbti-muted" :class="themeClass('cbti-muted')">{{ dimension.levelDesc || dimension.level }}</text></view
-          ><text class="ui-type-body" :style="appTextColor()" v-for="match in result.matchDetails || []" :key="match.code"
-            >{{ match.name }} · {{ match.similarity }}%</text
-          ><view class="cbti-actions ui-row"
-            ><MobileButton label="复制分享" icon="ant-design:export-outlined" variant="quiet" @click="copy" /><MobileButton
-              label="重新测试"
-              :disabled="saving"
-              @click="start" /></view
-          ><CbtiPoster :result="result" :site="site"
-        /></view>
-        <template v-if="phase === 'home'"
-          ><view class="cbti-card ui-card" :class="themeClass('cbti-card')"
-            ><text class="cbti-section-title" :style="appTextColor()">人格类型</text
-            ><view class="cbti-actions ui-row"
-              ><MobileButton
-                v-for="personality in personalities"
-                :key="personality.code"
-                :label="personality.code + ' · ' + personality.name"
-                variant="quiet"
-                @click="selectedType = personality" /></view></view
-          ><text v-if="histories.length" class="cbti-history-title ui-section" :style="appTextColor()">历史记录</text><PageState :empty="!histories.length" empty-text="暂无测试记录"
-            ><view
-              v-for="row in histories"
-              :key="row.id"
-              class="cbti-card ui-card"
-              :class="themeClass('cbti-card')"
-              ><text class="cbti-record-title" :style="appTextColor()">{{ row.personalityCode }} · {{ row.name }}</text><text class="cbti-muted" :class="themeClass('cbti-muted')">{{ row.createTime }}</text
-              ><view class="cbti-actions ui-row"
-                ><MobileButton
-                  label="查看历史"
-                  icon="ant-design:right-outlined"
-                  variant="quiet"
-                  @click="inspect(row)" /><ConfirmAction
-                  label="删除测试记录"
-                  :action="() => remove(row)" /></view></view></PageState
-        ></template> </PageState
-    ></MobilePage>
-    <ModalMotion><AdaptiveModal
-      v-if="selectedType"
-      label="人格详情"
-      :content-key="selectedType.code"
-      @close="selectedType = null"
-      ><view v-if="publicImageUrl(selectedType.imageUrl)" class="cbti-image">
-        <PhotoPreviewButton :source="publicImageUrl(selectedType.imageUrl)" :label="selectedType.name + '人格图片'">
-          <PublicImage class="cbti-art" :src="publicImageUrl(selectedType.imageUrl)" mode="aspectFit" aria-hidden="true" />
-        </PhotoPreviewButton>
-      </view><text class="cbti-section-title ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.code }} · {{ selectedType.name }}</text
-      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.motto }}</text
-      ><text class="cbti-content ui-mb-section ui-mt-section" :style="appTextColor()">{{ selectedType.description }}</text
-      ><text class="ui-type-body" :style="appTextColor()">{{ '优势：' + (selectedType.strengths || []).join('、') }}</text
-      ><text class="ui-type-body" :style="appTextColor()">{{ '弱点：' + (selectedType.weaknesses || []).join('、') }}</text
-      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.techStack }}</text
-      ><text class="ui-type-body" :style="appTextColor()">{{ selectedType.spirit }}</text
-      ><view
-        v-for="(dimension, i) in data.dimensionDefs"
-        :key="dimension.code"
-        class="cbti-dimension ui-section ui-gap-sm"
-        ><text class="ui-type-body" :style="appTextColor()"
-          >{{ dimension.modelName }} · {{ dimension.name }} ·
-          {{ levels[selectedType.vector?.[i] || 0] }}</text
-        ><text class="cbti-muted" :class="themeClass('cbti-muted')">{{
-          dimension.levels[['L', 'M', 'H'][selectedType.vector?.[i] || 0]]
-        }}</text></view
-      ></AdaptiveModal
-    ></ModalMotion>
-    <ModalMotion><AdaptiveModal
-      v-if="adminOpen && isAdmin"
-      label="CBTI 人格管理"
-      :busy="saving || !!uploading"
-      :content-key="adminShown.length + ':' + editorError"
-      @close="adminOpen = false"
-      ><FormField label="搜索人格" v-model="adminSearch" /><MobileButton prevent-repeat
-        label="新增人格"
-        icon="ant-design:plus-outlined"
-        @click="edit()" /><text v-if="editorError" class="cbti-error ui-mb-section ui-mt-section ui-type-body">{{ editorError }}</text
-      ><view v-for="row in adminShown" :key="row.id" class="cbti-admin-row ui-py-card"
-        ><text class="ui-type-body" :style="appTextColor()">{{ row.code }} · {{ row.name }}</text
-        ><view class="cbti-actions ui-toolbar"
-          ><MobileButton
-            label="编辑人格"
-            icon="aio:edit-square"
-            variant="quiet"
-            :disabled="uploading === row.id"
-            @click="edit(row)" /><MobileButton prevent-repeat
-            label="上传人格图片"
-            icon="ant-design:plus-outlined"
-            variant="quiet"
-            :loading="uploading === row.id"
-            :disabled="!!uploading"
-            @click="upload(row)" /><MobileButton
-            v-if="publicImageUrl(row.imageUrl)"
-            label="预览人格图片"
-            icon="ant-design:picture-outlined"
-            variant="quiet"
-            @click="openPhoto(publicImageUrl(row.imageUrl), row.name + '人格图片')" /><ConfirmAction
-            label="删除人格"
-            :action="() => removePersonality(row)" /></view></view
-    ></AdaptiveModal></ModalMotion>
-    <PhotoPreviewLayer />
-  </view>
+  <MobilePage :refreshing="refreshing" :scroll-top="scrollTop" @scroll="trackScroll" @refresh="load(true)">
+    <template #header>
+      <PageHeader title="CBTI 测试" back :actions-min-width="isAdmin ? spacing.controlMin : 0" @back="back">
+        <template #actions>
+          <MobileButton v-if="isAdmin" navigation label="人格管理" icon="lucide:settings"
+            variant="ghost" :loading="loading" @click="openAdmin" />
+        </template>
+      </PageHeader>
+    </template>
+    <view class="ui-page-body">
+      <PageState :loading="loading" :error="error" @retry="phase === 'hidden1' || phase === 'hidden2' ? calculate() : load()">
+        <template #loading>
+          <TestIntro type="CBTI" placeholder />
+          <ContentSkeleton variant="metrics" :metrics="8" />
+        </template>
+        <template v-if="phase === 'home'">
+          <TestIntro type="CBTI" :count="questions.length" :loading="loading" @start="start" />
+          <template v-if="personalities.length">
+            <text class="section-heading ui-mb-sm" :class="themeClass('section-heading')">人格类型</text>
+            <view class="type-grid ui-section">
+              <button v-for="(personality, i) in personalities" :key="personality.code" role="button" hover-class="none"
+                :aria-label="personality.code + ' · ' + personality.name" class="type-entry" :class="themeClass('type-entry')"
+                :style="appGridCell(i, personalities.length, 2, 'inline', [[600, 4]], 'page')" @click="selectedType = personality">
+                <view class="type-dot" aria-hidden="true" :style="{ backgroundColor: personality.color }" />
+                <view class="type-caption">
+                  <text class="type-code" :class="themeClass('type-code')">{{ personality.code }}</text>
+                  <text class="type-name" :class="themeClass('type-name')">{{ personality.name }}</text>
+                </view>
+              </button>
+            </view>
+          </template>
+          <TestHistory kind="cbti" :rows="histories" :remove="remove" @inspect="inspect" />
+        </template>
+        <view v-else-if="phase === 'questions' && current" class="cbti-panel ui-card" :class="themeClass('cbti-panel')">
+          <view class="section-head">
+            <text class="section-heading" :class="themeClass('section-heading')">第 {{ index + 1 }} / {{ questions.length }} 题</text>
+            <text class="muted" :class="themeClass('muted')">已答 {{ answeredCount }} 题</text>
+          </view>
+          <view class="track" :class="themeClass('track')" role="progressbar" aria-label="答题进度"
+            :aria-valuenow="answerPercent" aria-valuemin="0" aria-valuemax="100">
+            <view class="fill" :class="themeClass('fill')" :style="{ width: answerPercent + '%' }" />
+          </view>
+          <text class="question ui-mt-sm" :class="themeClass('question')">{{ current.text }}</text>
+          <button v-for="(option, i) in current.options" :key="option.value" hover-class="none" role="button"
+            class="answer" :aria-label="option.label" :aria-pressed="answers[current.id] === option.value"
+            :class="[themeClass('answer'), { 'current-answer': answers[current.id] === option.value },
+              themeClass({ 'current-answer': answers[current.id] === option.value })]" @click="choose(option.value)">
+            <text class="letter" :class="themeClass('letter')">{{ optionLetter(i) }}</text>
+            <text class="answer-label" :class="themeClass('answer-label')">{{ option.label }}</text>
+          </button>
+          <view class="section-head ui-mt-xs">
+            <MobileButton label="上一题" variant="ghost" :disabled="index === 0" @click="index--" />
+            <MobileButton :label="index === questions.length - 1 ? '完成问卷' : '下一题'" @click="next" />
+          </view>
+          <text class="section-heading ui-mt-sm" :class="themeClass('section-heading')">答题卡</text>
+          <view class="answer-grid">
+            <button v-for="(question, i) in questions" :key="question.id" role="button" hover-class="none"
+              class="answer-index" :aria-label="'第' + (i + 1) + '题'" :aria-current="i === index ? 'step' : undefined"
+              :class="[themeClass('answer-index'), { 'answered': answers[question.id] !== undefined, 'current-index': i === index },
+                themeClass({ 'answered': answers[question.id] !== undefined, 'current-index': i === index })]"
+              :style="appGridCell(i, questions.length, 5, 'detail', [[332, 6], [600, 10]])" @click="index = i">
+              <text class="number" :class="[themeClass('number'), { 'answered-number': answers[question.id] !== undefined },
+                themeClass({ 'answered-number': answers[question.id] !== undefined })]">{{ i + 1 }}</text>
+            </button>
+          </view>
+        </view>
+        <view v-else-if="phase === 'hidden1' || phase === 'hidden2'" class="cbti-panel ui-card" :class="themeClass('cbti-panel')">
+          <text class="question" :class="themeClass('question')">{{ data.hiddenQuestions[phase === 'hidden1' ? 0 : 1]?.text }}</text>
+          <MobileButton v-for="option in data.hiddenQuestions[phase === 'hidden1' ? 0 : 1]?.options || []"
+            :key="option.value" :label="option.label" :loading="saving" @click="chooseHidden(option.value)" />
+        </view>
+        <view v-else-if="phase === 'result' && result" class="cbti-panel ui-card" :class="themeClass('cbti-panel')">
+          <CbtiProfile :personality="result.personality" :similarity="result.similarity" />
+          <view v-for="(dimension, i) in result.dimensions" :key="dimension.code" class="ui-gap-xs">
+            <text v-if="dimension.modelName && dimension.modelName !== result.dimensions[i - 1]?.modelName"
+              class="section-heading ui-mt-sm" :class="themeClass('section-heading')">{{ dimension.modelName }}</text>
+            <view class="section-head">
+              <text class="body ui-field-stretch" :class="themeClass('body')">{{ dimension.name }}</text>
+              <text class="muted" :class="themeClass('muted')">{{ dimension.levelDesc || dimension.level }}</text>
+              <text class="percent" :class="themeClass('percent')">{{ dimension.percentage }}%</text>
+            </view>
+            <view class="track" :class="themeClass('track')">
+              <view class="fill" :class="themeClass('fill')" :style="{ width: Math.min(100, Math.max(0, dimension.percentage)) + '%' }" />
+            </view>
+          </view>
+          <text v-for="match in result.matchDetails || []" :key="match.code" class="body"
+            :class="themeClass('body')">{{ match.name }} · {{ match.similarity }}%</text>
+          <view class="ui-row ui-mt-sm">
+            <MobileButton label="复制分享" variant="quiet" @click="copy" />
+            <MobileButton label="重新测试" :disabled="saving" @click="start" />
+          </view>
+          <CbtiPoster :result="result" :site="site" />
+        </view>
+      </PageState>
+    </view>
+    <template #fixed>
+      <ModalMotion>
+        <AdaptiveModal v-if="selectedType" label="人格详情" :content-key="selectedType.code" @close="selectedType = null">
+          <CbtiProfile :personality="selectedType" />
+          <view v-for="(dimension, i) in data.dimensionDefs" :key="dimension.code" class="ui-mt-sm">
+            <text v-if="dimension.modelName && dimension.modelName !== data.dimensionDefs[i - 1]?.modelName"
+              class="section-heading ui-mt-sm ui-mb-sm" :class="themeClass('section-heading')">{{ dimension.modelName }}</text>
+            <view class="section-head">
+              <text class="body" :class="themeClass('body')">{{ dimension.name }}</text>
+              <text class="level" :class="themeClass('level')">{{ levels[selectedType.vector?.[i] || 0] }}</text>
+            </view>
+            <text v-if="levelDescription(dimension, i)" class="muted"
+              :class="themeClass('muted')">{{ levelDescription(dimension, i) }}</text>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <ModalMotion>
+        <AdaptiveModal v-if="adminOpen && isAdmin" label="CBTI 人格管理" :busy="saving || !!uploading"
+          :content-key="adminShown.length + ':' + editorError" @close="adminOpen = false">
+          <view class="section-head ui-mb-sm">
+            <text class="section-heading" :class="themeClass('section-heading')">人格管理</text>
+            <MobileButton prevent-repeat label="新增人格" icon="ant-design:plus-outlined" variant="ghost" @click="edit()" />
+          </view>
+          <FormField label="搜索人格" hide-label placeholder="搜索名称或代码" v-model="adminSearch" />
+          <text v-if="editorError" class="cbti-error ui-section" role="alert">{{ editorError }}</text>
+          <view v-for="(row, i) in adminShown" :key="row.id" class="admin-row" :class="[{ divider: i > 0 }, themeClass({ divider: i > 0 })]"
+            role="group" :aria-label="row.code + ' · ' + row.name">
+            <text class="body ui-field-stretch" :class="themeClass('body')">{{ row.code }} · {{ row.name }}</text>
+            <view class="admin-actions">
+              <MobileButton label="编辑人格" icon="aio:edit-square" variant="ghost" :disabled="uploading === row.id" @click="edit(row)" />
+              <MobileButton prevent-repeat label="上传人格图片" icon="ant-design:upload-outlined" variant="ghost"
+                :loading="uploading === row.id" :disabled="!!uploading" @click="upload(row)" />
+              <MobileButton v-if="publicImageUrl(row.imageUrl)" label="预览人格图片" icon="ant-design:picture-outlined" variant="ghost"
+                @click="openPhoto(publicImageUrl(row.imageUrl), row.name + '人格图片')" />
+              <ConfirmAction label="删除人格" :message="'删除人格「' + row.code + ' · ' + row.name + '」？删除后无法恢复。'"
+                :action="() => removePersonality(row)" />
+            </view>
+          </view>
+        </AdaptiveModal>
+      </ModalMotion>
+      <PhotoPreviewLayer />
+    </template>
+  </MobilePage>
 </template>
 <style scoped lang="scss">
-@use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
 
-.cbti-page {
-  height: 100%;
-  flex: 1;
-  min-height: 0;
+.cbti-panel { border-radius: 16px; background-color: $theme-surface-light; }
+.cbti-panel-dark { background-color: $theme-surface-dark; }
+.section-head { flex-direction: row; align-items: center; justify-content: space-between; gap: $space-inline; }
+.section-heading { @include type-style('title'); color: $theme-navigation-light; }
+.body { @include type-style('body'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.muted { @include type-style('label'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.level { @include type-style('label-strong'); color: $theme-info-light; }
+.level-dark { color: $theme-info-dark; }
+.percent { @include type-style('body-strong'); color: $theme-navigation-light; text-align: right; min-width: $space-controlMin; }
+.type-grid {
+  @include grid-layout;
+  @include grid-columns(2);
+  /* #ifndef APP */
+  gap: $space-inline;
+  /* #endif */
 }
-.cbti-card {
-
-  border-radius: 16px;
-
-  background-color: #ffffff;
-  color: #27272a;
-
-  overflow: visible;
-}
-.cbti-card-dark {
-  background-color: #1c1e22;
-  color: #eeeeef;
-}
-.cbti-title {
-  @include type-style('heading');
-
-}
-.cbti-actions {
+@media (min-width: 600px) { .type-grid { @include grid-columns(4); } }
+.type-entry, .answer, .answer-index {
+  display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
-
-  overflow: visible;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: $space-controlMin;
+  min-width: $space-controlMin;
+  margin: 0;
+  text-align: left;
+  gap: $space-inline;
+  @include borderless-button;
 }
-.cbti-option-label { @include type-style('body'); padding: $space-inline 0; width: 100%; text-align: left; overflow-wrap: anywhere; }
-.cbti-options {
-
+.type-entry {
+  @include button-background($theme-surface-light);
+  padding: $space-inline $space-card;
+  border-radius: 12px;
 }
-.cbti-muted {
-  @include type-style('label');
-  color: $text-secondary-light;
+.type-entry-dark { @include button-background($theme-surface-dark); }
+.type-dot { height: 10px; width: 10px; border-radius: 5px; flex-shrink: 0; background-color: $theme-info-light; }
+.type-caption { flex: 1; min-width: 0; }
+.type-code { @include type-style('card-title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.type-name { @include type-style('label'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.question { @include type-style('title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.track { height: 5px; border-radius: 5px; overflow: hidden; background-color: $theme-skeleton-light; }
+.track-dark { background-color: $theme-skeleton-dark; }
+.fill { height: 100%; border-radius: 5px; background-color: $theme-info-light; }
+.fill-dark { background-color: $theme-info-dark; }
+.answer, .answer-index {
+  @include button-background($theme-page-light);
+  border: $space-hairline solid transparent;
+  border-radius: 10px;
 }
-.cbti-muted-dark { color: $text-secondary-dark; }
-.cbti-section-title { @include type-style('title'); overflow-wrap: anywhere; }
-.cbti-record-title { @include type-style('body-strong'); overflow-wrap: anywhere; }
-.cbti-content {
-  @include type-style('body');
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-
+.answer-dark, .answer-index-dark { @include button-background($theme-page-dark); }
+.answer { padding: $space-inline $space-card; }
+.letter { @include type-style('label-strong'); color: $theme-text-secondary-light; }
+.answer-label { @include type-style('body'); color: $theme-navigation-light; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.answer-grid {
+  @include grid-layout;
+  @include grid-columns(5);
+  /* #ifndef APP */
+  gap: $space-detail;
+  /* #endif */
 }
-.cbti-art { width: 100%; height: 100%; }
-.cbti-image {
-  width: 100%;
-  height: 240px;
-}
-.cbti-dimension {
-
-}
-.cbti-bar {
-  height: 8px;
-  border-radius: 4px;
-  background-color: #dce1eb;
-}
-.cbti-bar-value {
-  height: 8px;
-  border-radius: 4px;
-  background-color: #427bea;
-}
-.cbti-admin-row {
-
-  overflow: visible;
-}
-.cbti-error {
-  color: #e05260;
-
-}
-.test-intro { background-color: #ffffff; border-radius: 14px; align-items: center; gap: $space-inline; }
-.test-intro-dark { background-color: #1c1e22; }
-
-
-/* 按钮文字独立声明样式，兼容 App 不继承容器排版。 */
-
-.cbti-history-title { @include type-style('title'); }
+// 每个题号保留完整点击区，窄手机按五列排列。
+@media (min-width: 332px) { .answer-grid { @include grid-columns(6); } }
+@media (min-width: 600px) { .answer-grid { @include grid-columns(10); } }
+.answer-index { padding: 0; justify-content: center; }
+.number { @include type-style('label'); color: $theme-text-secondary-light; }
+.answered, .current-answer { @include button-background($theme-accent-soft-light); }
+.answered-dark, .current-answer-dark { @include button-background($theme-accent-soft-dark); }
+.current-index, .current-answer { border-color: $theme-accent-light; }
+.current-index-dark, .current-answer-dark { border-color: $theme-accent-dark; }
+.muted-dark, .type-name-dark, .letter-dark, .number-dark { color: $theme-text-secondary-dark; }
+.answered-number { color: $theme-accent-light; }
+.answered-number-dark { color: $theme-accent-dark; }
+.section-heading-dark, .body-dark, .type-code-dark, .question-dark, .percent-dark, .answer-label-dark { color: $theme-navigation-dark; }
+.admin-row { align-items: center; flex-direction: row; padding: $space-detail 0; }
+.admin-actions { flex-direction: row; flex-shrink: 0; }
+.divider { border-top: $space-hairline solid $theme-page-light; }
+.divider-dark { border-top-color: $theme-page-dark; }
+.cbti-error { @include type-style('body'); color: #e05260; }
 </style>

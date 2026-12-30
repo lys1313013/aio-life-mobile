@@ -5,6 +5,7 @@ import { getCurrentInstance, nextTick, onUnmounted, ref } from 'vue';
 import { drawPosterQr, posterSiteUrl } from '../services/poster-qr.ts';
 import MobileButton from '../../../components/MobileButton.uvue';
 import { posterFont, posterLineHeight } from '../services/typography.ts';
+import spacing from '../../../styles/spacing.json';
 const props = defineProps<{ result: any; site?: string }>();
 const busy = ref(false),
   error = ref(''),
@@ -14,18 +15,24 @@ let active = true;
 onUnmounted(() => {
   active = false;
 });
-function wrap(ctx, text, x, y, maxWidth) {
-  let line = '',
-    row = y;
-  for (const char of String(text || '')) {
+// 海报用摘要，完整文字保留在结果页。行数受限，确保不会覆盖下方的维度和二维码。
+function wrap(ctx, text, x, y, maxWidth, lines = 1, height = posterLineHeight('body')) {
+  let line = '';
+  for (const char of String(text || '').replace(/\s+/g, ' ').trim()) {
     if (ctx.measureText(line + char).width > maxWidth && line) {
-      ctx.fillText(line, x, row);
-      line = char;
-      row += posterLineHeight('body');
-    } else line += char;
+      if (--lines === 0) {
+        while (line && ctx.measureText(line + '…').width > maxWidth) line = line.slice(0, -1);
+        line += '…';
+        break;
+      }
+      ctx.fillText(line, x, y);
+      y += height;
+      line = '';
+    }
+    line += char;
   }
-  if (line) ctx.fillText(line, x, row);
-  return row + 28;
+  if (line) ctx.fillText(line, x, y);
+  return line ? y + height : y;
 }
 async function generate() {
   if (busy.value) return;
@@ -46,18 +53,23 @@ async function generate() {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(24, 24, 552, 1202);
         const p = props.result.personality;
-        ctx.fillStyle = /^#[\da-f]{3,6}$/i.test(p.color || '') ? p.color : '#427bea';
+        const tone = /^#([\da-f]{3}|[\da-f]{6})$/i.test(p.color || '') ? p.color : '#427bea';
+        ctx.fillStyle = tone;
         ctx.fillRect(24, 24, 552, 12);
+        ctx.font = posterFont('heading');
+        ctx.fillStyle = '#626e82';
+        ctx.fillText('CBTI · 程序员行为类型测试', 48, 84);
+        ctx.textAlign = 'right';
         ctx.fillStyle = '#27272a';
-        ctx.font = posterFont('title');
-        ctx.fillText('CBTI 程序员人格', 48, 84);
+        ctx.fillText('匹配度 ' + props.result.similarity + '%', 552, 84);
+        ctx.textAlign = 'left';
         ctx.font = posterFont('hero');
-        ctx.fillText(p.code + ' · ' + p.name, 48, 146);
+        let y = wrap(ctx, p.code + ' · ' + p.name, 48, 150, 504, 2, posterLineHeight('hero'));
         ctx.font = posterFont('motto');
-        let y = wrap(ctx, p.motto, 48, 184, 504);
-        ctx.fillText('匹配度 ' + props.result.similarity + '%', 48, y + 8);
-        y += 54;
+        ctx.fillStyle = '#626e82';
+        y = wrap(ctx, p.motto, 48, y, 504, 2) + spacing.overlayBlock;
         const illustrationUrl = publicImageUrl(p.imageUrl);
+        const top = y;
         if (illustrationUrl) {
           const illustration = context.createImage();
           const path = await downloadPublicImage(illustrationUrl, { active: () => active });
@@ -68,21 +80,48 @@ async function generate() {
               illustration.onerror = () => reject(Error('人格图片加载失败，请重试'));
               illustration.src = path;
             });
-            ctx.drawImage(illustration, 180, y, 240, 200);
+            const scale = Math.min(160 / illustration.width, 160 / illustration.height);
+            const width = illustration.width * scale, height = illustration.height * scale;
+            ctx.drawImage(illustration, 48 + (160 - width) / 2, y + (160 - height) / 2, width, height);
           } finally {
             // #ifdef WEB
             if (path.startsWith('blob:')) URL.revokeObjectURL(path);
             // #endif
           }
-          y += 220;
         }
+        const left = illustrationUrl ? 230 : 48;
         ctx.font = posterFont('body');
-        for (const dimension of props.result.dimensions || []) {
+        ctx.fillStyle = '#27272a';
+        y = wrap(ctx, p.description, left, y + spacing.modal, 552 - left, 3);
+        for (const [label, items] of [['优势', p.strengths], ['注意', p.weaknesses]]) {
+          if (!items?.length) continue;
+          y += spacing.inline;
+          ctx.fillStyle = '#626e82';
+          ctx.fillText(label, left, y);
           ctx.fillStyle = '#27272a';
-          ctx.fillText(dimension.name, 48, y);
+          y = wrap(ctx, items.slice(0, 3).join('、'), left + spacing.controlMin, y, 552 - left - spacing.controlMin);
+        }
+        if (illustrationUrl) y = Math.max(y, top + 160);
+        const dimensions = props.result.dimensions || [];
+        const groups = dimensions.filter((item, i) => item.modelName && item.modelName !== dimensions[i - 1]?.modelName);
+        // 二维码区固定，图文摘要较短时将余量均匀分给各维度。
+        const rows = Math.max(1, dimensions.length + groups.length);
+        const step = Math.floor((1030 - y) / rows);
+        for (let i = 0; i < dimensions.length; i++) {
+          const dimension = dimensions[i];
+          if (dimension.modelName && dimension.modelName !== dimensions[i - 1]?.modelName) {
+            ctx.font = posterFont('heading');
+            ctx.fillStyle = '#27272a';
+            y += step;
+            wrap(ctx, dimension.modelName, 48, y, 504);
+          }
+          y += step;
+          ctx.font = posterFont('body');
+          ctx.fillStyle = '#27272a';
+          wrap(ctx, dimension.name, 48, y, 170);
           ctx.fillStyle = '#e5e7eb';
           ctx.fillRect(230, y - 13, 250, 12);
-          ctx.fillStyle = '#427bea';
+          ctx.fillStyle = tone;
           ctx.fillRect(
             230,
             y - 13,
@@ -90,8 +129,9 @@ async function generate() {
             12,
           );
           ctx.fillStyle = '#27272a';
-          ctx.fillText(String(dimension.percentage) + '%', 492, y);
-          y += 28;
+          ctx.textAlign = 'right';
+          ctx.fillText(String(dimension.percentage) + '%', 552, y);
+          ctx.textAlign = 'left';
         }
         const shareUrl = posterSiteUrl(
           props.site || import.meta.env.VITE_WEB_SITE_URL || 'https://aiolife.top',
@@ -104,7 +144,7 @@ async function generate() {
         ctx.fillStyle = '#f97316';
         ctx.fillText('扫码或访问', 216, 1150);
         ctx.font = posterFont('caption');
-        wrap(ctx, shareUrl, 216, 1180, 330);
+        wrap(ctx, shareUrl, 216, 1180, 330, 2, posterLineHeight('caption'));
         const url = context.toDataURL();
         if (!url.startsWith('data:image/')) throw Error('海报生成失败');
         if (active) image.value = url;

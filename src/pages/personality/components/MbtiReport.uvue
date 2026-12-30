@@ -1,0 +1,92 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useAppLayout } from '../../../services/app-layout.ts';
+import { themeClass } from '../../../services/theme.ts';
+import { objectValue } from '../services/contract.ts';
+
+const props = defineProps<{ result: any }>();
+const { appGridCell } = useAppLayout();
+const traits: Record<string, string> = {
+  hero: '英雄', parent: '父母', child: '孩子', inferior: '劣势',
+  nemesis: '对手', critic: '批评家', trickster: '骗徒', demon: '恶魔',
+};
+const fields = [
+  { key: 'predictions', title: '人格类型得分' },
+  { key: 'traitOrderConscious', title: '显性功能' },
+  { key: 'traitOrderShadow', title: '隐性功能' },
+  { key: 'matches', title: '人格匹配' },
+];
+// 历史接口与即时结果可以分别返回 JSON 字符串、对象和数组。仅展示文本，保留 0 分。
+const sections = computed(() => fields.map(field => {
+  const value = objectValue(props.result[field.key]);
+  const entries = value != null && typeof value === 'object' ? Object.entries(value) : [['', value]];
+  const items = entries.filter(([, item]) => item != null && item !== '').map(([key, item]) => {
+    const label = Array.isArray(value) ? '' : String(key);
+    const text = typeof item === 'object' ? JSON.stringify(item) : String(item);
+    if (field.key === 'matches') return { label: '', text: text.replace(/<\/?a\b[^>]*>/gi, ''), primary: false };
+    if (field.key === 'predictions') return { label, text, primary: label === props.result.mbtiType };
+    return { label: traits[label] || label, text: text.toUpperCase(), primary: false };
+  });
+  return { ...field, items, grid: field.key !== 'matches' && items.some(item => !!item.label) };
+}).filter(section => section.items.length));
+</script>
+
+<template>
+  <view class="report">
+    <view class="report-head">
+      <text class="report-type" :class="themeClass('report-type')">{{ result.mbtiType }}</text>
+      <text v-if="result.createTime" class="report-label" :class="themeClass('report-label')">{{ result.createTime }}</text>
+    </view>
+    <view v-for="section in sections" :key="section.key" class="section">
+      <text class="section-title" :class="themeClass('section-title')">{{ section.title }}</text>
+      <view v-if="section.grid" class="score-grid">
+        <view v-for="(item, i) in section.items" :key="item.label" class="score"
+          :class="[themeClass('score'), { 'score-primary': item.primary }, themeClass({ 'score-primary': item.primary })]"
+          :style="appGridCell(i, section.items.length, 4, 'detail')">
+          <text class="report-label" :class="themeClass('report-label')">{{ item.label }}</text>
+          <text class="score-value" :class="themeClass('score-value')">{{ item.text }}</text>
+        </view>
+      </view>
+      <template v-else>
+        <text v-for="(item, i) in section.items" :key="i" class="match" :class="themeClass('match')">{{ item.text }}</text>
+      </template>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.report { gap: $space-modal; }
+.report-head { align-items: center; }
+.report-type { @include type-style('hero'); color: $theme-info-light; }
+.report-type-dark { color: $theme-info-dark; }
+.section { gap: $space-inline; }
+.section-title { @include type-style('card-title'); color: $theme-navigation-light; }
+.score-grid {
+  @include grid-layout;
+  @include grid-columns(4);
+  /* #ifndef APP */
+  gap: $space-detail;
+  /* #endif */
+}
+.score {
+  min-width: 0;
+  padding: $space-fieldLabel $space-micro;
+  align-items: center;
+  border-radius: 10px;
+  border: $space-hairline solid transparent;
+  background-color: $theme-page-light;
+}
+.score-dark { background-color: $theme-page-dark; }
+.score-primary { border-color: $theme-info-light; }
+.score-primary-dark { border-color: $theme-info-dark; }
+.score-value { @include type-style('card-title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.report-label { @include type-style('caption'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.report-label-dark { color: $theme-text-secondary-dark; }
+.match { @include type-style('body'); color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; }
+.section-title-dark, .score-value-dark, .match-dark { color: $theme-navigation-dark; }
+</style>

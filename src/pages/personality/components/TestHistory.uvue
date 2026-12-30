@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import AppIcon from '../../../components/AppIcon.uvue';
+import ConfirmAction from '../../../components/ConfirmAction.uvue';
+import PageState from '../../../components/PageState.uvue';
+import { themeClass } from '../../../services/theme.ts';
+
+const props = defineProps<{
+  kind: 'mbti' | 'cbti';
+  rows: any[];
+  remove: (row: any) => Promise<void>;
+}>();
+const emit = defineEmits(['inspect']);
+function title(row) {
+  return props.kind === 'mbti' ? row.mbtiType : [row.personalityCode, row.name].filter(Boolean).join(' · ');
+}
+</script>
+
+<template>
+  <PageState :empty="!rows.length" empty-text="暂无测试记录">
+    <template v-if="rows.length">
+      <text class="history-heading" :class="themeClass('history-heading')">历史记录</text>
+      <view class="history-list" :class="themeClass('history-list')">
+        <view v-for="(row, i) in rows" :key="row.id" class="history-row" role="group"
+          :aria-label="title(row) + ' ' + (row.createTime || '')"
+          :class="[kind + '-card', { 'history-divider': i > 0 }, themeClass({ 'history-divider': i > 0 })]">
+          <button class="history-open" hover-class="none" role="button"
+            :aria-label="kind === 'mbti' ? '历史详情' : '查看历史'" @click="emit('inspect', row)">
+            <view class="history-copy">
+              <text class="history-title" :class="themeClass('history-title')">{{ title(row) }}</text>
+              <text v-if="row.createTime" class="history-date" :class="themeClass('history-date')">{{ row.createTime }}</text>
+            </view>
+            <AppIcon name="ant-design:right-outlined" :size="16" />
+          </button>
+          <ConfirmAction label="删除测试记录"
+            :message="'删除「' + title(row) + '」' + (row.createTime ? '（' + row.createTime + '）' : '') + '的测试记录？删除后无法恢复。'"
+            :action="() => remove(row)" />
+        </view>
+      </view>
+    </template>
+  </PageState>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.history-heading { @include type-style('title'); color: $theme-navigation-light; margin-bottom: $space-inline; }
+.history-list { padding: 0 $space-card; border-radius: 16px; background-color: $theme-surface-light; }
+.history-list-dark { background-color: $theme-surface-dark; }
+.history-row { flex-direction: row; align-items: center; }
+.history-divider { border-top: $space-hairline solid $theme-page-light; }
+.history-divider-dark { border-top-color: $theme-page-dark; }
+.history-open {
+  @include button-background(transparent);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  flex: 1;
+  gap: $space-inline;
+  margin: 0;
+  padding: $space-card $space-inline $space-card 0;
+  text-align: left;
+  @include borderless-button;
+}
+.history-copy { flex: 1; min-width: 0; gap: $space-micro; }
+.history-title { @include type-style('card-title'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.history-heading-dark, .history-title-dark { color: $theme-navigation-dark; }
+.history-date { @include type-style('caption'); color: $theme-text-secondary-light; }
+.history-date-dark { color: $theme-text-secondary-dark; }
+</style>

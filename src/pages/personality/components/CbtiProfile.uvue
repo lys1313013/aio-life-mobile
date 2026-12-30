@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import PhotoPreviewButton from '../../../components/PhotoPreviewButton.uvue';
+import PublicImage from '../../../components/PublicImage.uvue';
+import { publicImageUrl } from '../../../services/image-path.ts';
+import { themeClass } from '../../../services/theme.ts';
+
+const props = defineProps<{ personality: any; similarity?: number }>();
+const image = computed(() => publicImageUrl(props.personality.imageUrl));
+const attributes = computed(() => [
+  { label: '优势', value: props.personality.strengths?.join('、') },
+  { label: '弱点', value: props.personality.weaknesses?.join('、') },
+  { label: '技术栈', value: props.personality.techStack },
+  { label: '精神', value: props.personality.spirit },
+].filter(item => item.value));
+</script>
+
+<template>
+  <view class="profile">
+    <view v-if="image" class="profile-image">
+      <PhotoPreviewButton :source="image" :label="personality.name + '人格图片'">
+        <PublicImage class="profile-art" :src="image" mode="aspectFit" aria-hidden="true" />
+      </PhotoPreviewButton>
+    </view>
+    <view class="profile-head">
+      <text class="profile-code" :class="themeClass('profile-code')">{{ personality.code }}</text>
+      <text class="profile-name" :class="themeClass('profile-name')">{{ personality.name }}</text>
+      <text v-if="similarity != null" class="profile-match" :class="themeClass('profile-match')">匹配度 {{ similarity }}%</text>
+    </view>
+    <text v-if="personality.motto" class="profile-motto" :class="themeClass('profile-motto')">{{ personality.motto }}</text>
+    <text v-if="personality.description" class="profile-description" :class="themeClass('profile-description')">{{ personality.description }}</text>
+    <view v-if="attributes.length" class="attributes" :class="themeClass('attributes')">
+      <view v-for="item in attributes" :key="item.label" class="attribute">
+        <text class="attribute-label" :class="themeClass('attribute-label')">{{ item.label }}</text>
+        <text class="attribute-value" :class="themeClass('attribute-value')">{{ item.value }}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/typography' as *;
+
+.profile { gap: $space-inline; }
+.profile-image { width: 100%; height: 240px; }
+.profile-art { width: 100%; height: 100%; }
+.profile-head { flex-direction: row; align-items: center; flex-wrap: wrap; gap: $space-inline; }
+.profile-code { @include type-style('heading'); color: $theme-info-light; overflow-wrap: anywhere; }
+.profile-code-dark { color: $theme-info-dark; }
+.profile-name { @include type-style('heading'); color: $theme-navigation-light; overflow-wrap: anywhere; }
+.profile-match { @include type-style('label-strong'); color: $theme-info-light; margin-left: auto; }
+.profile-match-dark { color: $theme-info-dark; }
+.profile-motto { @include type-style('label'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.profile-description { @include type-style('prose'); color: $theme-navigation-light; white-space: pre-wrap; overflow-wrap: anywhere; }
+.attributes { border-radius: 12px; padding: $space-card; gap: $space-inline; background-color: $theme-page-light; }
+.attributes-dark { background-color: $theme-page-dark; }
+.attribute { flex-direction: row; gap: $space-inline; }
+.attribute-label { @include type-style('label'); color: $theme-text-secondary-light; width: $space-controlMin; }
+.attribute-value { @include type-style('label-strong'); color: $theme-navigation-light; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.attribute-label-dark, .profile-motto-dark { color: $theme-text-secondary-dark; }
+.profile-name-dark, .profile-description-dark, .attribute-value-dark { color: $theme-navigation-dark; }
+</style>
