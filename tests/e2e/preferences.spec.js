@@ -343,7 +343,10 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  await expect(page.getByRole('switch',{name:'新反馈通知微信',exact:true})).toHaveCount(0);
  await expect(page.locator('.providers .provider')).toHaveCount(1);
  await expect(page.locator('.heading .channel-label')).toHaveText(['站内','邮件','微信']);
- await expect(page.getByText('已选 0 / 6',{exact:true})).toBeVisible();
+ const enabledReminders = page.getByRole('switch',{ name:/未完成提醒$/, checked:true });
+ await expect(page.getByRole('switch',{ name:/未完成提醒$/ })).toHaveCount(6);
+ await expect(page.locator('.reminder-heading')).not.toContainText('已选');
+ await expect(enabledReminders).toHaveCount(0);
  await expect(read).not.toBeChecked();
  await read.click();
  await expect(read).toBeChecked();
@@ -351,12 +354,12 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  await read.click();
  await exercise.click();
  await expect(exercise).toBeChecked();
- await expect(page.getByText('已选 2 / 6',{exact:true})).toBeVisible();
+ await expect(enabledReminders).toHaveCount(2);
  await expect.poll(() => calls.length).toBe(2);
  release();
  await expect(read).not.toBeChecked();
  await expect(exercise).toBeChecked();
- await expect(page.getByText('已选 1 / 6',{exact:true})).toBeVisible();
+ await expect(enabledReminders).toHaveCount(1);
  await read.click();
  await expect.poll(() => cards[0].isEnabled).toBe(1);
  expect(calls).toEqual([[0,{isEnabled:1}],[1,{isEnabled:1}],[0,{isEnabled:1}]]);

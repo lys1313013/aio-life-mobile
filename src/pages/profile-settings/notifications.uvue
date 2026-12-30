@@ -29,7 +29,6 @@ const pending = ref<Record<string, boolean>>({});
 
 const visiblePreferences = computed(() => preferences.value.filter(item => item.visible));
 const showReminders = computed(() => visiblePreferences.value.some(item => item.bizType === 'HOME_CARD_REMINDER'));
-const selectedCount = computed(() => cards.value.filter(card => card.isEnabled === 1).length);
 // 各类通知支持的渠道不同。按渠道名对齐，保留原始对象供开关写入和回退。
 const channelKeys = computed(() => {
   const keys = new Set<string>();
@@ -282,10 +281,7 @@ function back() {
 
             <view v-if="showReminders" class="notification-panel preferences-panel" :class="themeClass('notification-panel')">
               <view class="reminder-heading">
-                <view class="notification-row">
-                  <text class="notification-group-title" :class="themeClass('ink')">提醒卡片</text>
-                  <text v-if="cards.length" class="detail" :class="themeClass('muted')">已选 {{ selectedCount }} / {{ cards.length }}</text>
-                </view>
+                <text class="notification-group-title" :class="themeClass('ink')">提醒卡片</text>
                 <text class="detail" :class="themeClass('muted')">
                   {{ cards.length ? '每晚汇总所选首页卡片中未完成的项目' : '暂无可提醒的首页概览卡片' }}
                 </text>
