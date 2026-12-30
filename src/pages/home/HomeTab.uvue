@@ -533,7 +533,7 @@ const startup =
       const info = uni.getWindowInfo(), layout = overviewLayout.value
       const header = navigationLayout(info, readNavigationCapsule(), spacing, true)
       const overviewHeight = Math.ceil(overviewOrderRows.value.length / layout.overviewColumns) * (layout.overviewHeight + spacing.detail * 2)
-      return Math.max(0, info.windowHeight - header.statusBarHeight - header.navigationHeight - tabBarInset() - overviewHeight - spacing.page - layout.sceneHeight - spacing.detail)
+      return Math.max(0, info.windowHeight - header.statusBarHeight - header.navigationHeight - tabBarInset() - overviewHeight - spacing.detail * 2 - layout.sceneHeight - spacing.detail)
     },
     layout: () => ({
       columns: overviewLayout.value.sectionColumns,
@@ -1604,6 +1604,10 @@ function showTrend(points: ExerciseTrendPoints, touch: { x: number; y: number })
   flex: 1;
   height: 0;
 }
+.dashboard-content {
+  // 顶部与卡片间距一致，网格相邻两侧各留半份。
+  padding-top: $space-detail * 2;
+}
 .scene-band {
   margin-bottom: $space-detail;
   flex-shrink: 0;
@@ -1993,9 +1997,6 @@ align-items: flex-end;
   }
 }
 @media (min-width: 1200px) {
-  .dashboard-content {
-
-  }
   .overview-cell {
     width: 20%;
     flex-grow: 1;

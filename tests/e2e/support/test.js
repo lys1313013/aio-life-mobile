@@ -6,7 +6,7 @@ const test = base.test.extend({
   // 单仓 E2E 不依赖 Java 源站。只替换版本化问候栏资源，页面级路由可覆盖它模拟失败。
   homeArtwork: [async ({ context }, use) => {
     const path = /^https?:\/\/[^/]+\/assets\/home-scenes\/v[1-9]\d*\/[a-z-]+\/[a-z]+\.webp$/;
-    const body = Buffer.from('UklGRiwAAABXRUJQVlA4TCAAAAAvg0M6AAdQkpKUpP8BAUnS//9hRP8z/vOf//znP/93Cg==', 'base64');
+    const body = Buffer.from('UklGRjYAAABXRUJQVlA4TCkAAAAvD8RtAAdQkpKUpP8BAEX6/58i+p/63//+97///e9///vf//73v//3BgA=', 'base64');
     const scene = route => route.fulfill({ contentType: 'image/webp', body });
     await context.route(path, scene);
     try { await use(); } finally { await context.unroute(path, scene); }

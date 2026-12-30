@@ -37,10 +37,10 @@ function timeCardLayout(cardWidth: number, wide: boolean, today: boolean): TimeC
 
 // 与首页现有响应式断点一致；App 不支持 CSS @media，直接使用窗口宽度计算。
 export function homeLayout(width: number) {
-  // 抬头原图 400 × 104，宽屏只延伸左边的纯色底，避免图片拉长或挤出首屏。
+  // 标准取景 416 × 124。窄屏露出更多天空，宽屏在右边延伸配套底色。
   const contentWidth = Math.min(width, spacing.contentMax) - 2 * spacing.page
-  const sceneWidth = Math.min(contentWidth, 520)
-  const sceneHeight = Math.round(sceneWidth * 104 / 400)
+  const sceneWidth = Math.min(416, Math.max(296, contentWidth))
+  const sceneHeight = 124
   const stackedOverview = width < 360
   const sectionColumns = width >= 1200 ? 3 : width >= 768 ? 2 : 1
   const cardHeightLimit = width >= 1024 ? 280 : width >= 640 ? 250 : 240

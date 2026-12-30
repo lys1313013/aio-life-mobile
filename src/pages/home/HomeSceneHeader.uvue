@@ -24,7 +24,8 @@ if (window.location.hostname !== 'mobile.aiolife.top') origin = ''
 // #endif
 origin = (import.meta.env.VITE_HOME_SCENE_ORIGIN || origin).replace(/\/$/, '')
 
-const imageStyle = computed(() => ({ width: props.width + 'px', height: props.height + 'px' }))
+// 图片顶部多留了 52px 天空。以底边为锚点，按 416 × 176 等比显示。
+const imageStyle = computed(() => ({ width: props.width + 'px', height: props.width * 176 / 416 + 'px' }))
 const address = ref('')
 const { source, failed, load, imageLoad, imageError } = useImageSource(() => ({ publicSrc: address.value }))
 // 只在首页可见时换图。未加载或失败时用配套底色承载文字，返回或下拉可重试。
@@ -37,12 +38,12 @@ watch([() => scene.value.path, () => props.active, () => props.refreshing], () =
 </script>
 <template>
   <view class="scene-header" :style="{ height: height + 'px', backgroundColor: scene.background }">
-    <image v-if="source" :key="address" class="scene-picture" :style="imageStyle"
+    <image v-if="source" :key="address" class="scene-picture" :class="compact ? 'scene-picture-small' : 'scene-picture-left'" :style="imageStyle"
       :src="source" mode="scaleToFill" aria-hidden="true" @load="imageLoad" @error="imageError" />
-    <view class="scene-copy">
+    <view class="scene-copy" :class="{ 'scene-copy-small': compact }">
+      <text class="scene-date" :style="{ color: scene.dateColor }" :max-lines="1">{{ scene.date }}</text>
       <text class="scene-title" :class="{ 'scene-title-small': compact }" :style="{ color: scene.color }"
         :max-lines="1">{{ greeting }}</text>
-      <text class="scene-date" :style="{ color: scene.dateColor }" :max-lines="1">{{ scene.date }}</text>
     </view>
   </view>
 </template>
@@ -53,19 +54,29 @@ watch([() => scene.value.path, () => props.active, () => props.refreshing], () =
 .scene-header {
   position: relative;
   flex-shrink: 0;
-  justify-content: center;
   border-radius: 14px;
   overflow: hidden;
 }
-.scene-picture { position: absolute; right: 0; bottom: 0; }
-.scene-copy { width: 45%; padding-left: $space-modal; box-sizing: border-box; }
+.scene-picture { position: absolute; bottom: 0; }
+.scene-picture-left { left: 0; }
+.scene-picture-small { right: 4%; }
+.scene-copy {
+  position: absolute;
+  top: $space-card + $space-micro;
+  bottom: $space-card;
+  right: 5%;
+  width: 45%;
+  justify-content: space-between;
+}
+.scene-copy-small { width: 49%; }
 .scene-title {
-  @include type-style('heading');
+  @include type-style('title');
   font-weight: type-weight('strong');
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
 }
-.scene-title-small { @include type-style('title'); font-weight: type-weight('strong'); }
-.scene-date { @include type-style('label'); margin-top: $space-detail; }
+.scene-title-small { @include type-style('card-title'); font-weight: type-weight('strong'); }
+.scene-date { @include type-style('label'); text-align: right; }
 </style>
