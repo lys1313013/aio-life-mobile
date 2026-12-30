@@ -207,7 +207,7 @@ async function load() {
 }
 </script>
 <template>
-  <RecordEditPage :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :show-title="!!id" :title="title" :editing="!!id" :ready="!!form" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['pair', 'field', 'pair', 'pair', 'triple', 'textarea']" @back="cancel" @retry="load">
     <template v-if="!!form">
       <view class="ui-field-row">
@@ -256,7 +256,10 @@ async function load() {
     </template>
     <template #actions>
       <FormActions v-if="!!form">
-        <template #secondary><ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)" @success="finish" /></template>
+        <template #secondary>
+          <ConfirmAction v-if="form.id && !saving" label="删除订阅" :action="() => remove(form)"
+            :message="'删除「' + (initialRecord?.name || form.name) + '」的订阅记录？无法恢复，平台续费设置不会改变。'" @success="finish" />
+        </template>
         <MobileButton label="取消" variant="quiet" pill
           :disabled="deleting || saving || choosingProvider" @click="cancel" />
         <MobileButton prevent-repeat label="保存" pill variant="contrast" :loading="saving"

@@ -64,6 +64,12 @@ test('只改备注时保留其他端更新的价格、手填月均、平台和�
   await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
   const editor = page.getByRole('region', { name: '编辑订阅', exact: true });
   await expect(editor.getByRole('textbox', { name: '备注' })).toHaveValue('旧备注');
+  await editor.getByRole('button', { name: '删除订阅', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: '删除订阅', exact: true });
+  await expect(confirmation).toContainText('模拟会员');
+  await expect(confirmation).toContainText('平台续费设置不会改变');
+  await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirmation).toBeHidden();
   const latest = { price: 60, monthlyAmount: 30, providerId: '9007199254740993', expiryDate: '2027-11-01' };
   Object.assign(state.members[0], latest);
   await editor.locator('input[aria-label="价格"]').fill('20.00');
@@ -105,6 +111,7 @@ for (const width of [320, 390, 768, 1440]) {
       await page.getByRole('button', { name: '订阅', exact: true }).click();
       await page.getByRole('button', { name: '编辑订阅：模拟会员', exact: true }).click();
       const dialog = page.getByRole('region', { name: '编辑订阅', exact: true });
+      await expect(dialog.locator('.navigation-title')).toHaveText('编辑订阅');
       const note = dialog.getByRole('textbox', { name: '备注', exact: true });
       const pin = dialog.getByRole('switch', { name: '固定到首页', exact: true });
       await expect(pin).toHaveAttribute('aria-checked', 'true');
