@@ -156,6 +156,7 @@ for (const count of [4, rows.length]) {
     const lastGoal = page.getByText('模拟目标 3', { exact: true });
     await expect(lastGoal).toBeVisible();
     await expect(list.locator('.business-row')).toHaveCount(count);
+    await list.evaluate(el => el.scrollIntoView({ block: 'center' }));
     const start = (await card.boundingBox()).y;
     if (count > 4) {
       await swipeUp(page, list);
@@ -181,7 +182,9 @@ test('会员列表上滑后可点开末条编辑', async ({ page, apiMock }) => 
   const card = page.getByLabel('会员首页卡片', { exact: true });
   const last = card.getByRole('button', { name: '编辑城市书房' });
   await expect(card.locator('.member-fade-bottom')).toBeVisible();
-  await swipeUp(page, card.locator('.business-scroll'));
+  const list = card.locator('.business-scroll');
+  await list.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await swipeUp(page, list);
   await expect(last).toBeInViewport({ ratio: 0.99 });
   await last.tap();
   await expect(page).toHaveURL(/member\/edit\?id=7$/);

@@ -213,7 +213,7 @@ for (const [width, theme] of [[390, 'dark'], [320, 'light']]) {
   test(`运动折线长按显示日期和次数，松手或取消收起且不触发整卡排序 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     const { homeCardFixture } = require('./home-card-fixture');
     const cards = homeCardFixture().map(card => ({ ...card, isEnabled: Number(['section.exercise', 'section.thoughts'].includes(card.cardKey)) }));
-    // 窄屏把运动排在第一张，覆盖指尖上方没有提示空间的场景。
+    // 窄屏让运动排在第一张，另在短视口滚到顶部，覆盖提示框下置。
     if (width === 320) {
       cards.find(card => card.cardKey === 'section.exercise').sortOrder = 0;
       cards.sort((a, b) => a.sortOrder - b.sortOrder);
@@ -243,9 +243,15 @@ for (const [width, theme] of [[390, 'dark'], [320, 'light']]) {
     const touch = await page.context().newCDPSession(page);
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     const tip = page.getByRole('tooltip');
-    for (const { items: [item] } of days) {
+    const cases = days.map(day => ({ item: day.items[0], nearTop: false }));
+    if (width === 320) cases.push({ item: days[0].items[0], nearTop: true });
+    for (const { item, nearTop } of cases) {
       const chart = page.getByRole('img', { name: new RegExp(item.typeLabel + '最近') });
       await expect(chart).toBeVisible();
+      if (nearTop) {
+        await page.setViewportSize({ width, height: 320 });
+        await chart.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      }
       const box = await stableBox(chart);
       const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
@@ -257,10 +263,11 @@ for (const [width, theme] of [[390, 'dark'], [320, 'light']]) {
       expect(rect.x).toBeGreaterThanOrEqual(0);
       expect(rect.x + rect.width).toBeLessThanOrEqual(width);
       expect(rect.y).toBeGreaterThanOrEqual(0);
-      if (width === 320 && item.trend.length === 5) expect(rect.y).toBeGreaterThanOrEqual(box.y + box.height);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(page.viewportSize().height);
+      if (nearTop) expect(rect.y).toBeGreaterThanOrEqual(box.y + box.height);
       else expect(rect.y + rect.height).toBeLessThanOrEqual(box.y);
       expect(await stableBox(chart)).toEqual(box);
-      await page.screenshot({ path: info.outputPath('trend-' + item.exerciseTypeId + '.png') });
+      await page.screenshot({ path: info.outputPath('trend-' + item.exerciseTypeId + (nearTop ? '-top' : '') + '.png') });
       await touch.send('Input.dispatchTouchEvent', { type: item.trend.length === 1 ? 'touchCancel' : 'touchEnd', touchPoints: [] });
       await expect(tip).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -199,7 +199,12 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await click(page, kind === 'menus' ? '删除菜单' : kind === 'user-dict' ? '删除模拟字典值' : '删除');
       await shot(page, `${width}-${theme}-admin-${kind}-delete`);
       await click(page, '取消');
-      if (['menus', 'dict-data', 'dict-types'].includes(kind)) await dismissModal(page);
+      if (kind === 'menus') await dismissModal(page);
+      if (kind === 'dict-data' || kind === 'dict-types') {
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const name = kind === 'dict-data' ? '模拟字典值更多操作' : '模拟字典更多操作';
+        await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+      }
     } else if (kind === 'feedback') {
       await click(page, '详情');
       await shot(page, `${width}-${theme}-admin-feedback-detail`);

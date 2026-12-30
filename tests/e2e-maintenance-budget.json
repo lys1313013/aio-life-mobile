@@ -50,9 +50,6 @@
     "fixedWait": 1,
     "networkIdle": 2
   },
-  "spacing-11.spec.js": {
-    "fixedWait": 1
-  },
   "user-dict.spec.js": {
     "fixedWait": 1
   },

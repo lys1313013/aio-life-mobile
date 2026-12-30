@@ -172,6 +172,11 @@ test.describe('首页设备触屏滚动', () => {
   test('来回横滑后可从设备图片直接上滑首页', async ({ page, apiMock }) => {
     // 短视口让只有一张设备卡的首页也可以纵向滚动。
     const { shelf, first, last } = await openDeviceShelf(page, apiMock, 230);
+    // 让设备图移出底栏遮挡区。scrollIntoView 会计入底栏预留空间，在短屏上直接滚到底。
+    const scroll = page.locator('.dashboard-scroll > .uni-scroll-view > .uni-scroll-view');
+    const initial = await stableBox(shelf);
+    await scroll.evaluate((el, center) => el.scrollBy(0, center - el.clientHeight / 2), initial.y + initial.height / 2);
+    await expect(first).toBeInViewport({ ratio: .99 });
     const box = await stableBox(shelf);
     const y = box.y + box.height * .4;
     const client = await page.context().newCDPSession(page);
@@ -181,7 +186,8 @@ test.describe('首页设备触屏滚动', () => {
       await swipe(client, box.x + box.width * .11, y, box.width * .78, -3);
       await expect(first).toBeInViewport({ ratio: .99 });
       expect((await stableBox(first)).y).toBeCloseTo(box.y, 0);
-      await swipe(client, box.x + box.width / 2, y, 2, -76);
+      const picture = await stableBox(shelf.locator('.shelf-picture').nth(1));
+      await swipe(client, picture.x + picture.width / 2, picture.y + picture.height / 2, 2, -76);
       await expect.poll(async () => (await first.boundingBox())?.y).toBeLessThan(box.y - 10);
       await expect(page).toHaveURL(/pages\/home\/index/);
     } finally {
