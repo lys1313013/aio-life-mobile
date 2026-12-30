@@ -130,7 +130,8 @@ test('活动封面加载前后保持两列、页面边距和海报比例', async
     expect(Math.abs(page.viewportSize().width - right.x - right.width - spacing.page)).toBeLessThan(1);
     expect(Math.abs(right.x - left.x - left.width - spacing.section)).toBeLessThan(1);
     expect(Math.abs(poster.height - poster.width * 3 / 2)).toBeLessThan(1);
-    return poster;
+    // 这组活动的标题和各项说明均为单行，加载完成后第二排海报不应上下跳动。
+    return { poster, cardHeight: left.height };
   };
   let placeholder;
   try {

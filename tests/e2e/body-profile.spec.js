@@ -271,6 +271,34 @@ async function overviewLayout(content) {
   }));
 }
 
+for (const width of [320, 390, 768]) {
+  test(`身体围度完整显示三位数、小数与单位 ${width}`, async ({ page, apiMock }) => {
+    await page.setViewportSize({ width, height: 1024 });
+    await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'body-measurement-fixture'));
+    apiMock({
+      'GET /api/user/info': ok({ id: '7', nickname: '模拟用户', roles: [] }),
+      'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+      'GET /api/auth/secondary-lock/menus': ok([]),
+      'GET /api/body-profile': ok({ ...fixture, chestCm: 102.5, waistCm: 100.2, hipCm: 107.5 }),
+    });
+    await page.goto('/#/pages/body-profile/index');
+    for (const [name, value] of [['胸围', '102.5'], ['腰围', '100.2'], ['臀围', '107.5']]) {
+      const field = page.getByRole('button', { name: '编辑' + name, exact: true });
+      await expect(field.locator('.measure-value')).toHaveText(value);
+      await expect(field.locator('.metric-unit')).toHaveText('cm');
+      // 右侧超宽会从左边裁掉首位，仅查 textContent 或 scrollWidth 看不出来。
+      const clipped = await field.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(button.querySelector('.measure-row'));
+        const text = range.getBoundingClientRect();
+        return text.left < bounds.left || text.right > bounds.right;
+      });
+      expect(clipped, name + '读数或单位超出按钮').toBe(false);
+    }
+  });
+}
+
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`身体数据首屏骨架、禁用指标与刷新重试 ${width} 应用${theme} 系统相反主题`, async ({ page, apiMock }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });

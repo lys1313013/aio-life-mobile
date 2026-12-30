@@ -54,5 +54,10 @@ import { themeClass } from '../../../services/theme.ts';
 .placeholder-groups { flex: 1; min-width: 0; gap: $space-section; }
 .placeholder-row { flex-direction: row; gap: $space-fieldLabel; padding: 0 $space-inline $space-inline; }
 .placeholder-cell { flex: 1; }
-.placeholder-tile { height: $space-controlMin; border-radius: 10px; }
+.placeholder-tile { height: $space-controlMin + $space-card; border-radius: 10px; }
+/* #ifndef APP */
+@media (max-width: 380px) {
+  .placeholder-row { gap: $space-detail; }
+}
+/* #endif */
 </style>

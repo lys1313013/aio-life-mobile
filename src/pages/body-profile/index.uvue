@@ -54,7 +54,7 @@ const contentWidth = computed(() => Math.max(0, viewport.value.windowWidth - 2 *
 const sideWidth = computed(() => Math.round(Math.min(360, contentWidth.value * 0.28)));
 const metricTileHeight = 68;
 // 示意图、引导线和标注锚点共用一组坐标。横屏为上方指标和下方尺码入口预留高度。
-const diagram = { width: 400, height: 382, figureWidth: 184, figureHeight: 364, figureEdge: 58, labelWidth: 68, labelAnchor: 25 };
+const diagram = { width: 400, height: 382, figureWidth: 184, figureHeight: 364, figureEdge: 58, labelWidth: 80, labelAnchor: 25 };
 const anatomy = computed(() => {
   const { windowHeight, safeAreaInsets } = viewport.value;
   // 竖屏为摘要和默认收起的尺码区预留空间，横屏由右栏容纳这些内容。
@@ -67,10 +67,10 @@ const anatomy = computed(() => {
   const widthLimit = contentWidth.value - (landscape.value ? sideWidth.value + spacing.section : 0);
   const width = Math.max(0, Math.min(widthLimit, heightLimit * diagram.width / diagram.height));
   const scale = width / diagram.width;
-  const labelWidth = compact.value ? 60 : diagram.labelWidth;
-  const guideStart = Math.max(labelWidth + spacing.inline, (diagram.labelWidth + spacing.inline) * scale);
+  // 标注字号不随人体缩放，保留完整的「999.9 cm」，窄屏只缩短引导线。
+  const guideStart = diagram.labelWidth + spacing.inline;
   const guideWidth = Math.max(0, width / 2 - guideStart - diagram.figureEdge * scale);
-  return { width, height: diagram.height * scale, scale, labelWidth, guideStart, guideWidth };
+  return { width, height: diagram.height * scale, scale, guideStart, guideWidth };
 });
 const anatomyStyle = computed(() => ({ width: anatomy.value.width + 'px', height: anatomy.value.height + 'px' }));
 const figureStyle = computed(() => ({
@@ -79,7 +79,7 @@ const figureStyle = computed(() => ({
 }));
 const anatomyLabels = computed(() => dimensions.map(field => {
   const guideTop = (diagram.height * field.top / 100 + diagram.labelAnchor) * anatomy.value.scale;
-  const style = { top: (guideTop - diagram.labelAnchor) + 'px', width: anatomy.value.labelWidth + 'px' };
+  const style = { top: (guideTop - diagram.labelAnchor) + 'px', width: diagram.labelWidth + 'px' };
   const guideStyle = {
     top: guideTop + 'px', width: anatomy.value.guideWidth + 'px',
     left: field.side === 'left' ? anatomy.value.guideStart + 'px' : 'auto',

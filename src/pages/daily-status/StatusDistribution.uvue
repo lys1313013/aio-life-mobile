@@ -55,9 +55,9 @@ function hit(event) {
             <view class="key" :class="ds.filter === row.text ? ['picked',themeClass('picked')] : []">
               <view class="row name-line">
                 <view class="dot" :style="{ backgroundColor: row.color }" />
-                <text class="word label ink" :class="themeClass('ink')" :max-lines="1">{{ row.text }}</text>
+                <text class="word strong ink" :class="themeClass('ink')" :max-lines="1">{{ row.text }}</text>
               </view>
-              <view class="row between">
+              <view class="row figures">
                 <text class="caption ink" :class="themeClass('ink')">{{ row.count }}天</text>
                 <text class="ratio sub" :class="themeClass('sub')">{{ row.percent }}</text>
               </view>
@@ -97,6 +97,7 @@ function hit(event) {
 .picked { border-color: $theme-tab-selected-light; }
 .picked-dark { border-color: $theme-tab-selected-dark; }
 .name-line { gap: $space-detail; }
+.figures { gap: $space-fieldLabel; flex-wrap: wrap; }
 .dot { width: 7px; height: 7px; border-radius: 4px; flex-shrink: 0; }
 .ratio { @include type-style('badge'); }
 </style>

@@ -241,13 +241,13 @@ onUnmounted(() => { disposed = true; revision++; });
               </view>
               <view v-else-if="group.items.length" class="exercise-tiles">
                 <button v-for="(item, index) in group.items" :key="item.row.id" role="button" hover-class="none"
-                  class="exercise-tile exercise-btn" :class="{ 'exercise-tile-long':item.row.dictLabel.length>5 }"
+                  class="exercise-tile exercise-btn"
                   :style="{ ...appGridCell(index,group.items.length,3,small?'detail':'fieldLabel'), backgroundColor:item.background }"
                   :aria-label="'查看分类'+item.row.dictLabel" :aria-description="item.row.isEnabled===0?'已禁用':undefined"
                   :aria-disabled="item.busy" @click="!item.busy && emit('open',item.row)">
-                  <view class="exercise-tile-art"><CategoryIcon :icon="item.row.icon" :color="item.color" :size="small?16:18" /></view>
+                  <view class="exercise-tile-art"><CategoryIcon :icon="item.row.icon" :color="item.color" :size="20" /></view>
                   <text class="exercise-tile-name exercise-ink" :class="themeClass('exercise-ink')">{{ item.row.dictLabel }}</text>
-                  <view v-if="item.row.isEnabled===0" class="exercise-off" :class="[themeClass('exercise-off'), {'exercise-off-long':item.row.dictLabel.length>5}]" aria-hidden="true">
+                  <view v-if="item.row.isEnabled===0" class="exercise-off" :class="themeClass('exercise-off')" aria-hidden="true">
                     <view class="exercise-off-slash" :class="themeClass('exercise-off-slash')" />
                   </view>
                 </button>
@@ -314,30 +314,31 @@ onUnmounted(() => { disposed = true; revision++; });
   justify-content: flex-start;
   /* #endif */
 }
-.exercise-tile { position: relative; gap: $space-detail; border-radius: 10px; padding: $space-micro; }
-.exercise-tile-long { flex-direction: column; gap: $space-micro; padding: $space-tight; }
+.exercise-tile {
+  position: relative; flex-direction: column; min-height: $space-controlMin + $space-card;
+  gap: $space-detail; border-radius: 10px; padding: $space-fieldLabel $space-micro;
+}
 .exercise-tile-art { flex-shrink: 0; }
 .exercise-tile-name {
-  @include type-style('label'); @include wrap-long-text; text-align: center; flex-shrink: 1; min-width: 0;
+  @include type-style('label'); @include wrap-long-text; text-align: center; max-width: 100%; min-width: 0;
   /* #ifdef WEB */
   text-wrap: balance;
   /* #endif */
 }
 .exercise-off {
+  position: absolute; top: $space-detail; right: $space-detail;
   width: 12px; height: 12px; border-radius: 6px; border: $space-hairline solid $theme-text-secondary-light;
   flex-shrink: 0; align-items: center; justify-content: center; box-sizing: border-box;
 }
 .exercise-off-dark { border-color: $theme-text-secondary-dark; }
 .exercise-off-slash { height: $space-hairline; width: 10px; transform: rotate(-45deg); background-color: $theme-text-secondary-light; }
 .exercise-off-slash-dark { background-color: $theme-text-secondary-dark; }
-.exercise-off-long { position: absolute; top: $space-fieldLabel; right: $space-fieldLabel; }
 .exercise-empty { @include type-style('label'); text-align: center; color: $theme-text-secondary-light; padding: $space-inline 0 $space-modal; }
 .exercise-empty-dark { color: $theme-text-secondary-dark; }
 .exercise-results { padding: 0 $space-card $space-inline; }
 /* #ifndef APP */
 @media (max-width: 380px) {
   .exercise-tiles { column-gap: $space-detail; }
-  .exercise-tile { gap: $space-tight; }
   .exercise-group-title { padding-left: $space-inline; }
 }
 /* #endif */

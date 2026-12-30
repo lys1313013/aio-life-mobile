@@ -155,6 +155,13 @@ for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'ligh
         || tile.scrollHeight > tile.clientHeight + 1 || getComputedStyle(tile).backgroundColor === 'rgba(0, 0, 0, 0)';
     }).map(tile => tile.textContent), spacing.controlMin);
     expect(problems).toEqual([]);
+    // 已禁用的椭圆机也要留出完整名称，不能被状态图标挤成逐字换行。
+    for (const name of ['爬楼梯', '动感单车', '椭圆机']) {
+      const label = header(page, name).locator('.exercise-tile-name');
+      await expect(label).toHaveText(name);
+      const lines = await label.evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+      expect(lines, name).toBeCloseTo(1, 1);
+    }
     expect(data.queries).toEqual([[null, 1], [data.roots[7].id, 1]]);
     if (width === 440) {
       const last = await stableBox(tab(page, '其他运动'));
