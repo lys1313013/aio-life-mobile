@@ -10,6 +10,7 @@ import PagerTabs from '../../components/PagerTabs.uvue';
 import { readPageTotal, mergePageItems, hasMorePageItems } from '../../services/pagination.ts';
 import { fetchDictionary } from '../../services/dictionary.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts'
+import { useAppLayout } from '../../services/app-layout.ts';
 
 import PhotoPreviewLayer from '../../components/PhotoPreviewLayer.uvue';
 import { usePhotoPreview } from '../../services/photo/preview.ts';
@@ -46,6 +47,7 @@ onBackPress(event => {
   if (orderOpen.value) { orderPanel.value?.close(); return true; }
   return backFromPhoto();
 });
+const { appGridItem } = useAppLayout();
 const { columns, width } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
 const types = ref<any[]>([]),
@@ -420,16 +422,13 @@ function openOrder() {
         <template #default="{ item: devicePage, index }">
         <!-- #endif -->
           <view v-if="devicePage.mounted" class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': devicePage.active }">
-      <view class="metrics ui-section" :class="themeClass('metrics')">
-        <view class="metric-amount" :class="{ 'metric-full': width < 360 }">
-          <MetricCard compact label="总资产" :loading="devicePage.metricsLoading" :value="devicePage.amount" unit="元" />
-        </view>
-        <view class="metric-count">
-          <MetricCard compact label="资产数量" :loading="devicePage.metricsLoading" :value="devicePage.count" />
-        </view>
-        <view class="metric-cost">
-          <MetricCard compact label="每日成本" :loading="devicePage.metricsLoading" :value="devicePage.dailyCost" unit="元" />
-        </view>
+      <view class="metrics ui-row ui-section">
+        <MetricCard class="metric-wide" :style="appGridItem(2, 'section', [[700, 3]], true)"
+          label="总资产" :loading="devicePage.metricsLoading" :value="devicePage.amount" unit="元" />
+        <MetricCard :style="appGridItem(2, 'section', [[700, 3]])"
+          label="数量" :loading="devicePage.metricsLoading" :value="devicePage.count" />
+        <MetricCard :style="appGridItem(2, 'section', [[700, 3]])"
+          label="每日成本" :loading="devicePage.metricsLoading" :value="devicePage.dailyCost" unit="元" />
       </view>
       <view class="status-summary ui-row ui-section">
         <text v-for="entry in devicePage.statusCounts" :key="entry.status" class="status-tag"
@@ -509,7 +508,7 @@ function openOrder() {
 </template>
 <style scoped lang="scss">
 @use './device-card';
-@use '../../styles/typography' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
@@ -524,29 +523,23 @@ function openOrder() {
 .device-update-progress { align-self: center; }
 .device-filter-sort { justify-content: flex-end; }
 .metrics {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  padding: $space-inline 0;
-  border-radius: 16px;
-  background-color: $theme-surface-light;
+  @include grid-layout;
+  @include grid-columns(2);
 }
-.metrics-dark { background-color: $theme-surface-dark; }
-// 两个金额都带小数和单位，给总额留出更多空间。窄屏让它单独占一行。
-.metric-amount { width: 43%; flex-shrink: 0; }
-.metric-full { width: 100%; }
-.metric-count { flex: 2; min-width: $space-controlMin; }
-.metric-cost { flex: 3; min-width: $space-controlMin; }
+/* #ifndef APP */
+.metric-wide { grid-column: 1 / -1; }
 @media (min-width: 700px) {
-  .metric-amount, .metric-count, .metric-cost { flex: 1; }
+  .metric-wide { grid-column: auto; }
+  .metrics { @include grid-columns(3); }
 }
+/* #endif */
 .goods-grid {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
 }
 .goods-loading-title {
-  height: type-line('card-title');
+  height: $space-controlMin;
   justify-content: center;
 }
 .status-summary {

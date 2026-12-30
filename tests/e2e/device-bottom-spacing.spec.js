@@ -48,14 +48,16 @@ test('设备置顶图标在卡片右上角，喜爱度与价格同行靠右，�
   expect(Buffer.from(source.split(',')[1], 'base64').toString()).toContain(`fill="${palette.light.pinnedIconColor}"`);
   await expect(pinned.locator('.goods-price')).toHaveText('¥ —');
   await expect(pinned.getByRole('img', { name: '喜爱度 3 颗红心' })).toBeVisible();
-  for (const width of [440, 320]) {
+  for (const width of [440, 390, 320]) {
     await page.setViewportSize({ width, height: 956 });
     const metrics = active.locator('.metrics .metric-card');
     const [amount, count, daily] = await Promise.all([0, 1, 2].map(index => stableBox(metrics.nth(index))));
     expect(count.y).toBeCloseTo(daily.y, 0);
     expect(count.x + count.width).toBeLessThanOrEqual(daily.x + 1);
-    if (width === 320) expect(amount.y + amount.height).toBeLessThanOrEqual(count.y + 1);
-    else expect(amount.y).toBeCloseTo(count.y, 0);
+    expect(amount.y + amount.height).toBeLessThanOrEqual(count.y + 1);
+    expect(amount.x).toBeCloseTo(count.x, 0);
+    expect(amount.x + amount.width).toBeCloseTo(daily.x + daily.width, 0);
+    await expect(metrics.nth(1).locator('.metric-label')).toHaveText('数量');
     for (const metric of [amount, count, daily]) expect(metric.width).toBeGreaterThanOrEqual(spacing.controlMin);
     const [pinnedBox, pinBox] = await Promise.all([stableBox(pinned), stableBox(pin)]);
     expect(pinBox.y - pinnedBox.y).toBeCloseTo(spacing.card, 0);
@@ -146,7 +148,7 @@ for (const [width, columns] of [[390, 2], [820, 3], [1440, 4]]) {
         status: '1',
       }));
       const { active, cards } = await openDevices(page, apiMock, items);
-      const secondary = palette[theme].secondaryTextColor.match(/[\da-f]{2}/gi).map(pair => parseInt(pair, 16));
+      const secondary = palette.light.secondaryTextColor.match(/[\da-f]{2}/gi).map(pair => parseInt(pair, 16));
       await expect(cards.first().getByText(/^日均 ¥/)).toHaveCSS('color', `rgb(${secondary.join(', ')})`);
       const add = page.getByRole('button', { name: '新增设备', exact: true });
       const pager = page.locator('.device-pager');

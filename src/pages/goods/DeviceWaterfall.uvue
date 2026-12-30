@@ -50,24 +50,22 @@ function dailyCost(item) {
           <ItemPreferenceStatus :is-pinned="entry.item.isPinned" />
         </view>
         <button hover-class="none" role="button" class="goods-details ui-gap-sm" aria-label="编辑设备" :aria-description="entry.item.name" @click="$emit('open', entry.item)">
-          <view class="ui-gap-xs">
-            <view class="goods-heading ui-row">
-              <text class="goods-title" :style="appTextColor()">{{ entry.item.name }}</text>
-            </view>
-            <text v-if="entry.item.spec" class="goods-content" :class="themeClass('secondary-text')">{{ entry.item.spec }}</text>
-            <text v-if="entry.item.purchasePlace" class="goods-secondary" :class="themeClass('secondary-text')">{{ entry.item.purchasePlace }}</text>
-            <text v-if="entry.item.remark" class="goods-content" :class="themeClass('secondary-text')">{{ entry.item.remark }}</text>
+          <view class="goods-heading ui-row">
+            <text class="goods-title" :style="appTextColor()">{{ entry.item.name }}</text>
           </view>
-          <view class="goods-cost-summary ui-gap-xs">
+          <text v-if="entry.item.spec" class="goods-content">{{ entry.item.spec }}</text>
+          <text v-if="entry.item.purchasePlace" class="goods-secondary">{{ entry.item.purchasePlace }}</text>
+          <text v-if="entry.item.remark" class="goods-content">{{ entry.item.remark }}</text>
+          <view class="goods-cost-summary ui-gap-sm">
             <view class="goods-price-row">
               <text class="goods-price" :style="appTextColor()">¥ {{ entry.item.purchasePrice ?? '—' }}</text>
               <view v-if="entry.item.rating > 0" class="goods-rating">
                 <RatingHearts compact :rating="entry.item.rating" />
               </view>
             </view>
-            <text class="goods-secondary" :class="themeClass('secondary-text')">{{ entry.item.purchaseDate || '—' }} · {{ usageDays(entry.item) ?? '—' }} 天</text>
+            <text class="goods-secondary">{{ entry.item.purchaseDate || '—' }} · {{ usageDays(entry.item) ?? '—' }} 天</text>
             <view class="goods-footer">
-              <text class="goods-secondary" :class="themeClass('secondary-text')">日均 ¥ {{ dailyCost(entry.item) }}</text>
+              <text class="goods-secondary">日均 ¥ {{ dailyCost(entry.item) }}</text>
               <text class="status-tag item-status" :class="['status-' + entry.item.status, themeClass('status-' + entry.item.status)]">{{ statusNames[entry.item.status || ''] || entry.item.status }}</text>
             </view>
           </view>
@@ -92,11 +90,11 @@ function dailyCost(item) {
   flex: 1;
   min-width: 0;
   @include wrap-long-text;
-  @include type-style('card-title');
-  font-weight: type-weight('strong');
-  /* #ifdef WEB */
-  text-wrap: balance;
-  /* #endif */
+  @include type-style('body-strong');
+}
+.goods-heading {
+  align-items: center;
+  min-height: $space-controlMin;
 }
 .goods-content {
   @include type-style('caption');
@@ -107,10 +105,9 @@ function dailyCost(item) {
 }
 .goods-secondary {
   color: $text-secondary-light;
-  @include type-style('caption');
+  @include type-style('badge');
   overflow-wrap: anywhere;
 }
-.secondary-text-dark { color: $text-secondary-dark; }
 .goods-footer {
   display: flex;
   flex-direction: row;

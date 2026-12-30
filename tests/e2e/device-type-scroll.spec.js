@@ -43,7 +43,7 @@ for (const width of [390, 768, 1440]) {
       let initialMetrics, initialStatusOffset;
       try {
         await page.goto('/#/pages/goods/devices');
-        const skeleton = activePage.getByRole('status', { name: '正在加载资产数量', exact: true });
+        const skeleton = activePage.getByRole('status', { name: '正在加载数量', exact: true });
         await expect(skeleton).toHaveClass(/\bmetric-skeleton\b/);
         const shimmer = skeleton.locator('.metric-shimmer');
         const translation = () => shimmer.evaluate(element => getComputedStyle(element).transform);
@@ -117,8 +117,7 @@ for (const width of [390, 768, 1440]) {
       await expect.poll(async () => (await lens.boundingBox()).x)
         .toBeCloseTo(initialLens.x + (next.x + spacing.detail - initialLens.x) * progress, 0);
       const shot = await page.screenshot({ path: `test-results/device-page-drag-${width}-${colorScheme}.png` });
-      // 三项共用统计区表面，按外层上内边距取样，避开横滑时经过屏幕边缘的指标文字。
-      await expectSwipeEdges(metrics, shot, spacing.inline);
+      await expectSwipeEdges(metrics.locator('.metric-card').first(), shot, spacing.inline);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(page.getByRole('button', { name: '手机', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(async () => Math.abs((await panes.nth(1).boundingBox()).x - pagerBox.x)).toBeLessThan(1);
