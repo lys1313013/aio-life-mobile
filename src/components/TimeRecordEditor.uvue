@@ -16,7 +16,7 @@ import ConfirmAction from './ConfirmAction.uvue'
 import FormActions from './FormActions.uvue'
 import FormField from './FormField.uvue'
 import DictTypePicker from './DictTypePicker.uvue'
-import { measuresMinutes } from '../services/exercise-minutes.ts'
+import { groupExerciseSets, suggestedCount, saveSet } from '../services/time-exercise-sets.ts'
 import { getExerciseTypes, type ExerciseType } from '../services/exercise-types.ts'
 import TimeEndPicker from './TimeEndPicker.uvue'
 import CategoryIcon from './CategoryIcon.uvue'
@@ -182,11 +182,6 @@ const isExercise = computed(
     categoryName.value.split(' / ').includes('运动') ||
     (form.value.exercises || []).length > 0,
 )
-interface ExerciseGroup {
-  typeId: string
-  indices: number[]
-  total: number
-}
 const choosingExercise = ref(false)
 const addingExerciseType = ref(false)
 const selectedExerciseTypeId = ref('')
@@ -196,20 +191,7 @@ const exerciseCountDraft = ref('')
 let exerciseCountEdited = false
 const exerciseEditError = ref('')
 watch([exerciseTypeDraft, exerciseCountDraft], () => { exerciseEditError.value = '' })
-const exerciseGroups = computed<ExerciseGroup[]>(() => {
-  const groups: ExerciseGroup[] = []
-  ;(form.value.exercises || []).forEach((item, index) => {
-    let group = groups.find((entry) => entry.typeId === item.exerciseTypeId)
-    if (!group) {
-      group = { typeId: item.exerciseTypeId, indices: [], total: 0 }
-      groups.push(group)
-    }
-    group.indices.push(index)
-    const count = Number(item.exerciseCount)
-    if (item.exerciseCount != null && Number.isFinite(count)) group.total += count
-  })
-  return groups
-})
+const exerciseGroups = computed(() => groupExerciseSets(form.value))
 const activeExerciseGroup = computed(() =>
   exerciseGroups.value.find((group) => group.typeId === selectedExerciseTypeId.value) ||
   exerciseGroups.value[0] ||
@@ -595,14 +577,7 @@ function selectExercise(typeId: string) {
   }
 }
 function defaultExerciseCount(typeId: string) {
-  if (measuresMinutes(exerciseType(typeId)?.extraData)) {
-    const { startMinute, endMinute } = form.value
-    const { min, max } = endBounds(freeRanges.value, startMinute)
-    return endMinute >= min && endMinute <= max ? String(recordMinutes(form.value)) : ''
-  }
-  const matching = (form.value.exercises || []).filter((entry) => entry.exerciseTypeId === typeId)
-  const previous = matching[matching.length - 1]
-  return previous?.exerciseCount == null ? '' : String(previous.exerciseCount)
+  return suggestedCount(form.value, typeId, exerciseType(typeId)?.extraData, freeRanges.value)
 }
 function inputExerciseCount(event) {
   exerciseCountEdited = true
@@ -624,22 +599,8 @@ function closeExerciseEditor() {
 }
 function saveExerciseSet() {
   if (editingExerciseIndex.value === null) return
-  if (!exerciseTypeDraft.value || !/^\d+$/.test(exerciseCountDraft.value.trim())) {
-    exerciseEditError.value = '请选择运动类型并填写有效数量'
-    return
-  }
-  const count = Number(exerciseCountDraft.value.trim())
-  if (!Number.isSafeInteger(count)) {
-    exerciseEditError.value = '数量超出有效范围'
-    return
-  }
-  const item = { exerciseTypeId: exerciseTypeDraft.value, exerciseCount: count }
-  if (editingExerciseIndex.value >= 0) {
-    const previous = form.value.exercises?.[editingExerciseIndex.value]
-    if (previous) form.value.exercises[editingExerciseIndex.value] = { ...previous, ...item }
-  } else {
-    form.value.exercises = [...(form.value.exercises || []), item]
-  }
+  exerciseEditError.value = saveSet(form.value, editingExerciseIndex.value, exerciseTypeDraft.value, exerciseCountDraft.value)
+  if (exerciseEditError.value) return
   selectedExerciseTypeId.value = exerciseTypeDraft.value
   closeExerciseEditor()
 }
