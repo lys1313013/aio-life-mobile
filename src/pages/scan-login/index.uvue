@@ -19,6 +19,7 @@ const scanWithCamera = () => webCamera.value!.scan()
 import { onHide } from '@dcloudio/uni-app'
 onHide(() => webCamera.value?.cancel())
 // #endif
+import spacing from '../../styles/spacing.json'
 import { themeClass } from '../../services/theme.ts'
 import { parseLoginQr, scanLoginQr, decideLoginQr, type LoginQrInfo } from './services/qr-login.ts'
 
@@ -119,52 +120,61 @@ async function decide(approve: boolean) {
 
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
-    <PageHeader title="扫码登录" back @back="back" />
-    <MobilePage :refresh-disabled="true">
-      <view class="ui-page-body ui-gap-section">
-        <view class="login-panel ui-pad-card" :class="themeClass('login-panel')">
-          <LoadingIndicator v-if="busy" announce-only label="处理中" />
-          <text v-if="result" class="login-title" :class="themeClass('login-title')" role="status">{{ result }}</text>
-          <template v-else-if="info">
+    <PageHeader title="扫码登录" :content-max-width="spacing.contentMax / 2" back @back="back" />
+    <MobilePage refresh-disabled :content-max-width="spacing.contentMax / 2">
+      <view class="ui-page-body ui-gap-modal">
+        <LoadingIndicator v-if="busy" announce-only label="处理中" />
+        <image class="login-logo" src="/static/login-logo.png" mode="aspectFit" aria-hidden="true" />
+        <text v-if="result" class="login-title" :class="themeClass('login-title')" role="status">{{ result }}</text>
+        <template v-else-if="info">
+          <view class="ui-gap-xs">
             <text class="login-title" :class="themeClass('login-title')">确认登录 AIO Life 网页版</text>
-            <text class="login-text" :class="themeClass('login-text')">{{ accountLabel }}</text>
-            <text class="login-text" :class="themeClass('login-text')">{{ info.browser }}</text>
-            <text class="login-note" :class="themeClass('login-note')">请求时间 {{ requestTime }}</text>
             <text class="login-note" :class="themeClass('login-note')">{{ remaining > 0 ? remaining + ' 秒后过期' : '二维码已过期，请刷新网页后重新扫码' }}</text>
-            <FormActions v-if="remaining > 0">
-              <MobileButton label="取消" variant="quiet" :disabled="busy || !user" @click="decide(false)" />
-              <MobileButton prevent-repeat label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
-            </FormActions>
-          </template>
-          <text v-else class="login-text" :class="themeClass('login-text')">扫描网页上的 App 登录二维码</text>
-          <text v-if="error" class="login-error" :class="themeClass('login-error')" role="alert">{{ error }}</text>
-          <MobileButton v-if="error" label="重试" variant="quiet" :loading="busy" @click="retry" />
-          <MobileButton v-if="!info || remaining <= 0 || result" :label="info ? '重新扫码' : '扫一扫'" :loading="busy" @click="scan()" />
-        </view>
+          </view>
+          <view class="login-panel ui-pad-modal ui-gap-section" :class="themeClass('login-panel')">
+            <view class="ui-row">
+              <text class="login-label" :class="themeClass('login-label')">登录账号</text>
+              <text class="login-text" :class="themeClass('login-text')">{{ accountLabel }}</text>
+            </view>
+            <view class="ui-row">
+              <text class="login-label" :class="themeClass('login-label')">浏览器</text>
+              <text class="login-text" :class="themeClass('login-text')">{{ info.browser }}</text>
+            </view>
+            <view class="ui-row">
+              <text class="login-label" :class="themeClass('login-label')">请求时间</text>
+              <text class="login-text" :class="themeClass('login-text')">{{ requestTime }}</text>
+            </view>
+          </view>
+          <FormActions v-if="remaining > 0">
+            <MobileButton label="取消" variant="quiet" :disabled="busy || !user" @click="decide(false)" />
+            <MobileButton prevent-repeat label="确认登录" :loading="busy" :disabled="busy || !user" @click="decide(true)" />
+          </FormActions>
+        </template>
+        <text v-else class="login-title" :class="themeClass('login-title')">扫描网页上的 App 登录二维码</text>
+        <text v-if="error" class="error-text" :class="themeClass('error-text')" role="alert">{{ error }}</text>
+        <MobileButton v-if="error" label="重试" variant="quiet" :loading="busy" @click="retry" />
+        <MobileButton v-if="!info || remaining <= 0 || result" :label="info ? '重新扫码' : '扫一扫'" :loading="busy" @click="scan()" />
       </view>
     </MobilePage>
-  <!-- #ifdef WEB -->
-  <WebScanCamera ref="webCamera" />
-  <!-- #endif -->
+    <!-- #ifdef WEB -->
+    <WebScanCamera ref="webCamera" />
+    <!-- #endif -->
   </view>
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
-.login-panel { gap: $space-section; border-radius: 16px; background-color: #fff; }
-/* 确认内容保持紧凑，宽屏不把短表单拉成整行；页面边距仍由 MobilePage 提供。 */
-/* #ifndef APP */
-.login-panel { width: 100%; max-width: 480px; align-self: center; box-sizing: border-box; }
-/* #endif */
-.login-panel-dark { background-color: #1c1e22; }
-.login-title { @include type-style('title'); color: #27272a; }
-.login-text { @include type-style('body'); color: #27272a; }
-.login-note { @include type-style('caption'); color: #71717a; }
-.login-title-dark { color: #eeeeef; }
-.login-text-dark { color: #eeeeef; }
-.login-note-dark { color: #9c9ca6; }
-.login-error { @include type-style('body'); color: #c65353; }
-.login-error-dark { color: #ed9191; }
+.login-logo { width: 64px; height: 64px; align-self: center; margin-top: $space-overlayBlock; }
+.login-panel { border-radius: 16px; background-color: $theme-surface-light; }
+.login-panel-dark { background-color: $theme-surface-dark; }
+.login-title { @include type-style('heading'); text-align: center; color: $theme-navigation-light; }
+.login-note { @include type-style('label'); text-align: center; color: $theme-text-secondary-light; }
+.login-label { @include type-style('body'); flex-shrink: 0; color: $theme-text-secondary-light; }
+.login-text { flex: 1; min-width: 0; @include type-style('body-strong'); @include wrap-long-text; text-align: right; color: $theme-navigation-light; }
+.login-title-dark, .login-text-dark { color: $theme-navigation-dark; }
+.login-note-dark, .login-label-dark { color: $theme-text-secondary-dark; }
 </style>

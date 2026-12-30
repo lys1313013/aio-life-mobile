@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import spacing from '../../styles/spacing.json';
 import MobileSwitch from '../../components/MobileSwitch.uvue';
 import { ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
@@ -101,104 +102,77 @@ async function submit() {
 }
 </script>
 <template>
-  <view class="auth-page"
-    ><PageHeader
-      :title="mode === 'register' ? '注册' : '找回密码'"
-      back
-      @back="uni.navigateBack()"
-    /><MobilePage :requires-auth="false"
-      ><view class="auth-card ui-card" :class="themeClass('auth-card')"
-        ><template v-if="!success"
-          ><FormField
-            v-if="mode === 'register'"
-            label="用户名"
-            v-model="form.username"
-            :disabled="saving" /><FormField
-            label="邮箱"
-            v-model="form.email"
-            :disabled="saving || sending" /><FormField
-            label="验证码"
-            v-model="form.code"
-            input-type="number"
-            :disabled="saving" /><MobileButton prevent-repeat
-            :label="wait ? wait + ' 秒后重发' : '发送验证码'"
-            variant="quiet"
-            :loading="sending"
-            :disabled="wait > 0 || saving"
-            @click="send" /><FormField
-            label="密码"
-            kind="password"
-            v-model="form.password"
-            :disabled="saving" /><FormField
-            label="确认密码"
-            kind="password"
-            v-model="form.confirmPassword"
-            :disabled="saving" /><view v-if="mode === 'register'" class="auth-policy ui-field-row"
-            ><MobileSwitch
-              :checked="agreed"
-              aria-label="同意隐私政策和服务条款"
-              :disabled="saving"
-              @change="(event) => (agreed = event.detail.value)" /><text class="auth-consent ui-type-body" :class="themeClass('auth-consent')">我已阅读并同意</text><MobileButton
-              label="隐私政策"
-              variant="quiet"
-              @click="openLegalPolicy('privacy')" /><MobileButton
-              label="服务条款"
-              variant="quiet"
-              @click="openLegalPolicy('terms')" /></view
-          ><text v-if="policyError && mode === 'register'" class="auth-error" role="alert">{{ policyError }}</text><MobileButton v-if="policyError && mode === 'register'" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" /><text v-if="error" class="auth-error ui-mb-section" role="alert">{{ error }}</text
-          ><MobileButton prevent-repeat
-            :label="mode === 'register' ? '注册' : '重置密码'"
-            :loading="saving"
-            :disabled="sending"
-            @click="submit" /></template
-        ><template v-else
-          ><text class="ui-type-body">{{ mode === 'register' ? '注册成功' : '密码已重置' }}</text
-          ><MobileButton
-            label="返回登录"
-            @click="uni.reLaunch({ url: '/pages/login/index' })" /></template></view></MobilePage
-    ></view
-  >
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader :title="mode === 'register' ? '注册' : '找回密码'" :content-max-width="spacing.contentMax / 2" back @back="uni.navigateBack()" />
+    <MobilePage :requires-auth="false" :content-max-width="spacing.contentMax / 2">
+      <view class="ui-page-body">
+        <view class="auth-card ui-pad-card" :class="themeClass('auth-card')">
+          <template v-if="!success">
+            <FormField v-if="mode === 'register'" label="用户名" v-model="form.username" :disabled="saving" />
+            <FormField label="邮箱" v-model="form.email" :disabled="saving || sending" />
+            <view class="ui-toolbar">
+              <FormField compact stretch label="验证码" input-type="number" v-model="form.code" :disabled="saving" />
+              <MobileButton prevent-repeat :label="wait ? wait + ' 秒后重发' : '发送验证码'" variant="quiet"
+                :loading="sending" :disabled="wait > 0 || saving" @click="send" />
+            </view>
+            <FormField label="密码" kind="password" v-model="form.password" :disabled="saving" />
+            <FormField label="确认密码" kind="password" v-model="form.confirmPassword" :disabled="saving" />
+            <view v-if="mode === 'register'" class="auth-policy ui-field-row">
+              <MobileSwitch :checked="agreed" aria-label="同意隐私政策和服务条款" :disabled="saving"
+                @change="(event) => (agreed = event.detail.value)" />
+              <text class="auth-consent" :class="themeClass('auth-consent')">我已阅读并同意</text>
+              <button class="auth-link" hover-class="none" role="button" aria-label="隐私政策" @click="openLegalPolicy('privacy')">
+                <text class="auth-link-label" :class="themeClass('auth-link-label')">隐私政策</text>
+              </button>
+              <text class="auth-consent" :class="themeClass('auth-consent')">和</text>
+              <button class="auth-link" hover-class="none" role="button" aria-label="服务条款" @click="openLegalPolicy('terms')">
+                <text class="auth-link-label" :class="themeClass('auth-link-label')">服务条款</text>
+              </button>
+            </view>
+            <view v-if="policyError && mode === 'register'" class="ui-gap-sm ui-mb-section">
+              <text class="error-text" :class="themeClass('error-text')" role="alert">{{ policyError }}</text>
+              <MobileButton label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" />
+            </view>
+            <text v-if="error" class="error-text ui-mb-section" :class="themeClass('error-text')" role="alert">{{ error }}</text>
+            <MobileButton prevent-repeat :label="mode === 'register' ? '注册' : '重置密码'"
+              :loading="saving" :disabled="sending" @click="submit" />
+          </template>
+          <template v-else>
+            <text class="auth-success ui-mb-section" :class="themeClass('auth-success')" role="status">{{ mode === 'register' ? '注册成功' : '密码已重置' }}</text>
+            <MobileButton label="返回登录" @click="uni.reLaunch({ url: '/pages/login/index' })" />
+          </template>
+        </view>
+      </view>
+    </MobilePage>
+  </view>
 </template>
+
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-@include type-utilities('body');
 
-.auth-page {
-  flex: 1;
-  height: 100%;
-  min-height: 0;
-}
-.auth-card {
-
-  border-radius: 16px;
-  background-color: #ffffff;
-  color: #27272a;
-
-}
-.auth-card-dark {
-  background-color: #1c1e22;
-  color: #eeeeef;
-}
-.auth-error {
-  color: #e05260;
-  @include type-style('body');
-
-}
-.auth-consent { color: #27272a; }
-.auth-consent-dark { color: #eeeeef; }
-.auth-policy {
-  flex-direction: row;
-  flex-wrap: wrap;
+.auth-card { border-radius: 16px; background-color: $theme-surface-light; }
+.auth-card-dark { background-color: $theme-surface-dark; }
+.auth-policy { flex-wrap: wrap; align-items: center; gap: $space-detail; }
+.auth-consent { @include type-style('label'); color: $theme-text-secondary-light; }
+.auth-consent-dark { color: $theme-text-secondary-dark; }
+.auth-link {
+  display: flex;
   align-items: center;
-
+  justify-content: center;
+  min-width: $space-controlMin;
+  min-height: $space-controlMin;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include button-background(transparent);
+  @include borderless-button;
 }
-.auth-policy-title {
-  @include type-style('body-strong');
-}
-.auth-policy-body {
-  @include type-style('prose');
-}
-
+.auth-link-label { @include type-style('label-strong'); color: $theme-accent-light; text-decoration: underline; }
+.auth-link-label-dark { color: $theme-accent-dark; }
+.auth-success { @include type-style('title'); text-align: center; color: $theme-navigation-light; }
+.auth-success-dark { color: $theme-navigation-dark; }
 </style>

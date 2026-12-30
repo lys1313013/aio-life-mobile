@@ -8,6 +8,7 @@ import MobileButton from '../../components/MobileButton.uvue'
 import { fetchUser } from '../../services/api.ts'
 import { clearWebLoginScene, rememberWebLoginScene, restoreSession, session } from '../../services/session.ts'
 import { themeClass } from '../../services/theme.ts'
+import spacing from '../../styles/spacing.json'
 import { scanWebLogin, confirmWebLogin, cancelWebLogin } from './services/wechat-web-login.ts'
 
 const scene = ref(''), status = ref('LOADING'), error = ref(''), busy = ref(false), nickname = ref('')
@@ -15,17 +16,17 @@ const purpose = ref('')
 const action = computed(() => {
   if (purpose.value === 'CHANGE_EMAIL') return {
     title: '修改邮箱', heading: '在网页版更换绑定邮箱', confirm: '确认换绑邮箱',
-    note: '确认后，网页可更换此账号的密码找回邮箱。仅在本人操作时确认。', success: '已确认换绑请求',
+    note: '确认后，网页可更换此账号的密码找回邮箱。\n仅在本人操作时确认。', success: '已确认换绑请求',
     next: '请返回网页验证新邮箱。', cancelled: '已取消换绑',
   }
   if (purpose.value === 'EMAIL') return {
     title: '绑定邮箱', heading: '在网页版绑定邮箱', confirm: '确认绑定邮箱',
-    note: '确认后，网页可为此账号绑定邮箱。仅在本人操作时确认。', success: '已确认绑定请求',
+    note: '确认后，网页可为此账号绑定邮箱。\n仅在本人操作时确认。', success: '已确认绑定请求',
     next: '请返回网页继续验证邮箱。', cancelled: '已取消绑定',
   }
   if (purpose.value === 'PASSWORD') return {
     title: '设置密码', heading: '在网页版设置登录密码', confirm: '确认设置密码',
-    note: '确认后，网页可为此账号设置登录密码。仅在本人操作时确认。', success: '已确认设密请求',
+    note: '确认后，网页可为此账号设置登录密码。\n仅在本人操作时确认。', success: '已确认设密请求',
     next: '请返回网页完成密码设置。', cancelled: '已取消设密',
   }
   return {
@@ -102,21 +103,26 @@ function leave() {
 </script>
 
 <template>
-  <view class="page" :class="themeClass('page')">
-    <PageHeader :title="purpose ? action.title : '微信扫码验证'" />
-    <MobilePage :requires-auth="false" refresh-disabled>
-      <view class="ui-page-body web-login-content">
-        <image class="web-login-logo" src="/static/login-logo.png" mode="aspectFit" />
-        <text class="web-login-title ink" :class="themeClass('ink')">{{ heading }}</text>
-        <text v-if="status === 'SCANNED'" class="web-login-account ink" :class="themeClass('ink')">{{ nickname }}</text>
-        <text class="web-login-note muted" :class="themeClass('muted')">{{ note }}</text>
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader :title="purpose ? action.title : '微信扫码验证'" :content-max-width="spacing.contentMax / 2" />
+    <MobilePage :requires-auth="false" refresh-disabled :content-max-width="spacing.contentMax / 2">
+      <view class="ui-page-body ui-gap-modal">
+        <image class="web-login-logo" src="/static/login-logo.png" mode="aspectFit" aria-hidden="true" />
+        <view class="ui-gap-xs">
+          <text class="web-login-title" :class="themeClass('web-login-title')">{{ heading }}</text>
+          <text v-if="note" class="web-login-note" :class="themeClass('web-login-note')">{{ note }}</text>
+        </view>
+        <view v-if="status === 'SCANNED'" class="web-login-summary ui-row ui-pad-modal" :class="themeClass('web-login-summary')">
+          <text class="web-login-label" :class="themeClass('web-login-label')">当前账号</text>
+          <text class="web-login-account" :class="themeClass('web-login-account')">{{ nickname }}</text>
+        </view>
         <text v-if="error" class="error-text" :class="themeClass('error-text')">{{ error }}</text>
         <FormActions v-if="status === 'SCANNED'">
           <MobileButton label="取消" variant="quiet" :disabled="busy" @click="decide(false)" />
           <MobileButton prevent-repeat :label="action.confirm" :loading="busy" @click="decide(true)" />
         </FormActions>
         <MobileButton v-else-if="status === 'ERROR'" label="重试" :loading="busy" @click="load" />
-        <MobileButton v-else-if="status !== 'LOADING'" label="完成" variant="quiet" @click="leave" />
+        <MobileButton v-else-if="status !== 'LOADING'" label="完成" @click="leave" />
       </view>
     </MobilePage>
   </view>
@@ -126,9 +132,15 @@ function leave() {
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
-.web-login-content { display: flex; flex-direction: column; align-items: center; gap: $space-section; padding-top: $space-overlayBlock; }
-.web-login-logo { width: 64px; height: 64px; }
-.web-login-title { @include type-style('title'); text-align: center; }
-.web-login-account { @include type-style('body'); text-align: center; }
-.web-login-note { @include type-style('caption'); text-align: center; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+.web-login-logo { width: 64px; height: 64px; align-self: center; margin-top: $space-overlayBlock; }
+.web-login-title { @include type-style('heading'); text-align: center; color: $theme-navigation-light; }
+.web-login-note { @include type-style('label'); text-align: center; color: $theme-text-secondary-light; }
+.web-login-summary { border-radius: 16px; background-color: $theme-surface-light; }
+.web-login-summary-dark { background-color: $theme-surface-dark; }
+.web-login-label { @include type-style('body'); flex-shrink: 0; color: $theme-text-secondary-light; }
+.web-login-account { @include type-style('body-strong'); @include wrap-long-text; flex: 1; min-width: 0; text-align: right; color: $theme-navigation-light; }
+.web-login-title-dark, .web-login-account-dark { color: $theme-navigation-dark; }
+.web-login-note-dark, .web-login-label-dark { color: $theme-text-secondary-dark; }
 </style>

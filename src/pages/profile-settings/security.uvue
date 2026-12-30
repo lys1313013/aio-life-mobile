@@ -195,6 +195,7 @@ function back() {
     <MobilePage :refreshing="loading" @refresh="load">
       <PageState skeleton="form" :loading="loading" :error="error" @retry="load">
         <view v-if="ready" class="ui-page-body security-body">
+          <text v-if="!hasPassword" class="security-tip" :class="themeClass('security-tip')">先设置二级密码，再选择需要锁定的菜单。</text>
           <view v-for="group in menuGroups" :key="group.key" class="security-group" :class="themeClass('security-group')">
             <view v-for="item in group.items" :key="item.key" class="security-row">
               <view v-for="ancestor in item.ancestors" :key="ancestor" class="security-indent" />
@@ -224,7 +225,9 @@ function back() {
                 @click="toggle(item)"
               >
                 <view class="security-check-ring" :class="[{ 'security-check-selected': item.checked !== 'false', 'security-check-selected-dark': isDark && item.checked !== 'false' }, themeClass('security-check-ring')]">
-                  <AppIcon v-if="item.checked !== 'false'" :name="item.checked === 'mixed' ? 'ant-design:minus-outlined' : 'ant-design:check-outlined'" :size="13" :color="themePalette().onAccentColor" />
+                  <!-- 选中圆面使用反色，图标按圆面的实际明暗渲染。 -->
+                  <AppIcon v-if="item.checked !== 'false'" :name="item.checked === 'mixed' ? 'ant-design:minus-outlined' : 'ant-design:check-outlined'"
+                    :appearance="isDark ? 'light' : 'dark'" :size="14" :color="themePalette().onAccentColor" />
                 </view>
               </button>
             </view>
@@ -271,13 +274,15 @@ function back() {
 }
 .security-group {
   overflow: hidden;
-  background-color: #fff;
+  background-color: $theme-surface-light;
   border-radius: 16px;
   padding: $space-detail $space-card;
 }
 .security-group-dark {
-  background-color: #1c1c1e;
+  background-color: $theme-surface-dark;
 }
+.security-tip { @include type-style('label'); color: $theme-text-secondary-light; }
+.security-tip-dark { color: $theme-text-secondary-dark; }
 .security-row {
   display: flex;
   flex-direction: row;

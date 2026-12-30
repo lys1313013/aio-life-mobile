@@ -26,7 +26,6 @@ const entries = computed(() => [
   { title: !user.value ? '登录密码' : needsWechatPassword(user.value) ? '设置密码' : '修改密码', path: 'preferences?section=password' },
   { title: '菜单锁', path: 'security' },
   { title: 'API Key 管理', path: nativeDestination(API_KEYS_MENU) },
-  { title: '注销账号', path: '/pages/auth/close-account' },
 ]);
 let active = false;
 let revision = 0;
@@ -93,6 +92,14 @@ function openPage(path: string) {
       <view class="ui-page-body ui-gap-section">
         <view class="account-card ui-pad-card" :class="themeClass('account-card')">
           <PageState skeleton="form" :loading="loading" :error="error" :has-content="!!user" @retry="load">
+            <template #loading>
+              <view class="account-placeholder" role="status" aria-label="正在加载账号信息">
+                <view v-for="n in 2" :key="n" class="account-row" aria-hidden="true">
+                  <view class="placeholder placeholder-label" :class="themeClass('placeholder')" />
+                  <view class="placeholder placeholder-value" :class="themeClass('placeholder')" />
+                </view>
+              </view>
+            </template>
             <view v-if="user" class="account-details">
               <view class="account-row">
                 <text class="account-label" :class="themeClass('account-label')">账号</text>
@@ -118,7 +125,13 @@ function openPage(path: string) {
             @click="openPage(entry.path)"
           >
             <text class="entry-label" :class="themeClass('entry-label')">{{ entry.title }}</text>
-            <AppIcon name="ant-design:right-outlined" />
+            <AppIcon name="ant-design:right-outlined" :size="16" />
+          </button>
+        </view>
+        <view class="account-card ui-px-card" :class="themeClass('account-card')">
+          <button role="button" hover-class="none" class="account-entry" aria-label="注销账号" @click="openPage('/pages/auth/close-account')">
+            <text class="entry-label close-label" :class="themeClass('close-label')">注销账号</text>
+            <AppIcon name="ant-design:right-outlined" :size="16" />
           </button>
         </view>
       </view>
@@ -131,15 +144,17 @@ function openPage(path: string) {
 @use '../../styles/platform' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 
 .account-card {
   border-radius: 16px;
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
 }
 .account-card-dark {
-  background-color: #1c1e22;
+  background-color: $theme-surface-dark;
 }
 .account-row {
   display: flex;
@@ -147,7 +162,8 @@ function openPage(path: string) {
   align-items: center;
   justify-content: space-between;
   gap: $space-inline;
-  min-height: $space-controlMin;
+  min-height: $space-controlMin + $space-inline;
+  box-sizing: border-box;
   padding-top: $space-detail;
   padding-bottom: $space-detail;
 }
@@ -175,7 +191,7 @@ function openPage(path: string) {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  min-height: 48px;
+  min-height: $space-controlMin + $space-detail;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -191,4 +207,12 @@ function openPage(path: string) {
 .entry-label-dark {
   color: #eeeeef;
 }
+.close-label { color: #bc2639; }
+.close-label-dark { color: #fb7185; }
+.account-placeholder { @include skeleton.pulse; }
+.placeholder { @include skeleton.shape; height: type-line('label'); }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-label { width: $space-controlMin; }
+.placeholder-value { width: 45%; }
+@include skeleton.motion('.account-placeholder');
 </style>

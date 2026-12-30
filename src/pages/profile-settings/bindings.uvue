@@ -12,7 +12,6 @@ import ConfirmationDialog from '../../components/ConfirmationDialog.uvue';
 import MobileButton from '../../components/MobileButton.uvue'
 import FloatingActionButton from '../../components/FloatingActionButton.uvue'
 import { bindingUsesApiKey, isRequired } from '../../services/form-required.ts';
-import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import SecondaryUnlock from "../../components/SecondaryUnlock.uvue";
 import PlatformIcon from './PlatformIcon.uvue'
 import CategoryIcon from '../../components/CategoryIcon.uvue'
@@ -257,7 +256,8 @@ function back() {
     fail: () => uni.switchTab({ url: '/pages/profile/index' })
   })
 }
-const { compactFloatingAction } = useAppLayout()
+const { compactFloatingAction, appGridItem } = useAppLayout()
+const cardStyle = computed(() => appGridItem(1, 'section', [[768, 2]]))
 </script>
 <template>
   <view class="tab-page bindings-page" :class="themeClass('tab-page')">
@@ -275,63 +275,73 @@ const { compactFloatingAction } = useAppLayout()
     >
       <view class="tab-content ui-page-inset bindings-content" :class="{ 'floating-action-compact': compactFloatingAction() }">
         <PageState :loading="loading" :has-content="loaded" :error="errorText" @retry="load">
-          <template #loading><ContentSkeleton variant="list" :rows="3" label="正在加载账号绑定" /></template>
-        <view
-          v-if="loaded && records.length === 0"
-          class="state-card"
-          :class="themeClass('state-card')"
-          ><text class="empty-title" :class="themeClass('empty-title')"
-            >还没有绑定账号</text
-          ><button hover-class="none" role="button" class="text-action" @click="edit()"><text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">绑定第一个账号</text></button></view
-        >
-        <view
-          v-for="record in records"
-          :key="record.id"
-          class="binding-card ui-card"
-          :class="themeClass('binding-card')"
-        >
-          <view class="binding-row ui-row">
-            <button hover-class="none"
-              role="button"
-              class="binding-edit"
-              :aria-label="'编辑' + platformInfo(record.platform).label + '绑定'"
-              :disabled="loading || saving || deleting"
-              :aria-disabled="loading || saving || deleting"
-              @click="edit(record)"
-            >
-            <view class="platform-mark"
-              ><PlatformIcon :platform="record.platform"
-            /></view>
-            <view class="binding-details"
-              ><text class="binding-name" :class="themeClass('binding-name')">{{
-                platformInfo(record.platform).label
-              }}</text
-              ><text
-                v-if="record.platform !== 'weread'"
-                class="binding-account" :class="themeClass('binding-account')"
-                >{{ record.platformUsername }}</text
-              ><text v-else class="binding-account" :class="themeClass('binding-account')">已绑定</text></view
-            >
-            </button>
-            <button hover-class="none"
-              role="button"
-              class="binding-action"
-              :aria-label="
-                '解除' + platformInfo(record.platform).label + '绑定'
-              "
-              :disabled="loading || saving || deleting"
-              :aria-disabled="loading || saving || deleting"
-              @click="openUnbind(record.id)"
-              :class="themeClass('binding-action')"
-            >
-              <CategoryIcon
-                icon="lucide:link"
-                :size="18"
-                :color="themePalette().accentColor"
-              />
+          <template #loading>
+            <view class="binding-grid binding-loading" role="status" aria-label="正在加载账号绑定">
+              <view v-for="n in 4" :key="n" class="binding-card ui-pad-card" :class="themeClass('binding-card')" :style="cardStyle" aria-hidden="true">
+                <view class="binding-row ui-row">
+                  <view class="binding-edit">
+                    <view class="platform-mark">
+                      <view class="placeholder placeholder-logo" :class="themeClass('placeholder')" />
+                    </view>
+                    <view class="binding-details ui-gap-xs">
+                      <view class="placeholder placeholder-name" :class="themeClass('placeholder')" />
+                      <view class="placeholder placeholder-account" :class="themeClass('placeholder')" />
+                    </view>
+                  </view>
+                  <view class="binding-action">
+                    <view class="placeholder placeholder-action" :class="themeClass('placeholder')" />
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
+          <view v-if="loaded && records.length === 0" class="state-card" :class="themeClass('state-card')">
+            <text class="empty-title" :class="themeClass('empty-title')">还没有绑定账号</text>
+            <button hover-class="none" role="button" class="text-action" @click="edit()">
+              <text :class="buttonLabelClasses(['text-action', themeClass('text-action')])">绑定第一个账号</text>
             </button>
           </view>
-        </view>
+          <view v-else-if="records.length" class="binding-grid">
+            <view
+              v-for="record in records"
+              :key="record.id"
+              class="binding-card ui-pad-card"
+              :style="cardStyle"
+              :class="themeClass('binding-card')"
+            >
+              <view class="binding-row ui-row">
+                <button hover-class="none"
+                  role="button"
+                  class="binding-edit"
+                  :aria-label="'编辑' + platformInfo(record.platform).label + '绑定'"
+                  :disabled="loading || saving || deleting"
+                  :aria-disabled="loading || saving || deleting"
+                  @click="edit(record)"
+                >
+                  <view class="platform-mark"><PlatformIcon :platform="record.platform" /></view>
+                  <view class="binding-details">
+                    <text class="binding-name" :class="themeClass('binding-name')">{{ platformInfo(record.platform).label }}</text>
+                    <text class="binding-account" :class="themeClass('binding-account')">{{ record.platform !== 'weread' && record.platformUsername ? record.platformUsername : '已绑定' }}</text>
+                  </view>
+                </button>
+                <button hover-class="none"
+                  role="button"
+                  class="binding-action"
+                  :aria-label="'解除' + platformInfo(record.platform).label + '绑定'"
+                  :disabled="loading || saving || deleting"
+                  :aria-disabled="loading || saving || deleting"
+                  @click="openUnbind(record.id)"
+                  :class="themeClass('binding-action')"
+                >
+                  <CategoryIcon
+                    icon="lucide:unlink"
+                    :size="18"
+                    :color="themePalette().secondaryTextColor"
+                  />
+                </button>
+              </view>
+            </view>
+          </view>
         </PageState>
       </view>
     </scroll-view>
@@ -438,18 +448,35 @@ const { compactFloatingAction } = useAppLayout()
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/floating-action';
+@use '../../styles/skeleton';
 .bindings-page {
   position: relative;
 }
 .bindings-content { @include floating-action.scroll-inset; }
-.binding-status {
-
+.binding-grid {
+  @include grid-layout;
+  @include grid-columns(1);
+  /* #ifndef APP */
+  gap: $space-section;
+  /* #endif */
+}
+@media (min-width: 768px) {
+  .binding-grid { @include grid-columns(2); }
 }
 .binding-card {
-
+  box-sizing: border-box;
+  min-width: 0;
   border-radius: 16px;
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
 }
+.binding-loading { @include skeleton.pulse; }
+.placeholder { @include skeleton.shape; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-logo { width: 28px; height: 28px; }
+.placeholder-name { width: 40%; height: type-line('caption'); }
+.placeholder-account { width: 56%; height: type-line('badge'); }
+.placeholder-action { width: 18px; height: 18px; }
+@include skeleton.motion('.binding-loading');
 .binding-row {
   flex-direction: row;
   align-items: center;
@@ -499,8 +526,8 @@ const { compactFloatingAction } = useAppLayout()
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 44px;
-  height: 44px;
+  width: $space-controlMin;
+  height: $space-controlMin;
   line-height: $space-controlMin;
   padding: 0;
   margin: 0;
@@ -540,9 +567,7 @@ const { compactFloatingAction } = useAppLayout()
   color: #27272a;
   @include type-style('body');
 }
-.binding-card-dark {
-  background-color: #1c1e22;
-}
+.binding-card-dark { background-color: $theme-surface-dark; }
 .binding-editor-title-dark,
 .binding-name-dark,
 .binding-field-dark {

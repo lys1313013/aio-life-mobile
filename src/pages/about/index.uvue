@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
+import { useAppLayout } from '../../services/app-layout.ts';
 import { themeClass } from '../../services/theme.ts';
+const { appViewport } = useAppLayout();
 const buildTime = import.meta.env.VITE_APP_BUILD_TIME;
 const appSlogan = import.meta.env.VITE_APP_SLOGAN;
 function back() {
@@ -9,43 +11,52 @@ function back() {
 }
 </script>
 <template>
-  <view class="tab-page" :class="themeClass('tab-page')"
-    ><PageHeader title="关于" back @back="back" /><MobilePage :requires-auth="false"
-      ><view class="about-content ui-page-body ui-gap-md" :class="themeClass('about-content')"
-        ><text class="about-title">AIO Life</text
-        ><text class="about-description">{{ appSlogan }}</text
-        ><text class="about-build-time" :class="themeClass('about-build-time')">{{ buildTime ? `构建时间：${buildTime}` : '开发模式' }}</text></view
-      ></MobilePage
-    ></view
-  >
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader title="关于" back @back="back" />
+    <MobilePage :requires-auth="false">
+      <view class="about-content ui-page-body" :style="appViewport(0.62, 'minHeight')">
+        <image class="about-logo" src="/static/login-logo.png" mode="aspectFit" aria-hidden="true" />
+        <text class="about-title" :class="themeClass('about-title')">AIO Life</text>
+        <text class="about-description" :class="themeClass('about-description')">{{ appSlogan }}</text>
+        <text class="about-build-time" :class="themeClass('about-build-time')" selectable>{{ buildTime ? `构建时间：${buildTime}` : '开发模式' }}</text>
+      </view>
+    </MobilePage>
+  </view>
 </template>
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
+@use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 .about-content {
   align-items: center;
-
-  color: #27272a;
+  justify-content: center;
+  /* #ifndef APP */
+  min-height: 62vh;
+  /* #endif */
 }
-.about-content-dark {
-  color: #eeeeef;
+.about-logo {
+  width: 80px;
+  height: 80px;
+  border-radius: 20px;
+  margin-bottom: $space-modal;
 }
 .about-title {
-  @include type-style('heading');
-
+  @include type-style('hero');
+  color: $theme-navigation-light;
 }
+.about-title-dark { color: $theme-navigation-dark; }
 .about-description {
   @include type-style('body');
+  margin-top: $space-detail;
+  color: $theme-text-secondary-light;
   text-align: center;
 }
 .about-build-time {
   @include type-style('caption');
-  color: $text-secondary-light;
+  margin-top: $space-overlayBlock;
+  color: $theme-text-secondary-light;
   text-align: center;
 }
-.about-build-time-dark {
-  color: $text-secondary-dark;
-}
+.about-description-dark, .about-build-time-dark { color: $theme-text-secondary-dark; }
 </style>

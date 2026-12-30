@@ -8,6 +8,7 @@ import MobileButton from '../../components/MobileButton.uvue';
 import { fetchLegalPolicies } from '../../services/legal.ts';
 import type { LegalPolicies } from '../../services/legal.ts';
 import { themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
 const kind = ref('privacy');
 const policy = ref<LegalPolicies | null>(null);
 const loading = ref(false), error = ref('');
@@ -31,21 +32,36 @@ function openWechatPrivacy() {
 function back() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/login/index' }) }); }
 </script>
 <template>
-  <view class="policy-page" :class="themeClass('policy-page')">
-    <PageHeader :title="title" back @back="back" />
-    <MobilePage :requires-auth="false">
-      <view class="ui-page-body ui-gap-section">
-        <PageState :loading="loading" :error="error" skeleton="form" @retry="load">
-          <view v-if="policy" class="ui-gap-section">
-            <text class="policy-meta" :class="themeClass('policy-meta')">版本 {{ policy.version }} · 生效日期 {{ policy.effectiveDate }}</text>
-            <view v-if="policy.operator || policy.contactEmail" class="ui-gap-sm">
-              <text v-if="policy.operator" class="policy-body" :class="themeClass('policy-body')">运营主体：{{ policy.operator }}</text>
-              <text v-if="policy.contactEmail" class="policy-body" :class="themeClass('policy-body')" selectable>隐私联系邮箱：{{ policy.contactEmail }}</text>
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader :title="title" :content-max-width="spacing.contentMax * 0.7" back @back="back" />
+    <MobilePage :requires-auth="false" :content-max-width="spacing.contentMax * 0.7">
+      <view class="ui-page-body">
+        <PageState :loading="loading" :error="error" @retry="load">
+          <template #loading>
+            <view class="policy-placeholder ui-gap-modal" role="status" :aria-label="'正在加载' + title">
+              <view class="policy-summary ui-pad-card ui-gap-section" :class="themeClass('policy-summary')">
+                <view v-for="n in 3" :key="n" class="policy-line policy-line-meta" :class="[themeClass('policy-line'), { 'policy-line-short': n === 2 }]" />
+              </view>
+              <!-- #ifdef MP-WEIXIN -->
+              <view v-if="kind === 'privacy'" class="policy-contract" :class="themeClass('policy-line')" />
+              <!-- #endif -->
+              <view v-for="n in 4" :key="n" class="ui-gap-section">
+                <view class="policy-line policy-line-title" :class="themeClass('policy-line')" />
+                <view class="policy-line" :class="themeClass('policy-line')" />
+                <view class="policy-line policy-line-short" :class="themeClass('policy-line')" />
+              </view>
+            </view>
+          </template>
+          <view v-if="policy" class="ui-gap-modal">
+            <view class="policy-summary ui-gap-xs ui-pad-card" :class="themeClass('policy-summary')">
+              <text class="policy-meta" :class="themeClass('policy-meta')">版本 {{ policy.version }} · 生效日期 {{ policy.effectiveDate }}</text>
+              <text v-if="policy.operator" class="policy-contact" :class="themeClass('policy-contact')">运营主体：{{ policy.operator }}</text>
+              <text v-if="policy.contactEmail" class="policy-contact" :class="themeClass('policy-contact')" selectable>隐私联系邮箱：{{ policy.contactEmail }}</text>
             </view>
             <!-- #ifdef MP-WEIXIN -->
             <MobileButton v-if="kind === 'privacy'" label="微信隐私保护指引" variant="quiet" @click="openWechatPrivacy" />
             <!-- #endif -->
-            <view v-for="(section, index) in sections" :key="section[0]" class="ui-gap-sm">
+            <view v-for="(section, index) in sections" :key="section[0]" class="ui-gap-xs">
               <text class="policy-title" :class="themeClass('policy-title')">{{ index + 1 }}. {{ section[0] }}</text>
               <text class="policy-body" :class="themeClass('policy-body')" selectable>{{ section[1] }}</text>
             </view>
@@ -58,13 +74,26 @@ function back() { uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/log
 <style scoped lang="scss">
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/spacing-tokens' as *;
-.policy-page { flex: 1; height: 100%; min-height: 0; background-color: #f5f6f8; color: #27272a; }
-.policy-page-dark { background-color: #101114; color: #eeeeef; }
-.policy-title { @include type-style('body-strong'); color: #27272a; }
-.policy-body { @include type-style('body'); color: #27272a; }
-.policy-meta { @include type-style('caption'); color: #626e82; }
-.policy-title-dark { color: #eeeeef; }
-.policy-body-dark { color: #eeeeef; }
-.policy-meta-dark { color: #a0a6b1; }
+@use '../../styles/skeleton';
+.policy-summary { border-radius: 16px; background-color: $theme-surface-light; }
+.policy-summary-dark { background-color: $theme-surface-dark; }
+.policy-meta { @include type-style('caption'); @include wrap-long-text; color: $theme-text-secondary-light; }
+.policy-meta-dark { color: $theme-text-secondary-dark; }
+.policy-contact { @include type-style('label'); @include wrap-long-text; color: $theme-navigation-light; }
+.policy-title { @include type-style('title'); @include wrap-long-text; color: $theme-navigation-light; }
+.policy-body { @include type-style('prose'); @include wrap-long-text; color: $theme-navigation-light; }
+.policy-contact-dark, .policy-title-dark, .policy-body-dark { color: $theme-navigation-dark; }
+.policy-placeholder { @include skeleton.pulse; }
+.policy-line { @include skeleton.shape; height: type-line('prose') - $space-section; }
+.policy-line-meta { height: type-line('caption') - $space-detail; }
+.policy-line-title { width: 36%; height: type-line('title') - $space-inline; }
+.policy-line-short { width: 62%; }
+/* #ifdef MP-WEIXIN */
+.policy-contract { @include skeleton.shape; height: $space-controlMin; }
+/* #endif */
+.policy-line-dark { @include skeleton.dark; }
+@include skeleton.motion('.policy-placeholder');
 </style>

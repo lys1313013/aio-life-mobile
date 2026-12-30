@@ -276,20 +276,20 @@ async function setPassword() {
           <view v-if="mode === 'register'">
             <view v-if="wechatRegistrationEnabled" class="consent-row ui-field-row">
               <MobileSwitch appearance="dark" :checked="agreedPolicy" :disabled="busy" aria-label="同意隐私政策和服务条款" @change="event => agreedPolicy = event.detail.value" />
-              <text class="ink ui-type-body" :class="themeClass('ink')">我已阅读并同意</text>
-              <MobileButton appearance="dark" label="隐私政策" variant="ghost" @click="openLegalPolicy('privacy')" />
-              <MobileButton appearance="dark" label="服务条款" variant="ghost" @click="openLegalPolicy('terms')" />
+              <text class="consent-label">我已阅读并同意</text>
+              <button hover-class="none" role="button" class="text-button" aria-label="隐私政策" @click="openLegalPolicy('privacy')"><text class="consent-link">隐私政策</text></button>
+              <text class="consent-label">和</text>
+              <button hover-class="none" role="button" class="text-button" aria-label="服务条款" @click="openLegalPolicy('terms')"><text class="consent-link">服务条款</text></button>
             </view>
             <text v-if="policyError" class="error-text" :class="themeClass('error-text')" role="alert">{{ policyError }}</text>
             <MobileButton v-if="policyError" appearance="dark" label="重新加载协议" variant="quiet" :loading="policyLoading" @click="loadPolicy" />
-            <button hover-class="none" v-if="wechatRegistrationEnabled" class="primary-button" :loading="busy" :disabled="busy" @click="registerWechat"><text :class="buttonLabelClasses(['primary-button'])">注册新账号</text></button>
+            <button hover-class="none" role="button" v-if="wechatRegistrationEnabled" class="primary-button" :loading="busy" :disabled="busy" @click="registerWechat"><text :class="buttonLabelClasses(['primary-button'])">注册新账号</text></button>
             <text class="wechat-note muted ui-mt-section" :class="themeClass('muted')">{{ wechatRegistrationEnabled ? '已有账号请先登录绑定，保留原有数据。' : '微信注册暂未开放，可先注册账号后绑定微信。' }}</text>
-            <button hover-class="none" v-if="!wechatRegistrationEnabled" class="primary-button ui-mt-section" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['primary-button ui-mt-section'])">注册账号</text></button>
-            <button hover-class="none" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('bind')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">已有账号，登录并绑定</text></button>
-            <button hover-class="none" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">返回微信登录</text></button>
+            <button hover-class="none" role="button" v-if="!wechatRegistrationEnabled" class="primary-button ui-mt-section" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['primary-button ui-mt-section'])">注册账号</text></button>
+            <button hover-class="none" role="button" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('bind')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">已有账号，登录并绑定</text></button>
+            <button hover-class="none" role="button" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">返回微信登录</text></button>
           </view>
           <view v-if="mode === 'set-password'">
-            <text class="field-label ink" :class="themeClass('ink')">设置登录密码</text>
             <text class="account-note muted ui-mb-section" :selectable="true" :class="themeClass('muted')">登录账号：{{ accountUsername }}</text>
             <view class="password-field">
               <input :cursor-spacing="spacing.card" v-model="newPassword" class="field-input password-input ui-px-card" placeholder="设置密码，至少 8 位" :password="!newPasswordVisible" :disabled="busy" :maxlength="128" aria-label="设置密码" :class="themeClass('field-input')" />
@@ -303,8 +303,8 @@ async function setPassword() {
                 <AppIcon :name="confirmPasswordVisible ? 'ant-design:eye-outlined' : 'ant-design:eye-invisible-outlined'" color="#8b8f99" />
               </button>
             </view>
-            <button hover-class="none" class="primary-button password-label ui-mt-section" :loading="busy" :disabled="busy" @click="setPassword"><text :class="buttonLabelClasses(['primary-button password-label ui-mt-section'])">设置并进入</text></button>
-            <button hover-class="none" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="goHome" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">暂不设置</text></button>
+            <button hover-class="none" role="button" class="primary-button password-label ui-mt-section" :loading="busy" :disabled="busy" @click="setPassword"><text :class="buttonLabelClasses(['primary-button password-label ui-mt-section'])">设置并进入</text></button>
+            <button hover-class="none" role="button" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="goHome" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">暂不设置</text></button>
           </view>
           <!-- #endif -->
           <view v-if="mode === 'password' || mode === 'bind'">
@@ -328,8 +328,8 @@ async function setPassword() {
               <button hover-class="none" role="button" class="text-button auth-link" :class="themeClass('auth-link')" :disabled="busy" @click="openAuth('register')"><text :class="buttonLabelClasses(['text-button auth-link', themeClass('auth-link')])">注册账号</text></button>
             </view>
             <!-- #ifdef MP-WEIXIN -->
-            <button hover-class="none" v-if="wechatCapabilityFailed" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="loadWechatCapabilities" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">重试微信登录</text></button>
-            <button hover-class="none" v-if="wechatEnabled" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">微信登录</text></button>
+            <button hover-class="none" role="button" v-if="wechatCapabilityFailed" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="loadWechatCapabilities" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">重试微信登录</text></button>
+            <button hover-class="none" role="button" v-if="wechatEnabled" class="text-button muted ui-pad-sm ui-mt-section" :disabled="busy" @click="switchMode('wechat')" :class="themeClass('muted')"><text :class="buttonLabelClasses(['text-button muted ui-pad-sm ui-mt-section', themeClass('muted')])">微信登录</text></button>
             <!-- #endif -->
           </view>
           <view v-if="errorText" class="form-message">
@@ -386,10 +386,8 @@ height: 100vh;
 .login-title { @include type-style('hero');   }
 .login-subtitle { margin-top: $space-inline; @include type-style('body');  }
 .login-form { margin-top: $space-overlayBlock; }
-.consent-row { align-items: center; flex-wrap: wrap; }
 .login-policies { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: $space-modal; margin-top: $space-section; }
 .policy-label { @include type-style('caption'); }
-.field-label { @include type-style('label'); margin-bottom: $space-inline; }
 .field-input { box-sizing: border-box; height: 48px; border: 1px solid #dedee3; border-radius: 8px; background-color: #fafafa; color: #27272a; @include type-style('body'); }
 .field-input-dark { background-color: #18191d; border-color: #36383f; color: #eeeeef; }
 .password-field { position: relative; }
@@ -476,6 +474,9 @@ height: 100vh;
   @include borderless-button;
 }
 .wechat-primary-label { @include type-style('heading'); color: #242321; }
+.consent-row { align-items: center; flex-wrap: wrap; gap: $space-detail; }
+.consent-label { @include type-style('label'); color: #bdc0c5; }
+.consent-link { @include type-style('label-strong'); color: $theme-accent-dark; text-decoration: underline; }
 .account-action { width: auto; margin-top: $space-detail; padding: 0 $space-card; }
 .account-action-label { @include type-style('label'); color: #f0ebe5; }
 .login-policies { margin-top: $space-overlayBlock; gap: $space-modal; }

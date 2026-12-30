@@ -180,38 +180,33 @@ function back() {
 </script>
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
-    <PageHeader title="" back @back="!saving && !uploading && back()" />
+    <PageHeader title="编辑资料" back @back="!saving && !uploading && back()" />
     <scroll-view scroll-y enhanced :show-scrollbar="false" class="tab-scroll">
       <view class="tab-content ui-page-inset">
         <PageState :loading="loading" :has-content="ready" :content-key="session.token" :error="loadError" @retry="load">
           <template #loading>
-            <view class="settings-card ui-card settings-skeleton" :class="themeClass('settings-card')" role="status" aria-label="正在加载个人资料">
-              <view class="avatar-section ui-mb-section" aria-hidden="true">
+            <view class="settings-card ui-gap-section settings-skeleton" role="status" aria-label="正在加载个人资料">
+              <view class="avatar-section" aria-hidden="true">
                 <view class="settings-avatar settings-placeholder" :class="themeClass('settings-placeholder')" />
                 <view class="avatar-actions settings-skeleton-avatar-action"><text class="settings-label settings-skeleton-copy settings-placeholder" :class="themeClass('settings-placeholder')">更换头像</text></view>
               </view>
-              <view class="settings-inline-row" aria-hidden="true">
-                <text class="settings-label settings-inline-label settings-skeleton-copy settings-placeholder" :class="themeClass('settings-placeholder')">昵称</text>
-                <view class="settings-input settings-placeholder" :class="themeClass('settings-placeholder')" />
+              <view class="settings-panel ui-pad-card" :class="themeClass('settings-panel')" aria-hidden="true">
+                <view v-for="label in ['昵称', '邮箱', '签名']" :key="label" class="settings-inline-row" :class="{ 'settings-signature': label === '签名' }">
+                  <text class="settings-label settings-skeleton-copy settings-placeholder" :class="[themeClass('settings-placeholder'), { 'ui-mt-card': label === '签名' }]">{{ label }}</text>
+                  <view v-if="label === '邮箱'" class="settings-readonly ui-px-card">
+                    <view class="settings-skeleton-email settings-placeholder" :class="themeClass('settings-placeholder')" />
+                  </view>
+                  <view v-else class="settings-placeholder" :class="[label === '签名' ? 'settings-textarea' : 'settings-input', themeClass('settings-placeholder')]" />
+                </view>
+                <FormActions>
+                  <view v-for="action in ['取消', '保存']" :key="action" class="settings-skeleton-action settings-placeholder" :class="[themeClass('settings-placeholder'), { 'settings-skeleton-save': action === '保存' }]"><text class="settings-skeleton-copy ui-type-body">{{ action }}</text></view>
+                </FormActions>
               </view>
-              <view class="settings-inline-row" aria-hidden="true">
-                <text class="settings-label settings-inline-label settings-skeleton-copy settings-placeholder" :class="themeClass('settings-placeholder')">邮箱</text>
-                <view class="settings-readonly ui-px-card"><text class="settings-skeleton-email settings-skeleton-copy settings-placeholder" :class="themeClass('settings-placeholder')">{{ email }}</text></view>
-              </view>
-              <view class="settings-skeleton-heading ui-mb-section ui-mt-section" aria-hidden="true"><text class="settings-label settings-skeleton-copy settings-placeholder" :class="themeClass('settings-placeholder')">签名</text></view>
-              <view class="settings-textarea ui-pad-card settings-placeholder" :class="themeClass('settings-placeholder')" aria-hidden="true" />
-              <FormActions class="ui-mt-section">
-                <view v-for="action in ['取消', '保存']" :key="action" class="settings-skeleton-action settings-placeholder" :class="[themeClass('settings-placeholder'), { 'settings-skeleton-save': action === '保存' }]" aria-hidden="true"><text class="settings-skeleton-copy ui-type-body">{{ action }}</text></view>
-              </FormActions>
             </view>
           </template>
         <text v-if="errorText" class="settings-error ui-type-body" role="alert">{{ errorText }}</text>
-        <view
-          v-if="ready"
-          class="settings-card ui-card"
-          :class="themeClass('settings-card')"
-        >
-          <view class="avatar-section ui-mb-section">
+        <view v-if="ready" class="settings-card ui-gap-section">
+          <view class="avatar-section">
             <image v-if="localAvatar" class="settings-avatar" :src="localAvatar" mode="aspectFill" />
             <PublicImage
               v-else-if="avatarSource"
@@ -234,41 +229,43 @@ function back() {
                 @start="beginAvatarSelection" @selected="chooseAvatar" @error="avatarError" />
             </view>
           </view>
-          <view class="settings-inline-row">
-            <text class="settings-label settings-inline-label" :class="themeClass('settings-label')">昵称</text>
-            <input
-              v-model="form.nickname"
-              class="settings-input ui-px-card"
-              aria-label="昵称"
-              placeholder="怎么称呼你"
-              :maxlength="64"
-              :disabled="saving" :aria-disabled="saving"
-              :class="themeClass('settings-input')"
-            />
+          <view class="settings-panel ui-pad-card" :class="themeClass('settings-panel')">
+            <view class="settings-inline-row">
+              <text class="settings-label" :class="themeClass('settings-label')">昵称</text>
+              <input
+                v-model="form.nickname"
+                class="settings-input settings-control ui-px-card"
+                aria-label="昵称"
+                placeholder="怎么称呼你"
+                :maxlength="64"
+                :disabled="saving" :aria-disabled="saving"
+                :class="themeClass('settings-control')"
+              />
+            </view>
+            <view class="settings-inline-row">
+              <text class="settings-label" :class="themeClass('settings-label')">邮箱</text>
+              <text v-if="session.user?.email" class="settings-readonly ui-px-card" :class="themeClass('settings-readonly')" selectable>{{ email }}</text>
+              <MobileButton v-if="session.user?.email" label="修改邮箱" icon="aio:edit-square" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
+              <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
+            </view>
+            <view class="settings-inline-row settings-signature">
+              <text class="settings-label ui-mt-card" :class="themeClass('settings-label')">签名</text>
+              <textarea
+                v-model="form.introduction"
+                :show-confirm-bar="false"
+                class="settings-textarea settings-control ui-pad-card"
+                aria-label="签名"
+                placeholder="写一句你喜欢的话"
+                :maxlength="255"
+                :disabled="saving" :aria-disabled="saving"
+                :class="themeClass('settings-control')"
+              />
+            </view>
+            <FormActions>
+              <MobileButton label="取消" variant="quiet" :disabled="saving || uploading" @click="back" />
+              <MobileButton prevent-repeat label="保存" :loading="saving" :disabled="uploading" @click="save" />
+            </FormActions>
           </view>
-          <view class="settings-inline-row">
-            <text class="settings-label settings-inline-label" :class="themeClass('settings-label')">邮箱</text>
-            <text v-if="session.user?.email" class="settings-readonly ui-px-card" :class="themeClass('settings-readonly')" selectable>{{ email }}</text>
-            <MobileButton v-if="session.user?.email" label="修改邮箱" icon="aio:edit-square" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
-            <MobileButton v-else label="绑定邮箱" variant="ghost" :disabled="loading || saving || uploading" @click="binding = true" />
-          </view>
-          <text class="settings-label ui-mb-section ui-mt-section" :class="themeClass('settings-label')"
-            >签名</text
-          >
-          <textarea
-            v-model="form.introduction"
-            :show-confirm-bar="false"
-            class="settings-textarea ui-pad-card"
-            aria-label="签名"
-            placeholder="写一句你喜欢的话"
-            :maxlength="255"
-            :disabled="saving" :aria-disabled="saving"
-            :class="themeClass('settings-textarea')"
-          />
-          <FormActions class="ui-mt-section">
-            <MobileButton label="取消" variant="quiet" :disabled="saving || uploading" @click="back" />
-            <MobileButton prevent-repeat label="保存" :loading="saving" :disabled="uploading" @click="save" />
-          </FormActions>
         </view>
         </PageState>
       </view>
@@ -279,6 +276,7 @@ function back() {
 </template>
 <style scoped lang="scss">
 @use '../../styles/skeleton';
+@use '../../styles/form-control' as form-control;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
@@ -287,11 +285,12 @@ function back() {
 @include type-utilities('body');
 
 .settings-placeholder { @include skeleton.shape; }
-.settings-card {
-
-  background-color: #ffffff;
+.settings-panel {
+  gap: $space-form;
+  background-color: $theme-surface-light;
   border-radius: 18px;
 }
+.settings-panel-dark { background-color: $theme-surface-dark; }
 .settings-error { color: #d03050; }
 .avatar-section {
   display: flex;
@@ -320,10 +319,11 @@ function back() {
   @include type-style('avatar');
 }
 .settings-label {
-  color: #52525b;
+  flex-shrink: 0;
+  color: $theme-navigation-light;
   @include type-style('label');
-
 }
+.settings-label-dark { color: $theme-navigation-dark; }
 .settings-inline-row {
   display: flex;
   flex-direction: row;
@@ -331,19 +331,19 @@ function back() {
   gap: $space-inline;
   min-height: $space-controlMin;
 }
-.settings-inline-label {
-  flex-shrink: 0;
-}
-.settings-input {
+.settings-signature { align-items: flex-start; }
+.settings-input, .settings-textarea {
   flex: 1;
   min-width: 0;
-  height: 48px;
-
-  border-radius: 12px;
-  background-color: #f5f6f8;
-  color: #27272a;
+}
+.settings-input { height: $space-controlMin; }
+.settings-textarea { height: 120px; }
+.settings-control {
+  @include form-control.surface;
+  color: $theme-navigation-light;
   @include type-style('body');
 }
+.settings-control-dark { @include form-control.dark; color: $theme-navigation-dark; }
 .settings-readonly {
   flex: 1;
   min-width: 0;
@@ -351,15 +351,6 @@ function back() {
   color: $text-secondary-light;
   @include type-style('body');
 
-}
-.settings-textarea {
-  width: 100%;
-  height: 120px;
-
-  border-radius: 12px;
-  background-color: #f5f6f8;
-  color: #27272a;
-  @include type-style('body');
 }
 .settings-skeleton-action {
   min-height: $space-controlMin;
@@ -370,17 +361,6 @@ function back() {
   justify-content: center;
 }
 
-.settings-card-dark {
-  background-color: #1c1e22;
-}
-.settings-label-dark {
-  color: #b4b4bd;
-}
-.settings-input-dark,
-.settings-textarea-dark {
-  color: #eeeeef;
-  background-color: #282a30;
-}
 .avatar-fallback-dark {
   background-color: $theme-accent-soft-dark;
 }
@@ -398,7 +378,6 @@ function back() {
 .settings-skeleton { @include skeleton.pulse; }
 .settings-skeleton-avatar-action { min-height: $space-controlMin; }
 .settings-skeleton-copy { color: transparent; }
-.settings-skeleton-email { align-self: flex-start; max-width: 100%; @include type-style('body'); }
-.settings-skeleton-heading { flex-direction: row; }
+.settings-skeleton-email { width: 55%; height: type-line('caption'); }
 @include skeleton.motion('.settings-skeleton');
 </style>

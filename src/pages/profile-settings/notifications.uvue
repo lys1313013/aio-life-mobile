@@ -393,11 +393,8 @@ function back() {
   margin-top: $space-inline;
 }
 .reminder {
-  // 以名称的自然宽度参与换行，放不下两个项目时让长名称独占一行。
-  flex-grow: 1;
-  flex-shrink: 1;
-  min-width: calc((100% - #{$space-overlayBlock}) / 2);
-  max-width: 100%;
+  // 双列固定同一宽度，末行只有一项时开关仍与前一行同列。
+  width: calc((100% - #{$space-overlayBlock}) / 2);
   gap: $space-inline;
   min-height: $space-controlMin;
 }
@@ -407,6 +404,9 @@ function back() {
   .reminder { width: 100%; }
   .provider { gap: $space-inline; }
   .provider-heading { column-gap: $space-detail; }
+  .preferences-panel { padding-left: $space-card; padding-right: $space-card; }
+}
+@media (min-width: 768px) {
   .preferences { flex-direction: row; align-items: flex-start; }
   .preferences-panel { flex: 1; min-width: 0; }
 }

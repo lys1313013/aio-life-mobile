@@ -16,8 +16,12 @@ import { homeCards, homeCardPreferences as state } from '../../services/home-car
 import { moveHomeCard } from '../../services/home-card-preferences.ts'
 import spacing from '../../styles/spacing.json'
 
-const groups = [{ key: 'overview', title: '概览' }, { key: 'section', title: '详情' }]
+const groups = [{ key: 'overview', title: '概览', placeholders: 6 }, { key: 'section', title: '详情', placeholders: 10 }]
 const rows = (group: string) => state.items.filter(item => item.group === group)
+const sections = computed(() => groups.map(group => {
+  const items = rows(group.key)
+  return { ...group, items, enabled: items.filter(item => item.isEnabled === 1).length }
+}).filter(group => group.items.length > 0))
 const settling = ref(false)
 const busy = computed(() => !!state.busy || state.loading || settling.value)
 const resettingDisabled = computed(() => busy.value || Object.keys(state.toggling).length > 0)
@@ -145,16 +149,40 @@ function rowStyle(item) {
     </PageHeader>
     <scroll-view class="card-preferences-scroll" :scroll-y="!dragging" enhanced :show-scrollbar="false" :scroll-top="scrollTop" @scroll="scrolled">
       <view class="preferences-content ui-page-inset">
-        <PageState :loading="state.loading && !state.ready" :error="state.error" :has-content="state.ready" skeleton="form" @retry="homeCards.load">
-          <view v-for="group in groups" :key="group.key" class="preference-group">
-            <view class="group-heading"><text class="group-label" :class="{ 'muted-dark': isDark }">{{ group.title }}</text><LoadingIndicator v-if="state.busy === group.key" compact /></view>
-            <view v-for="(item, index) in rows(group.key)" :key="item.cardKey" class="preference-row" :data-card-key="item.cardKey" :class="[{ 'row-dark': isDark, 'row-dragging': dragging === item.cardKey }, insertClass(group.key, index)]" :style="rowStyle(item)">
-              <view role="button" tabindex="0" class="drag-handle" :aria-label="'拖动调整' + item.title + '顺序'" @touchstart="start(group.key, item, index, $event)" @touchmove.stop.prevent="move" @touchend="finish" @touchcancel="cancel" @keydown.up.prevent="keyboard(group.key, index, -1)" @keydown.down.prevent="keyboard(group.key, index, 1)">
-                <view class="grip"><view v-for="dot in 6" :key="dot" class="grip-dot" :class="{ 'grip-dot-dark': isDark }" /></view>
+        <PageState :loading="state.loading && !state.ready" :error="state.error" :has-content="state.ready"
+          :empty="state.ready && !sections.length" empty-text="暂无可用卡片" @retry="homeCards.load">
+          <template #loading>
+            <view class="preferences-loading" role="status" aria-label="正在加载首页卡片">
+              <view v-for="group in groups" :key="group.key" class="preference-group" aria-hidden="true">
+                <view class="group-heading"><view class="placeholder-label" :class="themeClass('placeholder')" /></view>
+                <view class="preference-list" :class="themeClass('preference-list')">
+                  <view v-for="n in group.placeholders" :key="n" class="preference-row">
+                    <view class="drag-handle"><view class="placeholder-grip" :class="themeClass('placeholder')" /></view>
+                    <view class="placeholder-icon" :class="themeClass('placeholder')" />
+                    <view class="card-name"><view class="placeholder-name" :class="themeClass('placeholder')" /></view>
+                    <view class="drag-handle"><view class="placeholder-switch" :class="themeClass('placeholder')" /></view>
+                  </view>
+                </view>
               </view>
-              <BusinessIcon :card-key="item.cardKey" :size="20" />
-              <text class="card-name" :class="{ 'text-dark': isDark }">{{ item.title }}</text>
-              <MobileSwitch :checked="item.isEnabled === 1" :readonly="!!state.toggling[item.cardKey] || state.busy === 'reset' || !!dragging" :aria-label="'显示' + item.title" @change="toggle(item, $event)" />
+            </view>
+          </template>
+          <view v-for="group in sections" :key="group.key" class="preference-group">
+            <view class="group-heading">
+              <text class="group-label" :class="{ 'text-dark': isDark }">{{ group.title }}</text>
+              <LoadingIndicator v-if="state.busy === group.key" compact />
+              <text class="group-count" :class="themeClass('group-count')">已显示 {{ group.enabled }} / {{ group.items.length }}</text>
+            </view>
+            <view class="preference-list" :class="themeClass('preference-list')">
+              <view v-for="(item, index) in group.items" :key="item.cardKey" class="preference-row"
+                :data-card-key="item.cardKey" :class="[{ 'row-dragging': dragging === item.cardKey, 'row-dragging-dark': isDark && dragging === item.cardKey }, insertClass(group.key, index)]"
+                :style="rowStyle(item)">
+                <view role="button" tabindex="0" class="drag-handle" :aria-label="'拖动调整' + item.title + '顺序'" @touchstart="start(group.key, item, index, $event)" @touchmove.stop.prevent="move" @touchend="finish" @touchcancel="cancel" @keydown.up.prevent="keyboard(group.key, index, -1)" @keydown.down.prevent="keyboard(group.key, index, 1)">
+                  <view class="grip"><view v-for="dot in 6" :key="dot" class="grip-dot" :class="{ 'grip-dot-dark': isDark }" /></view>
+                </view>
+                <BusinessIcon :card-key="item.cardKey" :size="20" />
+                <text class="card-name" :class="{ 'text-dark': isDark }">{{ item.title }}</text>
+                <MobileSwitch :checked="item.isEnabled === 1" :readonly="!!state.toggling[item.cardKey] || state.busy === 'reset' || !!dragging" :aria-label="'显示' + item.title" @change="toggle(item, $event)" />
+              </view>
             </view>
           </view>
         </PageState>
@@ -167,28 +195,50 @@ function rowStyle(item) {
 @use '../../styles/typography' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.preferences-page { flex: 1; height: 100%; background-color: #fff; }
-.preferences-page-dark { background-color: #1c1e22; }
+@use '../../styles/skeleton';
+.preferences-page { flex: 1; height: 100%; background-color: $theme-page-light; }
+.preferences-page-dark { background-color: $theme-page-dark; }
 .preferences-header { flex: 1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .preferences-title { @include type-style('title'); color: #27272a; }
 .card-preferences-scroll { flex: 1; min-height: 0; height: 0; }
 .preference-group { margin-bottom: $space-section; }
-.group-heading { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; }
-.group-label { @include type-style('caption'); color: #71717a; flex: 1; }
-.preference-row { position: relative; display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin + $space-detail; background-color: #fff; gap: $space-inline; }
-.row-dark { background-color: #1c1e22; }
+.group-heading { display: flex; flex-direction: row; align-items: center; padding: 0 $space-card; min-height: $space-compactRowMin; }
+.group-label { @include type-style('label-strong'); color: $theme-navigation-light; flex: 1; }
+.group-count { @include type-style('caption'); color: $theme-text-secondary-light; margin-left: $space-inline; }
+.group-count-dark { color: $theme-text-secondary-dark; }
+.preference-list { border-radius: 16px; padding: $space-detail 0; background-color: $theme-surface-light; }
+.preference-list-dark { background-color: $theme-surface-dark; }
+.preference-row {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: $space-controlMin + $space-detail;
+  padding: $space-micro $space-inline $space-micro $space-detail;
+  gap: $space-inline;
+}
 .card-name { flex: 1; min-width: 0; @include type-style('body'); color: #27272a; }
 .drag-handle { display: flex; align-items: center; justify-content: center; width: $space-controlMin; height: $space-controlMin; flex-shrink: 0; }
-.grip { width: 10px; display: flex; flex-direction: row; flex-wrap: wrap; gap: 2px; }
+.grip { width: 10px; display: flex; flex-direction: row; flex-wrap: wrap; gap: $space-micro; }
 .grip-dot { width: 3px; height: 3px; border-radius: 2px; background-color: #a1a1aa; }
 .grip-dot-dark { background-color: #71717a; }
-.row-dragging { box-shadow: 0 4px 14px rgba(0,0,0,.12); border-radius: 6px; }
+.row-dragging { background-color: $theme-surface-light; box-shadow: 0 4px 14px rgba(0,0,0,.12); border-radius: 6px; }
+.row-dragging-dark { background-color: $theme-surface-dark; }
 .insert-before { box-shadow: inset 0 2px 0 $theme-accent-light; }
 .insert-after { box-shadow: inset 0 -2px 0 $theme-accent-light; }
 .insert-before-dark { box-shadow: inset 0 2px 0 $theme-accent-dark; }
 .insert-after-dark { box-shadow: inset 0 -2px 0 $theme-accent-dark; }
 .text-dark { color: #ececf0; }
-.muted-dark { color: #a1a1aa; }
+.preferences-loading { @include skeleton.pulse; }
+.placeholder-label, .placeholder-grip, .placeholder-icon, .placeholder-name, .placeholder-switch { @include skeleton.shape; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-label { width: $space-controlMin; height: type-line('label-strong') - $space-inline; }
+.placeholder-grip { width: 10px; height: 14px; }
+.placeholder-icon { width: 20px; height: 20px; }
+.placeholder-name { width: 40%; height: type-line('body') - $space-inline; }
+.placeholder-switch { width: $space-switchTrackWidth; height: $space-switchTrackHeight; border-radius: $space-switchTrackHeight; }
+@include skeleton.motion('.preferences-loading');
 /* #ifdef WEB */
 .drag-handle { touch-action: none; cursor: grab; user-select: none; }
 /* #endif */

@@ -360,13 +360,23 @@ test('首页概览提醒默认不选，跨卡保存、失败回退与重试互�
  await read.click();
  await expect.poll(() => cards[0].isEnabled).toBe(1);
  expect(calls).toEqual([[0,{isEnabled:1}],[1,{isEnabled:1}],[0,{isEnabled:1}]]);
- for (const width of [390,820,1440]) for (const mode of ['light','dark']) {
+ for (const width of [320,390,820,1440]) for (const mode of ['light','dark']) {
   await page.setViewportSize({width,height:1280});
   await page.evaluate(value => localStorage.setItem('aio-life-mobile.theme.v1',value), mode);
   await page.reload();
   await expect(read).toBeChecked();
   await expect(exercise).toBeChecked();
   await expect(page.getByText('反馈回复通知',{exact:true})).toBeVisible();
+  if (width === 320) {
+   const channels = page.locator('.preferences-panel').filter({ hasText: '通知方式' });
+   const reminders = page.locator('.preferences-panel').filter({ hasText: '提醒卡片' });
+   const first = await channels.boundingBox();
+   const second = await reminders.boundingBox();
+   expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+   await expect(channels.getByText('首页卡片提醒', { exact: true })).toBeInViewport({ ratio: 1 });
+   await expect(channels.getByRole('switch', { name: '首页卡片提醒微信', exact: true })).toBeInViewport({ ratio: 1 });
+   await expect(read).toBeInViewport({ ratio: 1 });
+  }
   const column = await page.getByText('邮件',{exact:true}).boundingBox();
   for (const description of ['首页卡片提醒','新反馈通知','反馈回复通知']) {
    const control = await page.getByRole('switch',{name:description+'邮件',exact:true}).boundingBox();
