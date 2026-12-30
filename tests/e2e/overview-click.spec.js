@@ -20,7 +20,7 @@ test('扇贝刷新失败显示原因，失效的授权可从标题进入账号�
       if (failure) return { json: { code: 113000, message: failure, data: null } };
       return ok({ ...task, value: '未打卡', totalValue: '0 分钟', titleClickUrl: 'https://web.shanbay.com/wordsweb/#/books' });
     },
-    'GET /api/userbinds/list': ok([{ id: '8', platform: 'shanbay', platformUsername: 'fixture' }]),
+    'GET /api/userbinds/list': ok([{ id: '8', platform: 'shanbay', enabled: true, platformUsername: 'fixture' }]),
   });
   await page.goto('/#/pages/home/index');
   const retry = page.getByRole('button', { name: '重试扇贝单词', exact: true });

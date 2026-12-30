@@ -48,7 +48,7 @@ async function openList(page, apiMock, list, handle, extra = {}) {
       return response;
     },
   });
-  await page.goto('/#/pages/admin/index?kind=' + list.kind);
+  await page.goto('/#/pages/admin/index?kind=' + list.kind + (list.kind === 'user-dict' ? '&dictType=' + type.dictType : ''));
   await expect(page.locator('.page-state')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator(list.row)).toHaveCount(20);
   return requests;

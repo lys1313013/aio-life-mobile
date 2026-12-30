@@ -559,6 +559,7 @@ for (const [width, height] of [[320, 568], [820, 1180], [1440, 900]]) {
       }, { message: '封面最后一行与骨架预留位置一致' }).toBeLessThan(1);
       expect(Math.abs(art.height - frame.height)).toBeLessThan(1);
       expect(Math.abs(art.width - frame.width)).toBeLessThan(1);
+      await waitForMotion(page);
       const action = await page.locator('.hint').boundingBox();
       expect(Math.abs(action.y - y)).toBeLessThan(1);
       expect(action.y + action.height).toBeLessThanOrEqual(height);
@@ -580,6 +581,7 @@ for (const [width, height] of [[320, 568], [820, 1180], [1440, 900]]) {
         const active = page.locator('.scene[aria-hidden="false"]');
         const sizes = await active.evaluate(el => ({ client: el.clientWidth, content: el.scrollWidth }));
         expect(sizes.content).toBeLessThanOrEqual(sizes.client + 1);
+        await waitForMotion(page);
         const foot = await page.locator('.hint').boundingBox();
         expect(foot.y).toEqual(action.y);
         if (name === 'months') {
