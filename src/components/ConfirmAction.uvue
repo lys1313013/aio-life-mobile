@@ -20,6 +20,7 @@ const props = withDefaults(
     label: string;
     anchor?: AnchorRect;
     message?: string;
+    naturalWrap?: boolean;
     action: () => Promise<unknown>;
     icon?: string;
     navigation?: boolean;
@@ -169,7 +170,7 @@ onUnmounted(() => {
     >
       <scroll-view direction="vertical" :scroll-y="true" enhanced :show-scrollbar="false" :style="{ maxHeight: panelHeight + 'px' }">
         <view class="confirm-body">
-          <text class="confirm-message" :class="themeClass('confirm-message')">{{ message || '确定' + label + '？' }}</text>
+          <text class="confirm-message" :class="[themeClass('confirm-message'), { 'confirm-message-balanced': !naturalWrap }]">{{ message || '确定' + label + '？' }}</text>
           <text v-if="error" class="confirm-error ui-mt-sm" :class="themeClass('confirm-error')" role="alert">{{ error }}</text>
         </view>
       </scroll-view>
@@ -224,7 +225,7 @@ onUnmounted(() => {
   color: #20232a;
 }
 /* #ifdef WEB */
-.confirm-message { text-wrap: balance; }
+.confirm-message-balanced { text-wrap: balance; }
 /* #endif */
 .confirm-message-dark { color: #f5f5f7; }
 .confirm-error {

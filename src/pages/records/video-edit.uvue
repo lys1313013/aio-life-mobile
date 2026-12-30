@@ -254,7 +254,7 @@ function play(url) {
     <template #actions>
       <FormActions v-if="!!form">
         <template #secondary>
-          <ConfirmAction v-if="form.id" label="删除视频" :message="'确定删除“' + form.title + '”？删除后无法恢复。'"
+          <ConfirmAction v-if="form.id" label="删除视频"
             :action="() => remove(form)" :trigger-disabled="working" @success="finish" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="working"

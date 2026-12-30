@@ -12,6 +12,10 @@ import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { themeClass } from '../../services/theme.ts';
 import { session } from '../../services/session.ts';
 import { useWindowResize } from '../../services/window-resize.ts';
+// #ifdef WEB
+import { isPhoneLayout } from '../../services/mobile-ui.ts';
+import spacing from '../../styles/spacing.json';
+// #endif
 import { createRecordScope } from '../../services/records/page-scope.ts';
 import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record-editor-navigation.ts';
 import FootprintMap from './FootprintMap.uvue';
@@ -56,8 +60,20 @@ const editorMap = ref();
 const editorOwner = getCurrentInstance()!.root;
 // #endif
 const mapHeight = ref(280);
-function resize() { mapHeight.value = Math.max(220, Math.min(340, Math.floor(uni.getWindowInfo().windowHeight * 0.32))); }
+const tabletWeb = ref(false);
+function resize() {
+  const info = uni.getWindowInfo();
+  mapHeight.value = Math.max(220, Math.min(340, Math.floor(info.windowHeight * 0.32)));
+  // #ifdef WEB
+  tabletWeb.value = !isPhoneLayout(info) && info.windowWidth <= spacing.tabBarTabletMaxWidth;
+  // #endif
+}
 useWindowResize(resize); resize();
+const deleteMessage = computed(() => {
+  const name = form.value?.placeName;
+  if (!name) return '删除这条足迹后无法恢复。';
+  return tabletWeb.value ? '确定删除「' + name + '」的这条足迹？删除后无法恢复。' : '删除足迹「' + name + '」后无法恢复。';
+});
 const point = computed<Coordinate | null>(() => form.value?.longitude == null || form.value?.latitude == null ? null : { longitude: form.value.longitude, latitude: form.value.latitude });
 // #ifdef APP-IOS
 const externalPositionHint = computed(() => {
@@ -372,7 +388,7 @@ async function remove() {
     <template v-if="form" #actions>
       <FormActions>
         <template v-if="form.id" #secondary>
-          <ConfirmAction label="删除" :message="form.placeName ? '删除足迹「' + form.placeName + '」后无法恢复。' : '删除这条足迹后无法恢复。'"
+          <ConfirmAction label="删除" :message="deleteMessage" :natural-wrap="tabletWeb"
             :action="remove" :trigger-disabled="saving" />
         </template>
         <MobileButton label="取消" pill variant="quiet" :disabled="saving" @click="cancel" />
