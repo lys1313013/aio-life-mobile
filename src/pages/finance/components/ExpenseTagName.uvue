@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import LedgerCategoryBadge from './LedgerCategoryBadge.uvue'
+import { themeClass } from '../../../services/theme.ts'
+import { localIcon } from '../../../services/icons/catalog.ts'
+import type { ExpenseTagVO } from '../../../services/api-payload.ts'
+
+defineProps<{
+  tag: Pick<ExpenseTagVO, 'name' | 'icon' | 'color'>
+  caption?: string
+  compact?: boolean
+}>()
+</script>
+
+<template>
+  <view class="tag-name" :class="{ 'tag-compact': compact }">
+    <LedgerCategoryBadge :compact="compact" :icon="tag.icon && localIcon(tag.icon) ? tag.icon : 'lucide:tag'" :color="tag.color || undefined" />
+    <view class="tag-text">
+      <text class="title" :class="[{ 'title-compact': compact }, themeClass('title')]" :max-lines="2">{{ tag.name }}</text>
+      <text v-if="caption" class="caption" :class="themeClass('caption')">{{ caption }}</text>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/platform' as *;
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+@use '../../../styles/theme-tokens' as *;
+.tag-name { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; gap: $space-card; text-align: left; }
+.tag-compact { gap: $space-inline; }
+.tag-text { flex: 1; min-width: 0; gap: $space-micro; }
+.title { @include type-style('card-title'); @include wrap-long-text; @include clamp-text(2); color: $theme-navigation-light; }
+.title-compact { @include type-style('label-strong'); }
+.title-dark { color: $theme-navigation-dark; }
+.caption { @include type-style('caption'); color: $theme-text-secondary-light; }
+.caption-dark { color: $theme-text-secondary-dark; }
+</style>

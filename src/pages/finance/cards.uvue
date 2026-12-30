@@ -19,6 +19,7 @@ import { isRequired, missingRequired } from '../../services/form-required.ts';
 import LoadingIndicator from '../../components/LoadingIndicator.uvue';
 import { useCardOrder } from '../../services/use-card-order.ts';
 import { compareCardOrder } from '../../services/card-order.ts';
+import BankCardArtwork from './components/BankCardArtwork.uvue';
 import CardFaceLoading from './components/CardFaceLoading.uvue';
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import spacing from '../../styles/spacing.json';
@@ -942,19 +943,11 @@ async function removeTag(value: any) {
               @click="activateCard(card)"
               @keydown.enter.self.prevent="activateCard(card)"
               @keydown.space.self.prevent="activateCard(card)"
-              ><LoadingIndicator v-if="orderSaving === card.id" announce-only label="保存中" /><view v-if="!coverFile(card)" class="face-orbit" aria-hidden="true" />
+              ><LoadingIndicator v-if="orderSaving === card.id" announce-only label="保存中" />
               <BankCardImage v-if="coverFile(card)" :file-id="coverFile(card)" :url="card.coverTemplatePublicUrl"
                 :layer="cardIndex" :visible="coversVisible" :refresh="coverRefresh" @busy="coverLoading[card.id] = $event" />
-              <view v-if="!coverFile(card)" class="face-heading ui-row">
-                <view class="bank-mark"><AppIcon name="ant-design:bank-outlined" :size="20" :color="cardInk(card)" /></view>
-                <text class="title face-title" :style="{ color: cardInk(card) }">{{ card.bankName }}</text>
-              </view>
-              <view v-if="!coverFile(card)" class="face-middle ui-row">
-                <view class="card-chip" aria-hidden="true"><view class="chip-core" /><view class="chip-line chip-line-top" /><view class="chip-line chip-line-bottom" /></view>
-              </view><view v-if="!coverFile(card)" class="face-bottom ui-row"
-                ><text class="face-product ui-type-caption" :style="{ color: cardInk(card) }">{{ card.cardName || card.bankCode || 'BANK CARD' }}</text
-                ></view
-              ></view></view>
+              <BankCardArtwork v-else :bank="card.bankName" :product="card.cardName || card.bankCode" :ink="cardInk(card)" />
+            </view></view>
             <view
               v-if="cardExpanded(card)"
               :class="{ 'card-menu-anchor': !coverFile(card), 'card-menu-active': menuCardId === card.id, 'card-image-footer': !!coverFile(card) }"
@@ -1154,100 +1147,7 @@ grid-template-columns: minmax(0, 1fr);
   justify-content: space-between;
   overflow: hidden;
 }
-// 芯片为固定尺寸装饰图形，内部线条按芯片几何定位。
-.card-chip {
-  width: 34px;
-  height: 27px;
-  box-sizing: border-box;
-  border-radius: 6px;
-  position: relative;
-  overflow: hidden;
-  border: $space-hairline solid #ffffff45;
-  background-image: linear-gradient(to bottom right, #e4d6af95, #cbb98740);
-}
-.chip-core {
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  top: 0;
-  bottom: 0;
-  border-left: $space-hairline solid #ffffff45;
-  border-right: $space-hairline solid #ffffff45;
-}
-.chip-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: $space-hairline;
-  background-color: #ffffff45;
-}
-.chip-line-top { top: 8px; }
-.chip-line-bottom { bottom: 8px; }
-.bank-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background-color: #ffffff18;
-}
-// Web 卡面的同心弧纹；尺寸与偏移属于装饰图形几何，不占内容空间。
-.face-orbit {
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  right: -115px;
-  top: -36px;
-  border: $space-hairline solid #ffffff0d;
-  border-radius: 50%;
-  box-shadow: 0 0 0 26px #ffffff04, 0 0 0 62px #ffffff03;
-  pointer-events: none;
-}
-.card-caption,
-.face-bottom {
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-.face-bottom {
-  @include type-style('caption');
-}
-.face-heading {
-  position: relative;
-  width: 100%;
-  box-sizing: border-box;
-  padding-right: calc(#{$space-controlMin} + #{$space-inline});
-  min-height: $space-controlMin;
-  align-items: center;
-}
-.face-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.face-middle {
-  position: absolute;
-  top: 47%;
-  left: $space-card + $space-inline;
-  right: $space-card + $space-inline;
-  min-height: 27px;
-  align-items: center;
-  justify-content: flex-end;
-}
-.card-chip { flex-shrink: 0; }
-.face-bottom {
-  position: absolute;
-  left: $space-card + $space-inline;
-  right: $space-card + $space-inline;
-  bottom: $space-card + $space-inline;
-  min-height: $space-controlMin;
-  padding-right: calc(#{$space-controlMin} + #{$space-inline});
-  flex-wrap: nowrap;
-}
+.card-caption { align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .card-menu-anchor {
   position: absolute;
   bottom: $space-card + $space-inline;
@@ -1312,20 +1212,6 @@ color: inherit;
 .card-tags { flex-wrap: wrap; }
 .card-tag { @include type-style('badge'); color: $text-secondary-light; border-radius: 5px; padding: $space-detail $space-inline; background-color: #80808012; }
 .card-caption { min-width: 0; overflow-wrap: anywhere; }
-.face-product {
-  letter-spacing: type-tracking('number');
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.title {
-  @include type-style('title');
-  font-weight: type-weight('strong');
-
-}
 .card-number-detail {
   @include type-style('metric-small');
   font-family: type-family('mono');

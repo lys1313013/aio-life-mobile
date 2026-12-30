@@ -7,11 +7,12 @@ withDefaults(defineProps<{ layer?: number }>(), { layer: 0 });
     <view class="loading-heading" aria-hidden="true">
       <view class="loading-mark" :class="themeClass('loading-shape')" />
       <view class="loading-bank" :class="themeClass('loading-shape')" />
-      <view class="loading-type" :class="themeClass('loading-shape')" />
     </view>
     <view class="loading-middle" aria-hidden="true">
       <view class="loading-chip" :class="themeClass('loading-shape')" />
-      <view class="loading-number" :class="themeClass('loading-shape')" />
+    </view>
+    <view class="loading-bottom" aria-hidden="true">
+      <view class="loading-product" :class="themeClass('loading-shape')" />
     </view>
   </view>
 </template>
@@ -19,7 +20,7 @@ withDefaults(defineProps<{ layer?: number }>(), { layer: 0 });
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/skeleton';
-// 堆叠时卡面始终不透明，只有银行标识、名称和卡号等占位淡入淡出。
+// 堆叠时卡面始终不透明，卡面元素按默认卡面的布局占位。
 .card-loading { position: absolute; top: 0; right: 0; bottom: 0; left: 0;
 /* #ifndef APP */
 border-radius: inherit;
@@ -32,14 +33,16 @@ border-radius: 18px;
 .card-loading-alternate { background-color: #cbd6e4; }
 .card-loading-dark { background-color: #2a3341; border-color: #5d6c82; }
 .card-loading-alternate-dark { background-color: #344155; }
-.loading-heading, .loading-middle { display: flex; flex-direction: row; align-items: center; gap: $space-inline; @include skeleton.pulse; }
-.loading-mark, .loading-bank, .loading-type, .loading-chip, .loading-number { background-color: #b6c3d4; border-radius: 5px; }
+.loading-heading, .loading-middle, .loading-bottom { display: flex; flex-direction: row; align-items: center; gap: $space-inline; @include skeleton.pulse; }
+.loading-heading, .loading-bottom { min-height: $space-controlMin; }
+.loading-mark, .loading-bank, .loading-chip, .loading-product { background-color: #b6c3d4; border-radius: 5px; }
 .loading-shape-dark { background-color: #465368; }
-.loading-mark { width: 32px; height: 32px; border-radius: 50%; }
+.loading-mark { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 50%; }
 .loading-bank { width: 30%; height: type-line('body-strong') - $space-inline; }
-.loading-type { width: 15%; height: 10px; margin-left: auto; }
-.loading-middle { position: absolute; left: $space-card + $space-inline; right: $space-card + $space-inline; top: 47%; }
+.loading-middle, .loading-bottom { position: absolute; left: $space-card + $space-inline; right: $space-card + $space-inline; }
+.loading-middle { top: 47%; justify-content: flex-end; }
 .loading-chip { width: 34px; height: 27px; }
-.loading-number { width: 42%; height: 14px; margin-left: auto; }
-@include skeleton.motion('.loading-heading, .loading-middle');
+.loading-bottom { bottom: $space-card + $space-inline; }
+.loading-product { width: 28%; height: type-line('caption') - $space-inline; }
+@include skeleton.motion('.loading-heading, .loading-middle, .loading-bottom');
 </style>

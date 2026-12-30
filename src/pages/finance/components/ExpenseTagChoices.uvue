@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { UserTag } from '../services/expense-tags.ts'
-import MobileButton from '../../../components/MobileButton.uvue'
 import FormField from '../../../components/FormField.uvue'
-import { themeClass } from '../../../services/theme.ts'
-import AppIcon from '../../../components/AppIcon.uvue'
-import ExpenseTagChips from './ExpenseTagChips.uvue'
+import SelectionIcon from '../../../components/SelectionIcon.uvue'
+import { themeClass, isDark } from '../../../services/theme.ts'
+import { useAppLayout } from '../../../services/app-layout.ts'
+import ExpenseTagName from './ExpenseTagName.uvue'
+const { appGridCell } = useAppLayout()
 const props = defineProps<{ tags: UserTag[]; selected: string[]; includeDisabled?: boolean; disabled?: boolean }>()
 const emit = defineEmits(['change'])
 const search = ref('')
@@ -18,22 +19,43 @@ function toggle(id: string) {
 
 <template>
   <FormField label="搜索标签" hide-label placeholder="搜索标签" clearable :disabled="disabled" v-model="search" />
-  <view class="choices">
-    <MobileButton v-for="tag in choices" :key="tag.id" :label="tag.name" :interaction-locked="disabled" :aria-pressed="selected.includes(tag.id)" :variant="selected.includes(tag.id) ? 'quiet' : 'ghost'" @click="toggle(tag.id)">
-      <ExpenseTagChips :tags="[tag]" />
-      <text v-if="!tag.isEnabled" class="hint" :class="themeClass('hint')">停用</text>
-      <AppIcon v-if="selected.includes(tag.id)" name="lucide:check" :size="16" />
-    </MobileButton>
-    <text v-if="!choices.length" class="hint" :class="themeClass('hint')">暂无可选标签</text>
+  <view v-if="choices.length" class="choices">
+    <button v-for="(tag, index) in choices" :key="tag.id" class="choice" role="button" hover-class="none"
+      :class="[themeClass('choice'), { 'selected': selected.includes(tag.id), 'selected-dark': isDark && selected.includes(tag.id) }]"
+      :style="appGridCell(index, choices.length, 1, 'inline', [[360, 2]])" :aria-label="tag.name" :disabled="disabled"
+      :aria-pressed="selected.includes(tag.id)" @click="toggle(tag.id)">
+      <ExpenseTagName compact :tag="tag" :caption="tag.isEnabled ? '' : '停用'" />
+      <SelectionIcon :selected="selected.includes(tag.id)" :size="16" />
+    </button>
   </view>
+  <text v-else class="hint" :class="themeClass('hint')">{{ search.trim() ? '没有匹配的标签' : '暂无可选标签' }}</text>
 </template>
 
 <style scoped lang="scss">
-@use '../../../styles/spacing.scss';
+@use '../../../styles/platform' as *;
+@use '../../../styles/theme-tokens' as *;
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/text-colors' as *;
 @use '../../../styles/typography' as *;
-.choices { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; min-height: $space-controlMin; }
-.hint { @include type-style('caption'); color: $text-secondary-light; }
+.choices {
+  @include grid-layout;
+  @include grid-columns(1);
+  /* #ifndef APP */
+  gap: $space-inline;
+  /* #endif */
+}
+@media (min-width: 360px) {
+  .choices { @include grid-columns(2); }
+}
+.choice {
+  display: flex; flex-direction: row; align-items: center; min-width: 0; gap: $space-detail;
+  min-height: $space-controlMin; padding: $space-fieldLabel $space-inline; margin: 0;
+  border: $space-hairline solid $theme-skeleton-light; border-radius: 12px; box-sizing: border-box;
+  @include button-background(transparent); @include borderless-button;
+}
+.choice-dark { border-color: $theme-skeleton-dark; }
+.selected { border-color: $theme-accent-light; @include button-background($theme-accent-soft-light); }
+.selected-dark { border-color: $theme-accent-dark; @include button-background($theme-accent-soft-dark); }
+.hint { @include type-style('caption'); color: $text-secondary-light; text-align: center; padding: $space-inline 0; }
 .hint-dark { color: $text-secondary-dark; }
 </style>

@@ -23,6 +23,8 @@ defineEmits(['remove'])
         :disabled="disabled" @click="$emit('remove', tag.id)" />
     </view>
     <text v-if="compact && tags.length > 2" class="chip-label" :class="themeClass('chip-label')">+{{ tags.length - 2 }}</text>
+    <!-- 加号与单个标签共同换行，避免整组标签撑宽后遮挡移除按钮。 -->
+    <slot />
   </view>
 </template>
 
@@ -31,10 +33,10 @@ defineEmits(['remove'])
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/text-colors' as *;
-.chips { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; }
+.chips { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; min-width: 0; max-width: 100%; }
 .chip { display: flex; flex-direction: row; align-items: center; gap: $space-detail; max-width: 100%; padding: $space-micro $space-fieldLabel; border-radius: $space-inline; background-color: rgba(118,130,150,.1); }
 .chip-dark { background-color: rgba(150,160,175,.16); }
 .chip-removable { box-sizing: border-box; padding: 0 0 0 $space-inline; border-radius: $space-controlMin; }
-.chip-label { @include type-style('caption'); color: $text-secondary-light; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-label { @include type-style('caption'); color: $text-secondary-light; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-label-dark { color: $text-secondary-dark; }
 </style>

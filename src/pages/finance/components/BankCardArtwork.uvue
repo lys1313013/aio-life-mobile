@@ -1,0 +1,137 @@
+<script setup lang="ts">
+import AppIcon from '../../../components/AppIcon.uvue'
+
+defineProps<{ bank: string; product?: string | null; ink: string; preview?: boolean }>()
+</script>
+
+<template>
+  <view class="artwork">
+    <view class="face-orbit" aria-hidden="true" />
+    <view class="face-heading" :class="{ 'preview-heading': preview }">
+      <view class="bank-mark"><AppIcon name="ant-design:bank-outlined" :size="20" :color="ink" /></view>
+      <text class="title face-title" :class="{ 'draft-bank-name': preview }" :style="{ color: ink }" :max-lines="1">{{ bank }}</text>
+    </view>
+    <view class="face-middle">
+      <view class="card-chip" aria-hidden="true">
+        <view class="chip-core" />
+        <view class="chip-line chip-line-top" />
+        <view class="chip-line chip-line-bottom" />
+      </view>
+    </view>
+    <view class="face-bottom" :class="{ 'preview-bottom': preview }">
+      <text class="face-product" :style="{ color: ink }" :max-lines="1">{{ product || 'BANK CARD' }}</text>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+@use '../../../styles/typography' as *;
+.artwork { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.face-heading, .face-bottom, .face-middle { display: flex; flex-direction: row; gap: $space-inline; }
+// 芯片为固定尺寸装饰图形，内部线条按芯片几何定位。
+.card-chip {
+  flex-shrink: 0;
+  width: 34px;
+  height: 27px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  border: $space-hairline solid #ffffff45;
+  background-image: linear-gradient(to bottom right, #e4d6af95, #cbb98740);
+}
+.chip-core {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 0;
+  bottom: 0;
+  border-left: $space-hairline solid #ffffff45;
+  border-right: $space-hairline solid #ffffff45;
+}
+.chip-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: $space-hairline;
+  background-color: #ffffff45;
+}
+.chip-line-top { top: 8px; }
+.chip-line-bottom { bottom: 8px; }
+.bank-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: $space-compactRowMin;
+  height: $space-compactRowMin;
+  border-radius: 50%;
+  background-color: #ffffff18;
+}
+// Web 卡面的同心弧纹；尺寸与偏移属于装饰图形几何，不占内容空间。
+.face-orbit {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  right: -115px;
+  top: -36px;
+  border: $space-hairline solid #ffffff0d;
+  border-radius: 50%;
+  box-shadow: 0 0 0 26px #ffffff04, 0 0 0 62px #ffffff03;
+  pointer-events: none;
+}
+.face-heading {
+  position: absolute;
+  top: $space-card + $space-inline;
+  left: $space-card + $space-inline;
+  right: $space-card + $space-inline;
+  box-sizing: border-box;
+  padding-right: calc(#{$space-controlMin} + #{$space-inline});
+  min-height: $space-controlMin;
+  align-items: center;
+}
+.face-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.face-middle {
+  position: absolute;
+  top: 47%;
+  left: $space-card + $space-inline;
+  right: $space-card + $space-inline;
+  min-height: 27px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.face-bottom {
+  position: absolute;
+  left: $space-card + $space-inline;
+  right: $space-card + $space-inline;
+  bottom: $space-card + $space-inline;
+  min-height: $space-controlMin;
+  padding-right: calc(#{$space-controlMin} + #{$space-inline});
+  align-items: center;
+}
+.face-product {
+  @include type-style('caption');
+  letter-spacing: type-tracking('number');
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title {
+  @include type-style('title');
+  font-weight: type-weight('strong');
+}
+// 编辑器卡面较小，且没有右下角更多菜单。
+.preview-heading { top: $space-card; left: $space-modal; right: $space-modal; padding-right: 0; }
+.preview-bottom { bottom: $space-card; left: $space-modal; right: $space-modal; padding-right: 0; }
+.draft-bank-name { @include type-style('body-strong'); }
+</style>

@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import CategoryIcon from '../../../components/CategoryIcon.uvue'
+import { isDark, themePalette } from '../../../services/theme.ts'
+import { categoryIconTint } from '../../../services/icons/category-colors.ts'
+
+defineProps<{ icon?: string; color?: string; compact?: boolean }>()
+</script>
+
+<template>
+  <view class="ledger-badge" :class="{ 'ledger-badge-compact': compact }" aria-hidden="true"
+    :style="{ backgroundColor: categoryIconTint(color, isDark, themePalette().accentSoftColor) }">
+    <CategoryIcon :icon="icon" :color="color" :size="compact ? 16 : 20" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../../styles/spacing-tokens' as *;
+.ledger-badge {
+  width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail;
+  flex-shrink: 0; justify-content: center; align-items: center; border-radius: 50%;
+}
+.ledger-badge-compact { width: $space-controlMin - $space-modal; height: $space-controlMin - $space-modal; }
+</style>

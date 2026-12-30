@@ -8,7 +8,7 @@ import type { ExpenseTagSummaryVO } from '../../../services/api-payload.ts'
 import type { Tag, UserTag } from '../services/expense-tags.ts'
 import { brief, changeTags, listTags, summary } from '../services/expense-tags.ts'
 import ExpenseTagChoices from './ExpenseTagChoices.uvue'
-import ExpenseTagChips from './ExpenseTagChips.uvue'
+import ExpenseTagName from './ExpenseTagName.uvue'
 
 const props = defineProps<{ mode: string; tags?: Tag[]; expenseIds?: string[]; year?: string }>()
 const emit = defineEmits(['close', 'selected', 'changed'])
@@ -19,9 +19,6 @@ const action = ref('ADD')
 const label = computed(() => props.mode === 'summary' ? (props.year || '全部年份') + ' · 标签统计' :
   props.mode === 'batch' ? '已选 ' + props.expenseIds?.length + ' 笔' : '选择标签')
 const byId = computed(() => new Map(catalog.value.map(tag => [tag.id, tag])))
-const statistics = computed(() => totals.value.map(item => ({
-  ...item, tag: { id: item.tagId, name: item.name, icon: item.icon, color: item.color },
-})))
 let alive = true, submitted = false
 onUnmounted(() => { alive = false })
 onMounted(load)
@@ -65,18 +62,26 @@ async function confirm() {
 </script>
 
 <template>
-  <AdaptiveModal :label="label" :busy="saving" :loading="loading" :load-error="loadError" show-close @retry="load" @close="$emit('close')">
+  <AdaptiveModal :label="label" :busy="saving" :loading="loading" :load-error="loadError" :show-close="!!loadError" dense @retry="load" @close="$emit('close')">
     <template #header><text class="heading" :class="themeClass('heading')">{{ label }}</text></template>
+    <template #loading>
+      <view class="tag-loading" role="status" aria-label="正在加载标签">
+        <view v-if="mode !== 'summary'" class="search-shape" :class="themeClass('shape')" />
+        <view v-for="n in 4" :key="n" class="tag-stat" aria-hidden="true">
+          <view class="name-shape" :class="themeClass('shape')" />
+          <view class="value-shape" :class="themeClass('shape')" />
+        </view>
+      </view>
+    </template>
     <template v-if="mode === 'summary'">
-      <text class="note" :class="themeClass('note')">{{ totals.length ? '同一笔记账金额可计入多个标签' : '暂无标签支出' }}</text>
-      <view v-for="item in statistics" :key="item.tagId" class="tag-stat">
-        <view class="name"><ExpenseTagChips :tags="[item.tag]" /></view>
-        <text class="note" :class="themeClass('note')">{{ item.expenseCount }} 笔</text>
-        <text class="heading" :class="themeClass('heading')">¥{{ item.totalAmount }}</text>
+      <text class="note ui-mb-sm" :class="themeClass('note')">{{ totals.length ? '同一笔支出可计入多个标签' : '暂无标签支出' }}</text>
+      <view v-for="item in totals" :key="item.tagId" class="tag-stat">
+        <ExpenseTagName :tag="item" :caption="(item.expenseCount ?? '—') + ' 笔'" />
+        <text class="tag-value" :class="themeClass('heading')">{{ item.totalAmount == null ? '—' : '¥' + item.totalAmount }}</text>
       </view>
     </template>
     <template v-else>
-      <view v-if="mode === 'batch'" class="ui-row">
+      <view v-if="mode === 'batch'" class="ui-row ui-mb-section">
         <MobileButton label="追加标签" :disabled="saving" :variant="action === 'ADD' ? 'primary' : 'quiet'" @click="chooseMode('ADD')" />
         <MobileButton label="移除标签" :disabled="saving" :variant="action === 'REMOVE' ? 'primary' : 'quiet'" @click="chooseMode('REMOVE')" />
       </view>
@@ -97,10 +102,18 @@ async function confirm() {
 @use '../../../styles/spacing-tokens' as *;
 @use '../../../styles/typography' as *;
 @use '../../../styles/text-colors' as *;
-.heading { @include type-style('body-strong'); color: #242427; }
-.heading-dark { color: #eeeeef; }
+@use '../../../styles/theme-tokens' as *;
+@use '../../../styles/skeleton';
+.heading { @include type-style('title'); color: $theme-navigation-light; margin-bottom: $space-inline; }
+.tag-value { @include type-style('card-title'); color: $theme-navigation-light; font-variant-numeric: tabular-nums; text-align: right; max-width: 50%; overflow-wrap: anywhere; }
+.heading-dark { color: $theme-navigation-dark; }
 .note { @include type-style('caption'); color: $text-secondary-light; }
 .note-dark { color: $text-secondary-dark; }
-.tag-stat { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; }
-.name { min-width: 0; flex: 1; }
+.tag-stat { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; padding: $space-fieldLabel 0; }
+.tag-loading { @include skeleton.pulse; }
+.search-shape { @include skeleton.shape; height: $space-controlMin; margin-bottom: $space-form; }
+.name-shape { @include skeleton.metric('card-title', 40%); }
+.value-shape { @include skeleton.metric('card-title', 20%); margin-left: auto; }
+.shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.tag-loading');
 </style>

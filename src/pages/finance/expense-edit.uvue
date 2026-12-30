@@ -196,7 +196,7 @@ async function remove() {
 </script>
 
 <template>
-  <RecordEditPage :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :ready="!!draft"
+  <RecordEditPage :title="id ? '编辑支出' : '新增支出'" :editing="!!id" :show-title="!!id" :ready="!!draft"
     :loading="loading" :error="loadError" :form-error="formError" skeleton-label="正在加载支出表单"
     :skeleton="['pair', 'pair', 'pair', 'field', 'textarea', 'field']" @back="cancel" @retry="load">
     <template v-if="draft">
@@ -224,11 +224,15 @@ async function remove() {
         </view>
       </view>
       <FormField label="标签">
-        <view class="ui-row">
+        <view class="ui-row tag-actions">
           <view class="tag-selection">
-            <ExpenseTagChips v-if="draft.tags.length" :tags="draft.tags" removable :disabled="busy" @remove="removeTag" />
+            <ExpenseTagChips :tags="draft.tags" removable :disabled="busy" @remove="removeTag">
+              <MobileButton label="选择标签" variant="ghost" :disabled="busy" @click="choosingTags = true">
+                <AppIcon name="lucide:plus" :size="18" />
+                <text v-if="!draft.tags.length" class="entry-label ui-ml-xs" :class="themeClass('entry-label')">选择标签</text>
+              </MobileButton>
+            </ExpenseTagChips>
           </view>
-          <MobileButton label="选择标签" icon="lucide:plus" variant="ghost" :disabled="busy" @click="choosingTags = true" />
           <MobileButton label="管理标签" icon="lucide:settings" variant="ghost" :disabled="busy" @click="manageTags" />
         </view>
       </FormField>
@@ -337,5 +341,6 @@ async function remove() {
 .entry-label-dark { color: $text-secondary-dark; }
 .entry-retry { align-items: center; }
 .entry-device-error { flex: 1; @include type-style('label'); color: #df6573; }
+.tag-actions { align-items: flex-start; }
 .tag-selection { flex: 1; min-width: 0; }
 </style>

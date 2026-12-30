@@ -14,6 +14,7 @@ import LoadMore from '../../components/LoadMore.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
 import { openRecordEditor } from '../../services/record-editor-navigation.ts'
 import FinanceRecordModal from './components/FinanceRecordModal.uvue'
+import LedgerCategoryBadge from './components/LedgerCategoryBadge.uvue'
 import { saveLedger, deleteLedger } from './services/finance-entry.ts'
 import { isDark } from '../../services/theme.ts'
 import { request } from '../../services/api.ts'
@@ -79,9 +80,6 @@ const sortOptions: { key: LedgerSort; label: string }[] = [
 ]
 const sortIndex = ref(0)
 const sortLabels = sortOptions.map(option => option.label)
-function rowAmount(row) {
-  return displayedKind.value === 'income' ? row.grossAmount : row.bookkeepingAmount
-}
 const title = computed(() => kind.value === 'finance' ? '收支' : kind.value === 'expense' ? '支出' : '收入')
 const detailTitle = computed(() => displayedKind.value === 'income' ? '收入' : '支出')
 const total = computed(() => !bucket.value ? null : kind.value === 'finance' ? bucket.value[displayedKind.value] || 0 : bucket.value.amount)
@@ -169,15 +167,32 @@ const { initializing } = useDomainPage(needsRefresh => {
 }, { loading: () => state.loading, error: () => state.error, appliedWrites: () => appliedWrites, keys: () => [kind.value === 'finance' ? 'income' : kind.value, 'expense', 'userDictData', 'userDictType'] })
 const categoryById = computed(() => new Map(categories.value.map(item => [item.id, item])))
 const paymentById = computed(() => new Map(payments.value.map(item => [item.id, item])))
-function description(row) { return displayedKind.value === 'income' ? row.remark || categoryById.value.get(row.incomeTypeId)?.dictLabel || '收入' : row.expenseDesc || row.counterparty || row.remark || '未填写描述' }
-function metadata(row) {
+// 切换收支时旧列表会暂留，分类、金额和日期都随实际展示的记录一起切换。
+const detailRows = computed(() => {
   const expense = displayedKind.value === 'expense'
-  return [categoryById.value.get(expense ? row.expenseTypeId : row.incomeTypeId), expense && paymentById.value.get(row.payTypeId)].filter(item => item?.dictLabel)
-}
-function captions(row) {
-  const title = description(row)
-  return [row.remark !== title ? row.remark : '', displayedKind.value === 'income' && row.taxAmount != null ? '税额：' + calendarMoney(row.taxAmount) : ''].filter(Boolean)
-}
+  return state.items.map(row => {
+    const category = categoryById.value.get(expense ? row.expenseTypeId : row.incomeTypeId)
+    const payment = expense ? paymentById.value.get(row.payTypeId) : null
+    const description = expense ? row.expenseDesc || row.counterparty || row.remark || '未填写描述'
+      : row.remark || category?.dictLabel || '收入'
+    const amount = expense ? row.bookkeepingAmount : row.grossAmount
+    const date = expense ? [row.expenseDate, row.expenseTime?.slice(0, 5)].filter(Boolean).join(' ') : row.incomeDate
+    const captions = [
+      row.remark !== description ? row.remark : '',
+      !expense && row.taxAmount != null ? '税额：' + calendarMoney(row.taxAmount) : '',
+      row.transactionAmount != null && row.transactionAmount !== amount ? '交易金额：' + calendarMoney(row.transactionAmount) : '',
+    ].filter(Boolean)
+    return {
+      id: row.id, record: row, description, payment, captions,
+      amount: amount == null ? '—' : '¥' + calendarMoney(amount),
+      date: date || '未填日期',
+      merchant: row.counterparty !== description ? row.counterparty : '',
+      category: category?.dictLabel !== description ? category?.dictLabel : '',
+      icon: category?.icon,
+      color: category?.color,
+    }
+  })
+})
 function switchKind(kind: LedgerKind) {
   if (draft.value || saving.value) return
   if (kind === detailKind.value) return
@@ -244,30 +259,41 @@ function switchSort(event: { detail: { value: number | string } }) {
               <view class="details-row details-row-first details-row-last" :class="{ 'details-row-dark': isDark }" role="status" :aria-label="'正在加载' + title + '明细'">
                 <view class="details-preview" aria-hidden="true">
                   <view v-for="n in 7" :key="n" class="details-preview-row">
-                    <view class="details-main details-preview-main">
-                      <view class="details-preview-title" :class="{ 'details-preview-dark': isDark }" />
-                      <view class="details-preview-amount" :class="{ 'details-preview-dark': isDark }" />
+                    <view class="details-preview-icon" :class="{ 'details-preview-dark': isDark }" />
+                    <view class="details-copy">
+                      <view class="details-main details-preview-main">
+                        <view class="details-preview-title" :class="{ 'details-preview-dark': isDark }" />
+                        <view class="details-preview-amount" :class="{ 'details-preview-dark': isDark }" />
+                      </view>
+                      <view class="details-preview-caption" :class="{ 'details-preview-dark': isDark }" />
                     </view>
-                    <view class="details-preview-caption" :class="{ 'details-preview-dark': isDark }" />
                   </view>
                 </view>
               </view>
             </template>
-            <view v-for="(row, index) in state.items" :key="row.id" class="details-row" :class="{ 'details-row-dark': isDark, 'details-row-first': index === 0, 'details-row-last': index === state.items.length - 1 }">
+            <view v-for="(row, index) in detailRows" :key="row.id" class="details-row" :class="{ 'details-row-dark': isDark, 'details-row-first': index === 0, 'details-row-last': index === state.items.length - 1 }">
               <view v-if="index > 0" class="details-divider" :class="{ 'details-divider-dark': isDark }" />
-              <button hover-class="none" role="button" class="details-edit" :aria-label="'编辑' + detailTitle + '：' + description(row)" :disabled="editDisabled" :aria-disabled="editDisabled" @click.stop="edit(row)">
-                <view class="details-main"><text class="details-description" :class="{ 'details-text-dark': isDark }">{{ description(row) }}</text><text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income' }">{{ rowAmount(row) == null ? '—' : '¥' + calendarMoney(rowAmount(row)) }}</text></view>
-                <text v-if="row.counterparty && row.counterparty !== description(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.counterparty }}</text>
-                <view class="details-metadata">
-                  <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ (displayedKind === 'expense' ? [row.expenseDate, row.expenseTime?.slice(0, 5)].filter(Boolean).join(' ') : row.incomeDate) || '未填日期' }}</text>
-                  <view v-for="(option, optionIndex) in metadata(row)" :key="optionIndex" class="details-option">
-                    <text class="details-caption" :class="{ 'details-muted-dark': isDark }"> · </text>
-                    <CategoryIcon v-if="option.icon" optional :icon="option.icon" :color="option.color || '#1890ff'" :size="14" aria-hidden="true" />
-                    <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ option.dictLabel }}</text>
+              <button hover-class="none" role="button" class="details-edit" :aria-label="'编辑' + detailTitle + '：' + row.description" :disabled="editDisabled" :aria-disabled="editDisabled" @click.stop="edit(row.record)">
+                <LedgerCategoryBadge :icon="row.icon" :color="row.color" />
+                <view class="details-copy">
+                  <view class="details-main">
+                    <text class="details-description" :class="{ 'details-text-dark': isDark }">{{ row.description }}</text>
+                    <text class="details-amount" :class="{ 'details-text-dark': isDark, 'details-amount-income': displayedKind === 'income', 'details-amount-income-dark': displayedKind === 'income' && isDark }">{{ row.amount }}</text>
                   </view>
+                  <text v-if="row.merchant" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.merchant }}</text>
+                  <view class="details-metadata">
+                    <view v-if="row.category || row.payment?.dictLabel" class="details-option">
+                      <text v-if="row.category" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.category }}</text>
+                      <template v-if="row.payment?.dictLabel">
+                        <text v-if="row.category" class="details-caption" :class="{ 'details-muted-dark': isDark }">·</text>
+                        <CategoryIcon v-if="row.payment.icon" optional :icon="row.payment.icon" :color="row.payment.color" :size="14" aria-hidden="true" />
+                        <text class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ row.payment.dictLabel }}</text>
+                      </template>
+                    </view>
+                    <text class="details-caption details-when" :class="{ 'details-muted-dark': isDark }">{{ row.date }}</text>
+                  </view>
+                  <text v-for="(line, lineIndex) in row.captions" :key="lineIndex" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ line }}</text>
                 </view>
-                <text v-for="(line, lineIndex) in captions(row)" :key="lineIndex" class="details-caption" :class="{ 'details-muted-dark': isDark }">{{ line }}</text>
-                <text v-if="row.transactionAmount != null && row.transactionAmount !== rowAmount(row)" class="details-caption" :class="{ 'details-muted-dark': isDark }">交易金额：{{ calendarMoney(row.transactionAmount) }}</text>
               </button>
             </view>
           </PageState>
@@ -310,13 +336,15 @@ function switchSort(event: { detail: { value: number | string } }) {
 .details-total-group { flex-direction: row; align-items: baseline; gap: $space-detail; max-width: 100%; }
 .details-currency { @include type-style('label'); color: $text-secondary-light; }
 .details-total { @include type-style('metric'); color: #27272a; min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
-.details-amount { @include type-style('title'); color: #d67842; max-width: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.details-amount-income { color: #2f9e75; }
-.details-metadata, .details-option { flex-direction: row; align-items: center; flex-wrap: wrap; max-width: 100%; gap: $space-micro; }
+.details-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.details-amount { @include type-style('title'); color: $theme-navigation-light; max-width: 100%; margin-left: auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.details-metadata, .details-option { flex-direction: row; align-items: center; flex-wrap: wrap; max-width: 100%; gap: $space-detail; }
+.details-when { margin-left: auto; font-variant-numeric: tabular-nums; }
 .details-period, .details-caption { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .details-list { position: relative; margin-top: $space-section; }
 .details-preview { @include skeleton.pulse; }
-.details-preview-row { padding: $space-card; gap: $space-detail; box-sizing: border-box; min-height: $space-card * 2 + type-line('title') + $space-detail + type-line('caption') + $space-hairline; }
+.details-preview-row { padding: $space-card; box-sizing: border-box; min-height: $space-card * 2 + type-line('title') + $space-detail + type-line('caption') + $space-hairline; }
+.details-preview-icon { @include skeleton.shape; width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 50%; }
 .details-preview-main { min-height: type-line('title'); }
 .details-preview-title { @include skeleton.metric('body', 40%); }
 .details-preview-amount { @include skeleton.metric('title', 16%); }
@@ -335,11 +363,14 @@ function switchSort(event: { detail: { value: number | string } }) {
 .details-row-dark { background-color: $theme-surface-dark; }
 .details-row-first { border-top-left-radius: 14px; border-top-right-radius: 14px; }
 .details-row-last { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
-.details-divider { height: $space-hairline; margin: 0 $space-inline; background-color: #edf0f4; }
+.details-divider { height: $space-hairline; margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); background-color: #edf0f4; }
 .details-divider-dark { background-color: #30343b; }
-.details-edit { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; min-height: $space-controlMin; gap: $space-detail; padding: $space-card; margin: 0; border: 0; border-radius: 6px; text-align: left; @include button-background(transparent); }
+.details-edit, .details-preview-row { display: flex; flex-direction: row; align-items: center; gap: $space-card; }
+.details-edit { width: 100%; box-sizing: border-box; min-height: $space-controlMin; padding: $space-card; margin: 0; border: 0; border-radius: 6px; text-align: left; @include button-background(transparent); }
 .details-edit { @include borderless-button; }
-.details-description { @include type-style('body'); color: #27272a; flex: 1; min-width: $space-controlMin; overflow-wrap: anywhere; }
+.details-description { @include type-style('card-title'); color: $theme-navigation-light; flex: 1; min-width: $space-controlMin; overflow-wrap: anywhere; }
 .details-text-dark { color: #ececf0; }
+.details-amount-income { color: #087852; }
+.details-amount-income-dark { color: #50d5a4; }
 .details-muted-dark { color: $text-secondary-dark; }
 </style>

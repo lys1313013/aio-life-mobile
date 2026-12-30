@@ -17,6 +17,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
+import BankCardArtwork from './components/BankCardArtwork.uvue';
 import BankSelector from './components/BankSelector.uvue';
 import { contrastingText } from '../../services/color-contrast.ts';
 import { bankCardColor, cardColors, releaseCardImage, statusMap } from './services/card-display.ts';
@@ -318,7 +319,7 @@ async function save() {
 </script>
 
 <template>
-  <RecordEditPage :title="title" :editing="!!id" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
+  <RecordEditPage :title="title" :editing="!!id" :show-title="!!id" :ready="!!draft" :loading="loading" :error="loadError" :form-error="formError"
     :skeleton="['field', 'pair', 'attachment', 'pair', 'field', 'field']" @back="cancel" @retry="load">
     <template v-if="!!draft">
       <BankSelector :banks="banks" :bank-id="draft.bankId" :custom-bank-name="draft.customBankName"
@@ -333,11 +334,9 @@ async function save() {
         <view class="draft-limit">
           <view class="draft-ratio">
             <view class="draft-face" :class="{ 'card-face-image': !!coverPreview }" :style="{ backgroundColor: cardColor(draft) }">
-              <view v-if="!coverPreview" class="face-orbit" aria-hidden="true" />
               <image v-if="coverPreview" :src="coverPreview" mode="aspectFit" class="draft-cover" @load="imageLoad" @error="imageError" />
-              <text v-if="!coverPreview" class="draft-bank-name" :style="{ color: draftInk }">{{ draftBank }}</text>
-              <view v-if="!coverPreview" class="draft-chip" aria-hidden="true" />
-              <text v-if="!coverPreview" class="draft-card-type" :style="{ color: draftInk }">{{ draftType }}</text>
+              <BankCardArtwork v-else preview :bank="draftBank" :ink="draftInk"
+                :product="draft.cardName || draftBankOption?.code || (draft.bankId === originalBankId ? draft.bankCode : '')" />
               <ImagePlaceholder v-if="previewLoading" loading label="正在加载卡面" />
             </view>
           </view>
@@ -462,22 +461,8 @@ async function save() {
 }
 .editor-cover-row { display: flex; flex-direction: column; align-items: center; gap: $space-inline; margin-bottom: $space-form; }
 .editor-cover-actions { display: flex; flex-direction: row; width: 100%; max-width: 280px; min-width: 0; gap: $space-inline; align-items: center; justify-content: space-between; }
-.draft-bank-name { position: relative; @include type-style('body'); color: #f1f4f9; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.draft-card-type { position: relative; @include type-style('caption'); color: #f1f4f9; }
-.draft-chip { width: 34px; height: 27px; border-radius: 6px; background-color: #d2c39b80; }
 .editor-more { display: flex; flex-direction: row; align-items: center; justify-content: space-between; min-height: $space-controlMin; width: 100%; margin: 0 0 $space-inline; padding: 0; border: 0; background-color: transparent; }
 .editor-more, .color-target { @include borderless-button; }
-.face-orbit {
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  right: -115px;
-  top: -36px;
-  border: $space-hairline solid #ffffff0d;
-  border-radius: 50%;
-  box-shadow: 0 0 0 26px #ffffff04, 0 0 0 62px #ffffff03;
-  pointer-events: none;
-}
 .palette {
   flex-wrap: wrap;
 }

@@ -6,7 +6,7 @@ import FormField from '../../components/FormField.uvue'
 import FormActions from '../../components/FormActions.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
 import MobileSwitch from '../../components/MobileSwitch.uvue'
-import ConfirmAction from '../../components/ConfirmAction.uvue'
+import RowActionMenu from '../../components/RowActionMenu.uvue'
 import AppIcon from '../../components/AppIcon.uvue'
 import { themeClass } from '../../services/theme.ts'
 import { session } from '../../services/session.ts'
@@ -16,7 +16,7 @@ import { leaveRecordEditor, takeRecordEditorSource } from '../../services/record
 import type { UserTagCreateReq } from '../../services/api-payload.ts'
 import type { UserTag } from './services/expense-tags.ts'
 import { brief, createTag, listTags, managerRoute, removeTag, reorder, summary, tagPatch, updateTag } from './services/expense-tags.ts'
-import ExpenseTagChips from './components/ExpenseTagChips.uvue'
+import ExpenseTagName from './components/ExpenseTagName.uvue'
 
 let source: ReturnType<typeof takeRecordEditorSource> = null
 const rows = ref<UserTag[]>([])
@@ -137,9 +137,21 @@ async function toggle(tag: UserTag) {
   catch (e) { tag.isEnabled = before; report(e) }
   finally { pending.value = pending.value.filter(id => id !== tag.id) }
 }
-async function move(index: number, offset: number) {
-  if (ordering.value) return
-  const ids = rows.value.map(tag => tag.id)
+function actions(index: number) {
+  const options = [{ key: 'edit', label: '编辑', icon: 'aio:edit-square' }]
+  if (keyword.value.trim() || ordering.value) return options
+  if (index > 0) options.push({ key: 'up', label: '上移', icon: 'ant-design:up-outlined' })
+  if (index < rows.value.length - 1) options.push({ key: 'down', label: '下移', icon: 'ant-design:down-outlined' })
+  return options
+}
+async function act(tag: UserTag, action: string) {
+  if (action === 'edit') return edit(tag)
+  if (action !== 'up' && action !== 'down') return
+  if (keyword.value.trim() || ordering.value || pending.value.includes(tag.id)) return
+  const ids = rows.value.map(row => row.id)
+  const index = ids.indexOf(tag.id)
+  const offset = action === 'up' ? -1 : 1
+  if (index < 0 || index + offset < 0 || index + offset >= ids.length) return
   ids.splice(index + offset, 0, ids.splice(index, 1)[0])
   ordering.value = true
   try {
@@ -166,14 +178,35 @@ async function remove(tag: UserTag) {
     <template #headerActions>
       <MobileButton prevent-repeat v-if="!draft && ready" navigation label="新增标签" icon="lucide:plus" variant="ghost" @click="edit()" />
     </template>
+    <template #loading>
+      <view class="loading-tags" role="status" aria-label="正在加载标签">
+        <view class="loading-search" :class="themeClass('loading-shape')" />
+        <view class="tag-list" :class="themeClass('tag-list')" aria-hidden="true">
+          <view v-for="n in 8" :key="n">
+            <view v-if="n > 1" class="tag-divider" :class="themeClass('tag-divider')" />
+            <view class="tag-row">
+              <view class="loading-mark" :class="themeClass('loading-shape')" />
+              <view class="loading-copy">
+                <view class="loading-name" :class="themeClass('loading-shape')" />
+                <view class="loading-caption" :class="themeClass('loading-shape')" />
+              </view>
+              <view class="loading-control" :class="themeClass('loading-shape')" />
+            </view>
+          </view>
+        </view>
+      </view>
+    </template>
     <template v-if="draft">
       <FormField label="标签名称" required v-model="draft.name" :disabled="saving" />
       <FormField label="颜色">
-        <view class="wrap">
-          <MobileButton v-for="color in palette" :key="color" :label="'颜色 ' + color" variant="ghost" :disabled="saving" @click="draft.color = color">
+        <view class="wrap palette">
+          <button v-for="color in palette" :key="color" class="color-choice" role="button" hover-class="none" :aria-label="'颜色 ' + color"
+            :aria-pressed="draft.color === color" :disabled="saving" @click="draft.color = color">
             <view class="swatch" :style="{ backgroundColor: color }"><AppIcon v-if="draft.color === color" name="lucide:check" color="#ffffff" :size="16" /></view>
-          </MobileButton>
-          <MobileButton label="清除颜色" icon="lucide:x" variant="ghost" :disabled="saving" @click="draft.color = null" />
+          </button>
+          <button class="color-choice" role="button" hover-class="none" aria-label="清除颜色" :disabled="saving" @click="draft.color = null">
+            <AppIcon name="lucide:x" />
+          </button>
         </view>
       </FormField>
       <FormField label="图标">
@@ -204,19 +237,22 @@ async function remove(tag: UserTag) {
         <text class="note" :class="themeClass('note')" role="alert">{{ countError }}</text>
         <MobileButton label="重试加载标签笔数" icon="lucide:rotate-cw" variant="ghost" @click="loadCounts" />
       </view>
-      <text v-if="!visible.length" class="note" :class="themeClass('note')">暂无标签</text>
-      <view v-for="(tag, index) in visible" :key="tag.id" class="tag-row">
-        <view class="name">
-          <ExpenseTagChips :tags="[tag]" />
-          <text class="note" :class="themeClass('note')">{{ tag.scope === 'GLOBAL' ? '全局' : '仅支出' }} · {{ counts ? (counts[tag.id] ?? 0) : '—' }} 笔</text>
+      <text v-if="!visible.length" class="note tags-empty" :class="themeClass('note')">{{ keyword.trim() ? '没有匹配的标签' : '暂无标签' }}</text>
+      <view v-else class="tag-list" :class="themeClass('tag-list')">
+        <view v-for="(tag, index) in visible" :key="tag.id">
+          <view v-if="index" class="tag-divider" :class="themeClass('tag-divider')" />
+          <view class="tag-row">
+            <button hover-class="none" role="button" class="edit-tag" :aria-label="'编辑标签：' + tag.name" :disabled="pending.includes(tag.id)" @click="edit(tag)">
+              <ExpenseTagName :tag="tag" :caption="(tag.scope === 'GLOBAL' ? '全局' : '仅支出') + ' · ' + (counts ? (counts[tag.id] ?? 0) : '—') + ' 笔'" />
+            </button>
+            <view class="tag-controls">
+              <MobileSwitch :aria-label="(tag.isEnabled ? '停用' : '启用') + tag.name" :checked="tag.isEnabled === 1" :readonly="pending.includes(tag.id)" @change="toggle(tag)" />
+              <RowActionMenu :label="tag.name + '更多操作'" dialog-label="标签操作" :actions="actions(index)" :disabled="pending.includes(tag.id)"
+                delete-label="删除" confirm-label="删除标签" :delete-message="'删除「' + tag.name + '」？仅可删除未使用的标签，删除后无法恢复。'"
+                :remove="() => remove(tag)" @action="act(tag, $event)" />
+            </view>
+          </view>
         </view>
-        <MobileSwitch :aria-label="(tag.isEnabled ? '停用' : '启用') + tag.name" :checked="tag.isEnabled === 1" :readonly="pending.includes(tag.id)" @change="toggle(tag)" />
-        <template v-if="!keyword.trim()">
-          <MobileButton label="上移" icon="ant-design:up-outlined" variant="ghost" :disabled="!index || ordering" @click="move(index, -1)" />
-          <MobileButton label="下移" icon="ant-design:down-outlined" variant="ghost" :disabled="index === visible.length - 1 || ordering" @click="move(index, 1)" />
-        </template>
-        <MobileButton label="编辑标签" icon="lucide:pencil" variant="ghost" :interaction-locked="pending.includes(tag.id)" @click="edit(tag)" />
-        <ConfirmAction label="删除标签" message="删除未使用的标签？" :trigger-disabled="pending.includes(tag.id)" :action="() => remove(tag)" />
       </view>
     </template>
     <template v-if="draft" #actions>
@@ -233,10 +269,38 @@ async function remove(tag: UserTag) {
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
-.tag-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; padding: $space-inline 0; }
-.name { min-width: $space-modalActionMin; flex: 1; gap: $space-detail; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
+@use '../../styles/skeleton';
+.tag-list { border-radius: 16px; background-color: $theme-surface-light; }
+.tag-list-dark { background-color: $theme-surface-dark; }
+.tag-row { flex-direction: row; align-items: center; padding: $space-inline $space-detail $space-inline $space-card; gap: $space-inline; }
+.tag-controls { flex-direction: row; align-items: center; flex-shrink: 0; }
+.tag-divider { margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); height: $space-hairline; background-color: $theme-skeleton-light; }
+.tag-divider-dark { background-color: $theme-skeleton-dark; }
+.edit-tag, .color-choice {
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  min-height: $space-controlMin; min-width: $space-controlMin; padding: 0; margin: 0; border: 0;
+  @include button-background(transparent); @include borderless-button;
+}
+.edit-tag { flex: 1; }
+.tags-empty { padding: $space-overlayBlock 0; text-align: center; }
 .note { @include type-style('caption'); color: $text-secondary-light; }
 .note-dark { color: $text-secondary-dark; }
 .wrap { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.palette { max-width: $space-controlMin * 8; }
+.color-choice { width: 12.5%; }
+@media (max-width: ($space-controlMin * 8 + $space-page * 2 - $space-hairline)) {
+  .color-choice { width: 25%; }
+}
 .swatch { width: $space-compactRowMin; height: $space-compactRowMin; border-radius: $space-compactRowMin; align-items: center; justify-content: center; }
+.loading-tags { @include skeleton.pulse; }
+.loading-search { @include skeleton.shape; height: $space-controlMin; margin-bottom: $space-form; border-radius: 12px; }
+.loading-mark { @include skeleton.shape; width: $space-compactRowMin + $space-detail; height: $space-compactRowMin + $space-detail; border-radius: 50%; }
+.loading-copy { flex: 1; height: $space-controlMin; margin-left: $space-card - $space-inline; gap: $space-inline; justify-content: center; }
+.loading-name { @include skeleton.metric('card-title', 46%); align-self: flex-start; }
+.loading-caption { @include skeleton.metric('caption', 31%); align-self: flex-start; }
+.loading-control { @include skeleton.shape; width: $space-switchTrackWidth; height: $space-switchTrackHeight; margin-right: $space-controlMin + $space-detail; border-radius: $space-switchTrackHeight; }
+.loading-shape-dark { @include skeleton.dark; }
+@include skeleton.motion('.loading-tags');
 </style>

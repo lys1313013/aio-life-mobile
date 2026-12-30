@@ -2,8 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import ConfirmAction from '../../../components/ConfirmAction.uvue';
 import BillCaption from './BillCaption.uvue';
-import { localIcon } from '../../../services/icons/catalog.ts';
-import CategoryIcon from '../../../components/CategoryIcon.uvue';
+import LedgerCategoryBadge from './LedgerCategoryBadge.uvue';
 import SelectionIcon from '../../../components/SelectionIcon.uvue';
 import type { BillOption } from '../services/import-preview.ts';
 import ExpenseTagChips from './ExpenseTagChips.uvue';
@@ -23,7 +22,6 @@ const props = defineProps<{
   remove: () => Promise<unknown>;
 }>();
 const expense = computed(() => !!props.item);
-const hasBadge = computed(() => props.selecting || !!(props.item?.icon && localIcon(props.item.icon)));
 const kindLabel = computed(() => expense.value ? '支出' : '收入');
 const emit = defineEmits(['edit', 'select', 'open', 'close']);
 // 操作区容纳一个至少 44px 的按钮，两侧留公共行内间距。
@@ -104,7 +102,7 @@ function finishSlide() {
 </script>
 <template>
   <view class="ledger-row" :class="[expense ? 'expense-row' : 'income-row', themeClass('ledger-row'), { 'ledger-row-first': !expense && first, 'ledger-row-last': !expense && last }]">
-    <view v-if="!first" class="ledger-divider" :class="[themeClass('ledger-divider'), { 'expense-divider': expense && hasBadge }]" />
+    <view v-if="!first" class="ledger-divider" :class="themeClass('ledger-divider')" />
     <view class="ledger-clip">
       <!-- 内容与末端操作共用位移。相对定位不改变行高，也让确认框按视口定位。 -->
       <view class="ledger-content" :class="[themeClass('ledger-content'), { 'ledger-dragging': dragging }]"
@@ -115,14 +113,10 @@ function finishSlide() {
           :aria-label="(selecting ? '选择' : '编辑') + kindLabel + '：' + summary + '，' + amount"
           :aria-description="description" :aria-pressed="selecting ? selected : undefined"
           @click="activate" @keydown.enter.prevent="activate" @keydown.space.prevent="activate">
-          <view v-if="hasBadge" :class="{ 'expense-badge': expense }" aria-hidden="true">
+          <view class="expense-badge" aria-hidden="true">
             <SelectionIcon v-if="selecting" class="ledger-select" :selected="!!selected" :size="22" />
-            <template v-else-if="item">
-              <view class="badge-tint" :class="themeClass('badge-tint')" :style="{ backgroundColor: item.color }" />
-              <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
-            </template>
+            <LedgerCategoryBadge v-else :icon="item?.icon || incomeType?.icon" :color="item?.color || incomeType?.color" />
           </view>
-          <CategoryIcon v-else-if="incomeType?.icon" optional :icon="incomeType.icon" :color="incomeType.color || '#1890ff'" :size="20" aria-hidden="true" />
           <view v-if="item" class="ledger-copy">
             <view class="expense-line">
               <text class="ledger-summary merchant" :class="themeClass('ink')" :max-lines="1">{{ summary }}</text>
@@ -140,8 +134,8 @@ function finishSlide() {
           </view>
           <view v-else class="ledger-copy">
             <view class="ledger-heading">
-              <text class="ledger-summary" :class="themeClass('ink')">{{ summary }}</text>
-              <text class="ledger-money ledger-money-income">{{ amount }}</text>
+              <text class="ledger-summary merchant" :class="themeClass('ink')" :max-lines="1">{{ summary }}</text>
+              <text class="ledger-money credit" :class="themeClass('credit')">{{ amount }}</text>
             </view>
             <view class="ledger-meta">
               <text v-if="summary !== category" class="ledger-detail" :class="themeClass('ledger-detail')">{{ category }}</text>
@@ -166,7 +160,7 @@ function finishSlide() {
 .ledger-row-first { border-top-left-radius: 14px; border-top-right-radius: 14px; }
 .ledger-row-last { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
 .ledger-row-dark { background-color: #1c1e22; }
-.ledger-divider { height: $space-hairline; margin: 0 $space-inline; background-color: #edf0f4; }
+.ledger-divider { height: $space-hairline; margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); background-color: #edf0f4; }
 .ledger-divider-dark { background-color: #30343b; }
 .ledger-clip { overflow: hidden;
 /* #ifndef APP */
@@ -186,18 +180,14 @@ border-radius: 12px;
 .ledger-checked-dark { background-color: rgba($theme-navigation-dark, .1); }
 .ledger-heading { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: $space-inline; }
 .ledger-summary { flex: 1; min-width: 0; @include type-style('body'); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ledger-money { flex-shrink: 0; white-space: nowrap; @include type-style('title'); }
-.ledger-money-income { color: #2f9e75; }
+.ledger-money { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; @include type-style('title'); }
 .ledger-meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: $space-detail $space-inline; }
 .ledger-detail { @include type-style('caption'); color: $text-secondary-light; overflow-wrap: anywhere; }
 .ledger-date { margin-left: auto; @include type-style('caption'); color: $text-secondary-light; flex-shrink: 0; }
-.expense-divider { margin: 0 $space-card 0 ($space-card * 2 + $space-compactRowMin + $space-detail); }
 .expense-badge {
   position: relative; flex-shrink: 0; width: $space-compactRowMin + $space-detail;
   height: $space-compactRowMin + $space-detail; justify-content: center; align-items: center;
 }
-.badge-tint { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 50%; opacity: 0.12; }
-.badge-tint-dark { opacity: 0.2; }
 .expense-line { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .merchant { @include type-style('card-title'); color: #202734; }
 .expense-amount { font-weight: type-weight('strong'); color: #202734; max-width: 65%; overflow-wrap: anywhere; white-space: normal; }
