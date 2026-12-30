@@ -1,0 +1,23 @@
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+// 六项统计共享一个表面，列宽由页面根据最长数值决定。App 用 appGridItem 预留行距。
+@mixin overview($three-columns) {
+  .metrics {
+    @include grid-layout;
+    @include grid-columns(2);
+    background-color: $theme-surface-light;
+    border-radius: 14px;
+    padding: $space-inline 0;
+    /* #ifndef APP */
+    gap: $space-inline;
+    /* #endif */
+    /* #ifdef APP */
+    padding-bottom: 0;
+    /* #endif */
+  }
+  .metrics-dark { background-color: $theme-surface-dark; }
+  @media (min-width: $three-columns) { .metrics { @include grid-columns(3); } }
+  @media (min-width: 900px) { .metrics { @include grid-columns(6); } }
+}

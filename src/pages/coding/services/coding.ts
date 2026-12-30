@@ -30,3 +30,8 @@ export function openExternal(url: string) {
   openExternalLink(url)
 }
 export function calendarSummary(days:{date:string,count:number}[],today:string){const sorted=days.filter(day=>day.date<=today).sort((a,b)=>a.date.localeCompare(b.date));let streak=0;for(let i=sorted.length-1;i>=0;i--){if(sorted[i].count>0)streak++;else if(sorted[i].date!==today)break}return{today:sorted.find(day=>day.date===today)?.count||0,streak,total:sorted.reduce((n,day)=>n+day.count,0),active:sorted.filter(day=>day.count>0).length}}
+
+export function groupedCount(value: unknown) {
+  const text = String(value ?? 0);
+  return text.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}

@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import AppIcon from '../../components/AppIcon.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import { useWindowResize } from '../../services/window-resize.ts';
+import typography from '../../styles/typography.json';
+import { groupedCount, openExternal } from './services/coding.ts';
+
+const props = defineProps<{ articles: Array<{
+  id: string;
+  title: string;
+  url: string;
+  postTime: string;
+  description?: string;
+  viewCount: number;
+  commentCount: number;
+  likeCount: number;
+  collectCount: number;
+}> }>();
+const counters = [
+  { key: 'viewCount', label: '浏览', icon: 'ant-design:eye-outlined' },
+  { key: 'commentCount', label: '评论', icon: 'ant-design:message-outlined' },
+  { key: 'likeCount', label: '点赞', icon: 'ant-design:like-outlined' },
+  { key: 'collectCount', label: '收藏', icon: 'ant-design:star-outlined' },
+] as const;
+const instance = getCurrentInstance();
+const expanded = ref<string[]>([]);
+const overflowing = ref<string[]>([]);
+const measuring = ref(true);
+let revision = 0;
+
+function toggle(id: string) {
+  expanded.value = expanded.value.includes(id) ? expanded.value.filter(value => value !== id) : [...expanded.value, id];
+}
+
+// 外层在测量时仍约束为两行，实际文字按当前列宽排版，不按中英文字数猜测截断位置。
+async function measure() {
+  const current = ++revision;
+  measuring.value = true;
+  await nextTick();
+  if (current !== revision || !instance?.proxy) return;
+  const descriptions = props.articles.filter(item => item.description);
+  uni.createSelectorQuery().in(instance.proxy).selectAll('.record-description').boundingClientRect(rects => {
+    if (current !== revision) return;
+    const heights = Array.isArray(rects) ? rects : [];
+    overflowing.value = descriptions.filter((item, index) => {
+      const height = heights[index]?.height;
+      return !height || height > typography.roles.label.lineHeight * 2;
+    }).map(item => item.id);
+    measuring.value = false;
+  }).exec();
+}
+
+onMounted(measure);
+watch(() => props.articles, measure);
+useWindowResize(measure);
+onUnmounted(() => { revision++; });
+</script>
+
+<template>
+  <view class="article-list">
+    <view v-for="item in articles" :key="item.id" class="article" :class="themeClass('article')">
+      <view class="article-header">
+        <view class="heading-copy">
+          <text class="record-title" :class="themeClass('record-title')">{{ item.title }}</text>
+          <text class="caption" :class="themeClass('caption')">{{ item.postTime }}</text>
+        </view>
+        <MobileButton :label="'打开文章：' + item.title" icon="ant-design:export-outlined" variant="ghost"
+          :icon-color="themePalette().secondaryTextColor" @click="openExternal(item.url)" />
+      </view>
+      <view v-if="item.description" :class="{ 'summary-window': !expanded.includes(item.id) }">
+        <text class="record-description"
+          :max-lines="measuring || expanded.includes(item.id) ? -1 : 2"
+          :class="[themeClass('record-description'), { 'description-collapsed': !measuring && !expanded.includes(item.id) }]">
+          {{ item.description }}
+        </text>
+      </view>
+      <view class="article-footer">
+        <view class="meta-list">
+          <view v-for="counter in counters" :key="counter.key" class="meta-item"
+            :aria-label="counter.label + ' ' + (item[counter.key] || 0)">
+            <AppIcon :name="counter.icon" :size="14" :color="themePalette().secondaryTextColor" />
+            <text class="caption" :class="themeClass('caption')">{{ groupedCount(item[counter.key]) }}</text>
+          </view>
+        </view>
+        <MobileButton v-if="overflowing.includes(item.id)" :label="expanded.includes(item.id) ? '收起摘要' : '展开摘要'"
+          :aria-expanded="expanded.includes(item.id)" :aria-description="item.title" variant="ghost"
+          :icon="expanded.includes(item.id) ? 'ant-design:up-outlined' : 'ant-design:down-outlined'"
+          :icon-color="themePalette().secondaryTextColor" @click="toggle(item.id)" />
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/typography' as *;
+
+.article-list { display: flex; flex-direction: column; gap: $space-section; }
+.article {
+  display: flex;
+  flex-direction: column;
+  gap: $space-inline;
+  padding: $space-card;
+  background-color: $theme-surface-light;
+  border-radius: 14px;
+}
+.article-dark { background-color: $theme-surface-dark; }
+.article-header, .article-footer, .meta-list, .meta-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.article-header, .article-footer { gap: $space-inline; }
+.heading-copy, .meta-list { flex: 1; min-width: 0; }
+.heading-copy { gap: $space-micro; }
+.record-title { @include type-style('card-title'); @include wrap-long-text; color: $theme-navigation-light; }
+.record-title-dark { color: $theme-navigation-dark; }
+.caption { @include type-style('caption'); color: $theme-text-secondary-light; }
+.record-description {
+  @include type-style('label');
+  @include wrap-long-text;
+  flex-shrink: 0;
+  color: $theme-text-secondary-light;
+}
+.caption-dark, .record-description-dark { color: $theme-text-secondary-dark; }
+.summary-window { max-height: type-line('label') * 2; overflow: hidden; }
+.description-collapsed { @include clamp-text(2); }
+.meta-list { gap: $space-card; flex-wrap: wrap; }
+.meta-item { gap: $space-detail; }
+</style>

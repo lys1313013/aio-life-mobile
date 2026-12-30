@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import MobileButton from '../../components/MobileButton.uvue';
+import PageHeader from '../../components/PageHeader.uvue';
+import { useMenuPageTitle } from '../../services/menu-access.ts';
+import { pushPage } from '../../services/page-push.ts';
+import { themeClass } from '../../services/theme.ts';
+import spacing from '../../styles/spacing.json';
+
+defineProps<{ title: string; username: string }>();
+const menuTitle = useMenuPageTitle();
+</script>
+
+<template>
+  <PageHeader :title="title" back :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
+    <view class="coding-identity">
+      <text class="coding-title" :class="themeClass('coding-title')" :max-lines="1">{{ menuTitle || title }}</text>
+      <text v-if="username" class="account-name" :class="themeClass('account-name')" :max-lines="1">{{ username }}</text>
+    </view>
+    <template #actions>
+      <MobileButton navigation label="账号绑定" icon="lucide:link" variant="ghost"
+        @click="pushPage({ url: '/pages/profile-settings/bindings' })" />
+    </template>
+  </PageHeader>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/typography' as *;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/theme-tokens' as *;
+
+.coding-identity {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: $space-inline;
+}
+.coding-title, .account-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coding-title { @include type-style('title'); color: $theme-navigation-light; flex: 1; }
+.coding-title-dark { color: $theme-navigation-dark; }
+.account-name { @include type-style('label'); color: $theme-text-secondary-light; max-width: 50%; }
+.account-name-dark { color: $theme-text-secondary-dark; }
+</style>

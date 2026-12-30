@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { pushPage } from '../../services/page-push.ts'
 import { useAppLayout } from '../../services/app-layout.ts'
 const { appGridItem } = useAppLayout()
 
 import ContentSkeleton from '../../components/ContentSkeleton.uvue';
 import { computed, onUnmounted, reactive, ref } from 'vue';
 import MobilePage from '../../components/MobilePage.uvue';
-import PageHeader from '../../components/PageHeader.uvue';
+import CodingHeader from './CodingHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import CodingHeatmap from './CodingHeatmap.uvue';
-import MetricCard from '../../components/MetricCard.uvue';
+import LeetcodeMetrics from './LeetcodeMetrics.uvue';
 import {
   fetchCodingBindings,
   fetchLeetcodeProfile,
@@ -70,6 +69,32 @@ const difficultyProgress = computed(() => ['EASY', 'MEDIUM', 'HARD'].map((diffic
   accepted: (progress.value?.numAcceptedQuestions || []).find((row) => row.difficulty === difficulty)?.count || 0,
   total: ['numAcceptedQuestions', 'numFailedQuestions', 'numUntouchedQuestions'].reduce((sum, key) => sum + ((progress.value?.[key] || []).find((row) => row.difficulty === difficulty)?.count || 0), 0),
 })));
+
+function metric(key: keyof typeof sections, label: string, value: string | number, detail = '') {
+  const section = sections[key];
+  return {
+    label,
+    value: section.loaded ? value : '—',
+    detail: section.loaded ? detail : '',
+    loading: section.loading && !section.loaded,
+  };
+}
+const rankings = computed(() => [
+  metric('profile', '全站排名', profile.value?.siteRanking || '—'),
+  metric('contest', '竞赛分数', Math.round(contest.value?.rating || 0)),
+  metric('contest', '全球排名', contest.value?.globalRanking || '—',
+    contest.value?.globalRanking && contest.value?.globalTotalParticipants ? '共 ' + contest.value.globalTotalParticipants + ' 人' : ''),
+  metric('contest', '全国排名', contest.value?.localRanking || '—',
+    contest.value?.localRanking && contest.value?.localTotalParticipants ? '共 ' + contest.value.localTotalParticipants + ' 人' : ''),
+]);
+const activity = computed(() => [
+  metric('profile', '已解题', solved.value, '/ ' + total.value),
+  metric('profile', '声望', profile.value?.profile?.reputation || 0),
+  metric('calendar', '累计活跃天数', calendar.value?.totalActiveDays || 0, '天'),
+  metric('calendar', '最活跃的一天', peakDay.value.count || '—', peakDay.value.count ? '次 · ' + peakDay.value.date : ''),
+  metric('calendar', '今日提交次数', summary.value.today),
+  metric('daily', '每日一题', daily.value.some(item => item.userStatus === 'FINISH') ? '已完成' : '未完成'),
+]);
 
 async function load(section = '') {
   if (!alive || (section ? sections[section].loading : loading.value)) return;
@@ -195,41 +220,70 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
     "
   >
     <template #header>
-      <PageHeader title="LeetCode" back @back="uni.navigateBack()" />
+      <CodingHeader title="LeetCode" :username="username" />
     </template>
-    <view
-      class="body ui-page-body"
-      :class="themeClass('body')"
-      ><view class="actions ui-toolbar"
-        ><text class="account-name">{{ username }}</text
-        ><MobileButton
-          label="账号绑定"
-          icon="ant-design:link-outlined"
-          variant="quiet"
-          @click="pushPage({ url: '/pages/profile-settings/bindings' })" /></view
-      ><PageState :content-key="username" :inherit-initializing="false" :has-content="sections.profile.loaded || sections.contest.loaded || sections.calendar.loaded || sections.daily.loaded || sections.recent.loaded" :error="error" @retry="load()">
-        <PageState :content-key="username" class="coding-contest" role="region" aria-label="LeetCode 竞赛排名" :loading="sections.contest.loading && sections.contest.loaded" :error="sections.contest.error" has-content @retry="load('contest')"><view class="metrics ui-row ui-section"><MetricCard :style="appGridItem(2, 'inline', [[768, 4]], false)" label="全站排名" :loading="sections.profile.loading && !sections.profile.loaded" :value="String(profile?.siteRanking || '—')" /><MetricCard :style="appGridItem(2, 'inline', [[768, 4]], false)" label="竞赛分数" :loading="sections.contest.loading && !sections.contest.loaded" :value="sections.contest.loaded ? String(Math.round(contest?.rating || 0)) : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[768, 4]], false)" label="全球排名" :loading="sections.contest.loading && !sections.contest.loaded" :value="String(contest?.globalRanking || '—')" :unit="contest?.globalRanking && contest?.globalTotalParticipants ? '/ ' + contest.globalTotalParticipants : ''" /><MetricCard :style="appGridItem(2, 'inline', [[768, 4]], false)" label="全国排名" :loading="sections.contest.loading && !sections.contest.loaded" :value="String(contest?.localRanking || '—')" :unit="contest?.localRanking && contest?.localTotalParticipants ? '/ ' + contest.localTotalParticipants : ''" /></view></PageState>
-        <view class="progress-surface ui-card" :class="themeClass('progress-surface')"><view class="metrics progress-metrics ui-row ui-section"><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" label="已解题" :loading="sections.profile.loading && !sections.profile.loaded" :value="sections.profile.loaded ? String(solved) : '—'" :unit="'/ ' + total" /><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" label="声望" :loading="sections.profile.loading && !sections.profile.loaded" :value="sections.profile.loaded ? String(profile?.profile?.reputation || 0) : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" label="累计活跃天数" :loading="sections.calendar.loading && !sections.calendar.loaded" :value="sections.calendar.loaded ? String(calendar?.totalActiveDays || 0) : '—'" unit="天" /><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" label="最活跃的一天" :loading="sections.calendar.loading && !sections.calendar.loaded" :value="sections.calendar.loaded && peakDay.count ? String(peakDay.count) : '—'" :unit="peakDay.count ? '次 · ' + peakDay.date : ''" /><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" label="今日提交次数" :loading="sections.calendar.loading && !sections.calendar.loaded" :value="sections.calendar.loaded ? String(summary.today) : '—'" /><MetricCard :style="appGridItem(2, 'inline', [[768, 3]], false)" value-kind="text" label="每日一题" :loading="sections.daily.loading && !sections.daily.loaded" :value="sections.daily.loaded ? (daily.some((item) => item.userStatus === 'FINISH') ? '已完成' : '未完成') : '—'" /></view><text class="heading ui-section">做题进度</text><PageState :content-key="username" class="coding-profile" role="region" aria-label="LeetCode 做题进度" :loading="sections.profile.loading" :error="sections.profile.error" :has-content="sections.profile.loaded" @retry="load('profile')"><template #loading><view class="difficulty-list" role="status" aria-label="正在加载做题进度"><view :style="appGridItem(1, 'section', [[768, 3]], false)" v-for="difficulty in ['EASY', 'MEDIUM', 'HARD']" :key="difficulty" class="difficulty-row" aria-hidden="true"><view class="difficulty-head"><text class="difficulty-label" :class="'difficulty-' + difficulty">{{ labels[difficulty] }}</text><text class="muted" :class="themeClass('muted')">— / —</text></view><view class="progress-track" /></view></view></template><view class="difficulty-list"><view :style="appGridItem(1, 'section', [[768, 3]], false)" v-for="row in difficultyProgress" :key="row.difficulty" class="difficulty-row"><view class="difficulty-head"><text class="difficulty-label" :class="'difficulty-' + row.difficulty">{{ labels[row.difficulty] }}</text><text class="muted" :class="themeClass('muted')">{{ row.accepted }} / {{ row.total }}</text></view><view class="progress-track"><view class="progress-fill" :class="'fill-' + row.difficulty" :style="{ width: (row.total ? Math.round(row.accepted / row.total * 100) : 0) + '%' }" /></view></view></view></PageState></view>
-        <PageState :content-key="username" class="coding-calendar" role="region" aria-label="LeetCode 提交日历" skeleton="heatmap" :loading="sections.calendar.loading" :error="sections.calendar.error" :has-content="sections.calendar.loaded" @retry="load('calendar')">
+    <view class="body ui-page-body" :class="themeClass('body')">
+      <PageState :content-key="username" :inherit-initializing="false" :has-content="sections.profile.loaded || sections.contest.loaded || sections.calendar.loaded || sections.daily.loaded || sections.recent.loaded" :error="error" @retry="load()">
+        <PageState :content-key="username" class="coding-contest" role="region" aria-label="LeetCode 竞赛排名"
+          :loading="sections.contest.loading && sections.contest.loaded" :error="sections.contest.error" has-content @retry="load('contest')">
+          <view class="record ui-card" :class="themeClass('record')">
+            <LeetcodeMetrics ranking :items="rankings" />
+          </view>
+        </PageState>
+        <view class="progress-surface ui-card" :class="themeClass('progress-surface')">
+          <LeetcodeMetrics :items="activity" />
+          <text class="heading progress-heading" :class="themeClass('heading')">做题进度</text>
+          <PageState :content-key="username" class="coding-profile" role="region" aria-label="LeetCode 做题进度"
+            :loading="sections.profile.loading" :error="sections.profile.error" :has-content="sections.profile.loaded" @retry="load('profile')">
+            <template #loading>
+              <view class="difficulty-list" role="status" aria-label="正在加载做题进度">
+                <view v-for="difficulty in ['EASY', 'MEDIUM', 'HARD']" :key="difficulty" class="difficulty-row"
+                  :style="appGridItem(1, 'section', [[768, 3]])" aria-hidden="true">
+                  <view class="difficulty-head">
+                    <text class="difficulty-label" :class="['difficulty-' + difficulty, themeClass('difficulty-' + difficulty)]">{{ labels[difficulty] }}</text>
+                    <text class="muted" :class="themeClass('muted')">— / —</text>
+                  </view>
+                  <view class="progress-track" />
+                </view>
+              </view>
+            </template>
+            <view class="difficulty-list">
+              <view v-for="row in difficultyProgress" :key="row.difficulty" class="difficulty-row"
+                :style="appGridItem(1, 'section', [[768, 3]])">
+                <view class="difficulty-head">
+                  <text class="difficulty-label" :class="['difficulty-' + row.difficulty, themeClass('difficulty-' + row.difficulty)]">{{ labels[row.difficulty] }}</text>
+                  <text class="muted" :class="themeClass('muted')">{{ row.accepted }} / {{ row.total }}</text>
+                </view>
+                <view class="progress-track">
+                  <view class="progress-fill" :class="'fill-' + row.difficulty"
+                    :style="{ width: (row.total ? Math.round(row.accepted / row.total * 100) : 0) + '%' }" />
+                </view>
+              </view>
+            </view>
+          </PageState>
+        </view>
+        <PageState :content-key="username" class="coding-calendar" role="region" aria-label="LeetCode 提交日历"
+          skeleton="heatmap" :loading="sections.calendar.loading" :error="sections.calendar.error"
+          :has-content="sections.calendar.loaded" @retry="load('calendar')">
           <template #loading>
-            <text class="muted" :class="themeClass('muted')">过去一年共提交 — 次 · 连续提交 — 天</text>
             <view class="calendar-surface ui-card" :class="themeClass('calendar-surface')">
+              <text class="calendar-heading" :class="themeClass('heading')">过去一年共提交 — 次 · 连续提交 — 天</text>
               <CodingHeatmap :days="[]" loading />
             </view>
           </template>
-          <text class="muted" :class="themeClass('muted')">过去一年共提交 {{ summary.total }} 次 · 连续提交 {{ calendar?.recentStreak || summary.streak }} 天</text>
           <view class="calendar-surface ui-card" :class="themeClass('calendar-surface')">
+            <text class="calendar-heading" :class="themeClass('heading')">过去一年共提交 {{ summary.total }} 次 · 连续提交 {{ calendar?.recentStreak || summary.streak }} 天</text>
             <CodingHeatmap :days="days" start-at-latest />
           </view>
         </PageState>
-        <text class="heading ui-mt-section ui-section">每日一题</text>
+        <text class="heading ui-section" :class="themeClass('heading')">每日一题</text>
         <PageState :content-key="username" class="coding-daily" role="region" aria-label="LeetCode 每日一题" :loading="sections.daily.loading" :error="sections.daily.error" :has-content="sections.daily.loaded" :empty="!daily.length" empty-text="暂无每日一题" @retry="load('daily')"><template #loading><view class="record ui-card" :class="themeClass('record')"><ContentSkeleton variant="tile" /></view></template><view v-for="item in daily" :key="item.date" class="record ui-card" :class="themeClass('record')">
-          <view class="record-head"><view class="record-copy"><text class="record-title">{{ item.question.translatedTitle || item.question.title }}</text><view class="meta-list"><text class="muted" :class="themeClass('muted')">{{ item.date }}</text><text class="status-tag" :class="item.userStatus === 'FINISH' ? 'status-done' : 'status-pending'">{{ item.userStatus === 'FINISH' ? '已完成' : '未完成' }}</text></view></view><MobileButton label="打开题目" icon="ant-design:export-outlined" variant="quiet" @click="openExternal('https://leetcode.cn/problems/' + item.question.titleSlug + '/')" /></view>
+          <view class="record-head"><view class="record-copy"><text class="record-title" :class="themeClass('heading')">{{ item.question.translatedTitle || item.question.title }}</text><view class="meta-list"><text class="muted" :class="themeClass('muted')">{{ item.date }}</text><text class="status-tag" :class="item.userStatus === 'FINISH' ? ['status-done', themeClass('status-done')] : ['status-pending', themeClass('status-pending')]">{{ item.userStatus === 'FINISH' ? '已完成' : '未完成' }}</text></view></view><MobileButton :label="'打开题目：' + (item.question.translatedTitle || item.question.title)" icon="ant-design:export-outlined" variant="ghost" @click="openExternal('https://leetcode.cn/problems/' + item.question.titleSlug + '/')" /></view>
         </view>
 </PageState>
-        <text class="heading ui-mt-section ui-section">最近通过</text>
+        <text class="heading ui-section" :class="themeClass('heading')">最近通过</text>
         <PageState :content-key="username" class="coding-recent" role="region" aria-label="LeetCode 最近通过" :loading="sections.recent.loading" :error="sections.recent.error" :has-content="sections.recent.loaded" :empty="!recent.length" empty-text="暂无通过记录" @retry="load('recent')"><template #loading><view v-for="n in 2" :key="n" class="record ui-card" :class="themeClass('record')"><ContentSkeleton variant="tile" /></view></template><view v-for="item in recent" :key="item.submissionId" class="record ui-card" :class="themeClass('record')">
-          <view class="record-head"><view class="record-copy"><text class="record-title">{{ item.question.questionFrontendId }} · {{ item.question.translatedTitle || item.question.title }}</text><text class="muted" :class="themeClass('muted')">{{ new Date(Number(item.submitTime) * 1000).toLocaleString() }}</text></view><MobileButton label="打开题目" icon="ant-design:export-outlined" variant="quiet" @click="openExternal('https://leetcode.cn/problems/' + item.question.titleSlug + '/')" /></view>
+          <view class="record-head"><view class="record-copy"><text class="record-title" :class="themeClass('heading')">{{ item.question.questionFrontendId }} · {{ item.question.translatedTitle || item.question.title }}</text><text class="muted" :class="themeClass('muted')">{{ new Date(Number(item.submitTime) * 1000).toLocaleString() }}</text></view><MobileButton :label="'打开题目：' + (item.question.translatedTitle || item.question.title)" icon="ant-design:export-outlined" variant="ghost" @click="openExternal('https://leetcode.cn/problems/' + item.question.titleSlug + '/')" /></view>
         </view></PageState>
       </PageState></view>
   </MobilePage>
@@ -240,63 +294,36 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.body {
-  color: #263248;
-}
-.body-dark {
-  color: #e7e9ee;
-}
-.actions {
-}
-.metrics {
-
-@include grid-layout;
-
-@include grid-columns(2);
-
-  gap: $space-inline;
-}
-@media (min-width: 768px) {
-  .metrics {
-@include grid-columns(4);
- }
-}
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/status-tag';
+.body { color: $theme-navigation-light; }
+.body-dark { color: $theme-navigation-dark; }
 .record {
-  background-color: #ffffff;
+  background-color: $theme-surface-light;
   border-radius: 14px;
   display: flex;
   flex-direction: column;
-}
-.title {
-  @include type-style('title');
-
 }
 .muted {
   @include type-style('label');
   color: $text-secondary-light;
 }
-.heading {
-  @include type-style('title');
+.heading { @include type-style('title'); @include block-content; color: $theme-navigation-light; }
+.progress-heading { margin-top: $space-inline; }
+.calendar-heading { @include type-style('body-strong'); color: $theme-navigation-light; }
+.calendar-surface { background-color: $theme-surface-light; border-radius: 14px; }
+.calendar-surface-dark { background-color: $theme-surface-dark; }
 
-@include block-content;
+.record-dark { background-color: $theme-surface-dark; }
+.progress-surface { background-color: $theme-surface-light; border-radius: 14px; }
+.progress-surface-dark { background-color: $theme-surface-dark; }
 
-}
-.calendar-surface { background-color: #ffffff; border-radius: 14px; }
-.calendar-surface-dark { background-color: #1c1e22; }
-
-.record-dark, .article-dark { background-color: #1c1e22; }
-.progress-surface { background-color: #ffffff; border-radius: 14px; }
-.progress-surface-dark { background-color: #1c1e22; }
-
-.actions { align-items: center; justify-content: space-between; }
-.account-name { @include type-style('body-strong');  overflow-wrap: anywhere; }
 .record-head { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
 .record-copy { flex: 1; min-width: 0; gap: $space-detail; }
-.record-title { @include type-style('body-strong');   overflow-wrap: anywhere; }
-.record-description { @include type-style('label');  color: $text-secondary-light; overflow-wrap: anywhere; }
+.record-title { @include type-style('body-strong'); color: $theme-navigation-light; @include wrap-long-text; }
+.heading-dark { color: $theme-navigation-dark; }
 .meta-list { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-inline; }
-.meta-item { display: flex; flex-direction: row; align-items: center; gap: $space-detail; @include type-style('caption'); color: $text-secondary-light; }
-.description-dark, .muted-dark, .meta-item-dark, .repo-label-dark { color: $text-secondary-dark; }
+.muted-dark { color: $text-secondary-dark; }
 
 .difficulty-list { gap: $space-section; }
 /* #ifdef APP */
@@ -305,22 +332,23 @@ const labels: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD:
 .difficulty-row { gap: $space-detail; }
 .difficulty-head { flex-direction: row; justify-content: space-between; align-items: center; }
 .difficulty-label { @include type-style('label-strong');  }
-.difficulty-EASY { color: #379786; }
-.difficulty-MEDIUM { color: #b58a30; }
-.difficulty-HARD { color: #cb6272; }
+.difficulty-EASY { @include status-tag.ink(#379786, $theme-navigation-light); }
+.difficulty-MEDIUM { @include status-tag.ink(#b58a30, $theme-navigation-light); }
+.difficulty-HARD { @include status-tag.ink(#cb6272, $theme-navigation-light); }
+.difficulty-EASY-dark { @include status-tag.ink(#379786, $theme-navigation-dark); }
+.difficulty-MEDIUM-dark { @include status-tag.ink(#b58a30, $theme-navigation-dark); }
+.difficulty-HARD-dark { @include status-tag.ink(#cb6272, $theme-navigation-dark); }
 .progress-track { height: 5px; border-radius: 5px; background-color: rgba(128,138,156,.12); overflow: hidden; }
 .progress-fill { height: 5px; border-radius: 5px; }
 .fill-EASY { background-color: #56b5a2; }
 .fill-MEDIUM { background-color: #d3af56; }
 .fill-HARD { background-color: #d97884; }
 .status-tag { @include type-style('badge'); padding: $space-micro $space-detail; border-radius: 4px; }
-.status-done { color: #3a9d78; background-color: rgba(58,157,120,.1); }
-.status-pending { color: #b58a30; background-color: rgba(181,138,48,.1); }
-@media (min-width: 768px) { .progress-metrics {
-@include grid-columns(3);
- } .difficulty-list {
-@include grid-layout;
-
-@include grid-columns(3);
- } }
+.status-done { @include status-tag.positive($theme-navigation-light); }
+.status-done-dark { @include status-tag.positive($theme-navigation-dark); }
+.status-pending { @include status-tag.warning($theme-navigation-light); }
+.status-pending-dark { @include status-tag.warning($theme-navigation-dark); }
+@media (min-width: 768px) {
+  .difficulty-list { @include grid-layout; @include grid-columns(3); }
+}
 </style>
