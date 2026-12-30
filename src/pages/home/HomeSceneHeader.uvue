@@ -63,7 +63,7 @@ watch([() => scene.value.path, () => props.active, () => props.refreshing], () =
 .scene-copy {
   position: absolute;
   top: $space-card + $space-micro;
-  bottom: $space-card;
+  bottom: $space-card + $space-detail;
   right: 5%;
   width: 45%;
   justify-content: space-between;

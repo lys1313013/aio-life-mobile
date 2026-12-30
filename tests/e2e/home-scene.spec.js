@@ -49,7 +49,7 @@ async function expectCorners(page) {
   const title=await page.locator('.scene-title').boundingBox();
   const date=await page.locator('.scene-date').boundingBox();
   expect(date.y-scene.y).toBe(14);
-  expect(scene.y+scene.height-title.y-title.height).toBe(12);
+  expect(scene.y+scene.height-title.y-title.height).toBe(spacing.card + spacing.detail);
   for(const line of [date,title]) {
     expect(line.x+line.width).toBeCloseTo(scene.x+scene.width*.95,0);
   }
