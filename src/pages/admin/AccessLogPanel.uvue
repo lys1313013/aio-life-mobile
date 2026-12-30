@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue';
 import AppIcon from '../../components/AppIcon.uvue';
 import FormField from '../../components/FormField.uvue';
+import AdminSearch from './AdminSearch.uvue';
 import MobileButton from '../../components/MobileButton.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import FilterSheet from '../../components/FilterSheet.uvue';
 import PageState from '../../components/PageState.uvue';
 import { isDark, themeClass } from '../../services/theme.ts';
 
-defineProps<{
+const props = defineProps<{
   operation: boolean; rows: any[]; loading: boolean; loaded: boolean; refreshing: boolean; error: string;
   exporting: boolean;
 }>();
@@ -37,18 +38,31 @@ function account(row) {
   const username = row.username || '—';
   return row.nickname && row.nickname !== row.username ? username + '（' + row.nickname + '）' : username;
 }
-function time(value) { return value ? String(value).replace('T', ' ') : '—'; }
+// 只合并相邻同日记录，保持查询和续页的服务端顺序。
+const days = computed(() => {
+  const groups: { id: string; date: string; entries: any[] }[] = [];
+  for (const row of props.rows) {
+    const value = String(row.createTime || '');
+    const match = /^(\d{4}-\d\d-\d\d)[T ](.+)$/.exec(value);
+    const date = match?.[1] || '';
+    let day = groups[groups.length - 1];
+    if (!day || day.date !== date) {
+      day = { id: row.id, date, entries: [] };
+      groups.push(day);
+    }
+    day.entries.push({ ...row, time: match?.[2] || value || '—' });
+  }
+  return groups;
+});
 function result(row) { return row.success === true ? '成功' : row.success === false ? '失败' : '结果未知'; }
 </script>
 
 <template>
   <view class="access-panel ui-page-body">
     <view class="access-toolbar">
-      <view class="access-search access-surface" :class="themeClass('access-surface')">
-        <MobileButton label="查询" icon="ant-design:search-outlined" variant="ghost" :interaction-locked="loading" @click="search" />
-        <FormField label="用户账号" hide-label compact stretch>
-          <input class="access-input" :class="themeClass('access-input')" aria-label="用户账号" placeholder="搜索用户账号" :value="keyword" confirm-type="search" @input="keyword = $event.detail.value" @confirm="search" />
-        </FormField>
+      <view class="access-search">
+        <AdminSearch label="用户账号" :keyword="keyword" :loading="loading"
+          @input="keyword = $event" @search="search" @reset="keyword = ''; search()" />
       </view>
       <MobileButton label="导出日志" icon="ant-design:download-outlined" variant="ghost" :loading="exporting" :disabled="loading" @click="emit('export')" />
       <FilterTrigger label="日期筛选" :open="opened" :active="!!(startDate || endDate)" @click="openFilters" />
@@ -57,27 +71,42 @@ function result(row) { return row.success === true ? '成功' : row.success === 
     <PageState :loading="loading" :error="error" :empty="!rows.length" :show-refresh-indicator="!refreshing"
       :has-content="loaded" :retain-content="loaded" @retry="emit('retry')">
       <template #loading>
-        <view class="access-list access-surface" :class="themeClass('access-surface')" :aria-label="operation ? '正在加载操作日志' : '正在加载访问日志'">
-          <view v-for="item in 8" :key="item" class="access-row" aria-hidden="true">
-            <text class="access-account access-placeholder" :class="themeClass('access-placeholder')">　</text>
-            <text class="access-meta access-placeholder" :class="themeClass('access-placeholder')">　</text>
+        <view class="access-day access-loading" role="status" :aria-label="operation ? '正在加载操作日志' : '正在加载访问日志'">
+          <view class="access-day-placeholder" :class="themeClass('access-placeholder')" />
+          <view class="access-list" :class="themeClass('access-list')">
+            <view v-for="item in (operation ? 9 : 12)" :key="item" class="access-row" aria-hidden="true">
+              <view class="access-result access-icon-placeholder" :class="themeClass('access-placeholder')" />
+              <view class="access-body">
+                <view class="access-primary">
+                  <view class="access-heading-placeholder" :class="themeClass('access-placeholder')" />
+                  <view class="access-time-placeholder" :class="themeClass('access-placeholder')" />
+                </view>
+                <view v-if="operation" class="access-meta-placeholder" :class="themeClass('access-placeholder')" />
+                <view class="access-meta-placeholder" :class="themeClass('access-placeholder')" />
+              </view>
+            </view>
           </view>
         </view>
       </template>
-      <view v-if="rows.length" class="access-list access-surface" :class="themeClass('access-surface')">
-        <view v-for="row in rows" :key="row.id" class="access-row">
-          <view class="access-primary">
-            <text class="access-account" :class="themeClass('access-account')">{{ operation ? [row.functionName, row.functionItem].filter(Boolean).join(' · ') || '未记录操作' : account(row) }}</text>
-            <text v-if="!operation" class="access-method" :class="themeClass('access-muted')">{{ row.accessType || '—' }}</text>
-            <view class="access-result" role="img" :aria-label="result(row)">
-              <AppIcon :name="row.success === true ? 'ant-design:check-circle-outlined' : row.success === false ? 'ant-design:close-outlined' : 'ant-design:question-circle-outlined'" :size="16" :color="row.success === true ? (isDark ? '#63d6a0' : '#168251') : row.success === false ? (isDark ? '#ff8e99' : '#cc354b') : (isDark ? '#b3bdca' : '#64748b')" />
+      <view v-for="day in days" :key="day.id" class="access-day">
+        <text v-if="day.date" class="access-date" :class="themeClass('access-muted')">{{ day.date }}</text>
+        <view class="access-list" :class="themeClass('access-list')">
+          <view v-for="row in day.entries" :key="row.id" class="access-row">
+            <view class="access-result" :class="{ 'access-success': row.success === true, 'access-failure': row.success === false }" role="img" :aria-label="result(row)">
+              <AppIcon :name="row.success === true ? 'ant-design:check-outlined' : row.success === false ? 'ant-design:close-outlined' : 'ant-design:question-circle-outlined'" :size="16" :color="row.success === true ? (isDark ? '#63d6a0' : '#168251') : row.success === false ? (isDark ? '#ff8e99' : '#cc354b') : (isDark ? '#b3bdca' : '#64748b')" />
+            </view>
+            <view class="access-body">
+              <view class="access-primary">
+                <text class="access-account" :class="themeClass('access-account')">{{ operation ? [row.functionName, row.functionItem].filter(Boolean).join(' · ') || '未记录操作' : account(row) }}</text>
+                <text class="access-meta access-time" :class="themeClass('access-muted')" :aria-label="row.createTime || '—'">{{ row.time }}</text>
+              </view>
+              <text v-if="operation" class="access-meta" :class="themeClass('access-muted')">{{ account(row) }}</text>
+              <view v-if="!operation || row.clientIp || row.browser" class="access-secondary">
+                <text class="access-meta access-device" :class="themeClass('access-muted')">{{ [row.clientIp, row.browser].filter(Boolean).join(' · ') || '—' }}</text>
+                <text v-if="!operation" class="access-meta" :class="themeClass('access-muted')">{{ row.accessType || '—' }}</text>
+              </view>
             </view>
           </view>
-          <view class="access-secondary">
-            <text class="access-meta access-device" :class="themeClass('access-muted')">{{ operation ? account(row) : [row.clientIp || '—', row.browser || '—'].join(' · ') }}</text>
-            <text class="access-meta access-time" :class="themeClass('access-muted')">{{ time(row.createTime) }}</text>
-          </view>
-          <text v-if="operation && (row.clientIp || row.browser)" class="access-meta access-device" :class="themeClass('access-muted')">{{ [row.clientIp, row.browser].filter(Boolean).join(' · ') }}</text>
         </view>
       </view>
     </PageState>
@@ -96,26 +125,34 @@ function result(row) { return row.success === true ? '成功' : row.success === 
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
-.access-panel { gap: $space-inline; }
-.access-toolbar, .access-search, .access-primary, .access-secondary { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
-.access-search { flex: 1; min-width: 0; gap: 0; border-radius: 12px; overflow: hidden; }
-.access-input { @include type-style('body'); width: 100%; min-width: 0; height: $space-controlMin; color: #27272a; }
-.access-input-dark { color: #eeeeef; }
-.access-surface { background-color: #ffffff; }
-.access-surface-dark { background-color: #1c1e22; }
-.access-list { border-radius: 12px; overflow: hidden; }
-.access-row { padding: $space-card; gap: $space-detail; }
-.access-primary { align-items: flex-start; }
-.access-account { @include type-style('body-strong'); flex: 1; min-width: 0; color: #27272a; overflow-wrap: anywhere; }
-.access-account-dark { color: #eeeeef; }
-.access-method { @include type-style('label'); flex-shrink: 0; }
-.access-result { flex-shrink: 0; min-height: type-line('body'); justify-content: center; }
-.access-secondary { flex-wrap: wrap; justify-content: space-between; column-gap: $space-inline; row-gap: $space-detail; }
-.access-meta { @include type-style('caption'); color: $text-secondary-light; }
-.access-device { min-width: 0; overflow-wrap: anywhere; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+.access-panel { gap: $space-section; }
+.access-toolbar, .access-row, .access-primary, .access-secondary { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.access-search, .access-body, .access-device { flex: 1; min-width: 0; }
+.access-day { gap: $space-inline; margin-bottom: $space-section; }
+.access-date { @include type-style('label-strong'); }
+.access-list { background-color: $theme-surface-light; border-radius: 14px; overflow: hidden; }
+.access-list-dark { background-color: $theme-surface-dark; }
+.access-row { padding: $space-card; gap: $space-card; }
+.access-body { gap: $space-micro; }
+.access-account { @include type-style('body-strong'); flex: 1; min-width: 0; color: $theme-navigation-light; overflow-wrap: anywhere; }
+.access-account-dark { color: $theme-navigation-dark; }
+.access-result { flex-shrink: 0; width: $space-compactRowMin; height: $space-compactRowMin; border-radius: 50%; justify-content: center; align-items: center; }
+.access-success { background-color: rgba(#22b47e, .12); }
+.access-failure { background-color: rgba(#e05260, .12); }
+.access-primary { align-items: baseline; }
+.access-secondary { align-items: flex-start; }
+.access-meta { @include type-style('caption'); overflow-wrap: anywhere; }
 .access-time { flex-shrink: 0; }
-.access-muted { color: $text-secondary-light; }
+.access-date, .access-meta { color: $text-secondary-light; }
 .access-muted-dark { color: $text-secondary-dark; }
-.access-placeholder { background-color: #eef1f5; border-radius: 4px; }
-.access-placeholder-dark { background-color: #2a2e35; }
+.access-loading { @include skeleton.pulse; }
+.access-day-placeholder { @include skeleton.shape; width: 26%; height: type-line('label-strong'); }
+.access-icon-placeholder { background-color: $theme-skeleton-light; }
+.access-heading-placeholder { @include skeleton.shape; width: 50%; height: type-line('body-strong'); }
+.access-time-placeholder { @include skeleton.shape; width: 18%; height: type-line('caption'); margin-left: auto; }
+.access-meta-placeholder { @include skeleton.shape; width: 65%; height: type-line('caption'); }
+.access-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.access-loading');
 </style>

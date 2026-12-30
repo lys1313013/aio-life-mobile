@@ -53,6 +53,49 @@ test('对象存储切目录忽略旧分页，面包屑恢复根路径',async({pa
   await page.getByRole('button',{name:'根目录',exact:true}).click();await expect(page.locator('.storage-card')).toHaveCount(24);
 });
 
+test('管理目录保留授权顺序与完整路径，搜索存储前缀后可直接重置', async ({ page, apiMock }) => {
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const requested = [];
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'directory-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟管理员', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/menu/all': ok([
+      { path: '/config', meta: { title: '配置管理' }, children: [
+        { path: '/config-management/sysDictData', meta: { menuId: '1', title: '字典数据' } },
+      ] },
+      { path: '/system', meta: { title: '系统管理' }, children: [
+        { path: '/system/user-dict', meta: { menuId: '2', title: '专属分类入口' } },
+        { path: '/system/storage', meta: { menuId: '3', title: '对象存储', icon: 'lucide:folder' } },
+        { path: '/system/user', meta: { menuId: '4', title: '用户中心', hideInMenu: true } },
+        { path: '/system/menu', meta: { menuId: '5', title: '菜单管理' } },
+      ] },
+    ]),
+    'GET /api/system/storage/objects': request => {
+      const prefix = new URL(request.url()).searchParams.get('prefix') || '';
+      requested.push(prefix);
+      return ok(result(prefix ? [file('images/说明.txt')] : [directory('images/')], null, prefix).data);
+    },
+  });
+  await page.goto('/#/pages/admin/directory');
+  const group = title => page.getByRole('group', { name: title, exact: true }).getByRole('button');
+  await expect(group('配置管理')).toHaveText(['字典数据']);
+  await expect(group('系统管理')).toHaveText(['对象存储', '菜单管理']);
+  await button('系统管理 / 对象存储').click();
+  const search = page.getByRole('searchbox', { name: '路径前缀', exact: true });
+  await expect(button('打开目录 images/')).toBeVisible();
+  await search.fill('images/');
+  await button('搜索路径').click();
+  await expect(button('文件详情 images/说明.txt')).toBeVisible();
+  await button('重置筛选').click();
+  await expect(button('打开目录 images/')).toBeVisible();
+  await expect(search).toHaveValue('');
+  expect(requested).toEqual(['', 'images/', '']);
+});
+
 test('对象存储逐级返回，只有根目录返回才离开页面', async ({ page, apiMock }) => {
   const ok = data => ({ json: { code: 0, message: null, data } });
   const requests = [];
@@ -78,7 +121,7 @@ test('对象存储逐级返回，只有根目录返回才离开页面', async ({
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'storage-fixture'));
   await page.goto('/#/pages/admin/directory');
   const button = name => page.getByRole('button', { name, exact: true });
-  const input = page.getByRole('textbox', { name: '路径前缀', exact: true });
+  const input = page.getByRole('searchbox', { name: '路径前缀', exact: true });
   await button('对象存储').click();
   await page.getByText('images/', { exact: true }).click();
   await page.getByText('旅行 2026/', { exact: true }).click();

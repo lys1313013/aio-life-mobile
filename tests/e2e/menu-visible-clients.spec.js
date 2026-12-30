@@ -1,9 +1,11 @@
 const { chooseCategory } = require('./support/category-field');
+const { stableBox } = require('./support/geometry');
+const { waitForMotion } = require('./support/motion');
 const { test, expect } = require('./support/test');
 const ok = data => ({ json: { code: 0, message: null, data } });
 const id = '9223372036854775807';
 
-async function setup(page, apiMock) {
+async function setup(page, apiMock, extra = {}) {
   const state = { fail: false, writes: [], menu: {
     id, parentId: '0', name: 'FixtureMenu', path: '/fixture/menu', component: 'fixture/index',
     visibleClients: 1, sortOrder: 0,
@@ -24,11 +26,43 @@ async function setup(page, apiMock) {
       Object.assign(state.menu, body);
       return ok(state.menu);
     },
+    ...extra,
   });
   await page.goto('/#/pages/admin/index?kind=menus');
   await page.getByRole('button', { name: '编辑模拟菜单', exact: true }).click();
   return state;
 }
+
+test('菜单详情展示端开关立即切换，保存中保持位置并拦截重复操作，失败后还原', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pending = Promise.withResolvers(), writes = [];
+  await setup(page, apiMock, {
+    [`PUT /api/menu/admin/${id}/visible-clients`]: async request => {
+      writes.push(request.postDataJSON());
+      await pending.promise;
+      return { json: { code: 1, message: '模拟切换失败', data: null } };
+    },
+  });
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '模拟菜单更多操作', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '菜单详情', exact: true });
+  const mobile = dialog.getByRole('switch', { name: '模拟菜单 手机端展示', exact: true });
+  await expect(mobile).toHaveAttribute('aria-checked', 'false');
+  await waitForMotion(page);
+  const before = await stableBox(mobile);
+  try {
+    await mobile.click();
+    await expect(mobile).toHaveAttribute('aria-checked', 'true');
+    await expect(mobile).toHaveAttribute('aria-readonly', 'true');
+    await mobile.click();
+    await expect.poll(() => writes).toEqual([{ visibleClients: 3 }]);
+    expect(await stableBox(mobile)).toEqual(before);
+  } finally { pending.resolve(); }
+  await expect(dialog.getByRole('alert')).toContainText('模拟切换失败');
+  await expect(mobile).toHaveAttribute('aria-checked', 'false');
+  await expect(mobile).toHaveAttribute('aria-readonly', 'false');
+  expect(writes).toHaveLength(1);
+});
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`展示端配置 ${width} ${theme}`, async ({ page, apiMock }, info) => {

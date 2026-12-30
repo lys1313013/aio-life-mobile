@@ -112,3 +112,39 @@ test('公共卡面按银行 ID 保存和组合筛选，停用银行仅供筛选�
   await button(editor, '银行').click();
   await expect(button(picker, '老银行（已停用）')).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('系统配置按键前缀搜索，微信通知和扫码版本按各自的值保存', async ({ page, apiMock }) => {
+  const rows = [
+    { configKey: 'wechat.mini', configType: 'JSON', description: '微信小程序与订阅通知', configValue: '{}' },
+    { configKey: 'feedback.notify_admin_ids', configType: 'JSON', description: '反馈通知管理员', configValue: '[]' },
+  ];
+  const prefixes = [], writes = [];
+  await open(page, apiMock, 'index?kind=config', {
+    'GET /api/feedback/admin/admin-users': ok([]),
+    'GET /api/system-config/list': request => {
+      const prefix = new URL(request.url()).searchParams.get('keyPrefix');
+      prefixes.push(prefix);
+      return ok(rows.filter(row => !prefix || row.configKey.startsWith(prefix)));
+    },
+    'PUT /api/system-config/wechat.mini': request => {
+      const body = request.postDataJSON();
+      writes.push(JSON.parse(body.configValue));
+      return ok({ ...rows[0], ...body });
+    },
+  });
+  const recipients = page.getByRole('group', { name: '反馈通知管理员', exact: true });
+  await expect(recipients).toBeVisible();
+  await page.getByRole('searchbox', { name: '配置键前缀' }).fill('wechat.');
+  await button(page, '查询').click();
+  await expect(recipients).toHaveCount(0);
+  await expect(page.getByText('微信小程序与订阅通知', { exact: true })).toHaveCount(1);
+  await button(page, '高级设置').click();
+  await chooseCategory(page, '通知打开版本', '体验版');
+  await chooseCategory(page, '网页扫码使用版本', '开发版');
+  await button(page, '保存微信配置').click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({ environment: 'trial', webScanEnvVersion: 'develop' });
+  await button(page, '重置筛选').click();
+  await expect(recipients).toBeVisible();
+  expect(prefixes).toEqual([null, 'wechat.', null]);
+});

@@ -1,5 +1,6 @@
 const { dismissModal } = require('./modal');
 const { test, expect } = require('./support/test');
+const { stableBox } = require('./support/geometry');
 const fs = require("node:fs");
 const out = "artifacts/menu-manager";
 const longId = "9223372036854775807";
@@ -142,6 +143,11 @@ for (const width of [320, 390, 768, 1440])
       await expect(
         dialog.getByRole("textbox", { name: "其他菜单属性" }),
       ).toBeAttached();
+      const collapse = dialog.getByRole("button", { name: "收起高级设置", exact: true });
+      const text = await stableBox(collapse.getByText("收起设置", { exact: true }));
+      const cancel = await stableBox(dialog.getByRole("button", { name: "取消", exact: true }));
+      expect(text.x + text.width).toBeLessThanOrEqual(cancel.x);
+      expect(await collapse.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
       await page.screenshot({ path: `${out}/${width}-${theme}-editor.png` });
       await dialog
         .getByRole("textbox", { name: "其他菜单属性" })
@@ -210,6 +216,7 @@ test("菜单搜索、编辑失败恢复、父级新增、保护菜单、排序�
   const webEnabled = page.locator('[role="switch"][aria-label="仪表盘 Web 展示"]');
   await webEnabled.click();
   await expect(webEnabled).toHaveAttribute('aria-checked', 'true');
+  await expect(webEnabled).toHaveAttribute('aria-readonly', 'false');
   expect(state.writes.at(-1).body.visibleClients).toBe(3);
   await dismissModal(page);
   await page.getByRole("button", { name: "系统管理更多操作" }).click();

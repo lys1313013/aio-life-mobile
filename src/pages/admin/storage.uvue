@@ -16,12 +16,13 @@ import PageState from '../../components/PageState.uvue';
 import LoadMore from '../../components/LoadMore.uvue';
 import ConfirmAction from '../../components/ConfirmAction.uvue';
 import AdaptiveModal from '../../components/AdaptiveModal.uvue';
-import FormField from '../../components/FormField.uvue';
+import AdminSearch from './AdminSearch.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import StorageThumbnail from './components/StorageThumbnail.uvue';
 import { fetchUser } from '../../services/api.ts';
 import { restoreSession, session } from '../../services/session.ts';
-import { themeClass } from '../../services/theme.ts';
+import { themeClass, themePalette } from '../../services/theme.ts';
+import type { StorageObjectVO } from '../../services/api-payload.ts';
 import { createStorageBrowser, storageBreadcrumbs, storageBrowserState, storageObjectName, storageParentPrefix, storageSize } from './services/storage-state.ts';
 import { deleteStorageObject, downloadStorageObject, queryStorageObjects } from './services/storage.ts';
 const { preview, backFromPhoto, clearPreview } = usePhotoPreview();
@@ -32,6 +33,16 @@ const downloading = ref<string[]>([]);
 const authorized = computed(() => !!session.user?.roles?.includes('admin'));
 const crumbs = computed(() => storageBreadcrumbs(data.prefix));
 const parentPrefix = computed(() => authorized.value && !authError.value ? storageParentPrefix(data.prefix) : null);
+// 只分开相邻的目录和文件，按服务端游标顺序续接，不把下一页目录重新提到顶部。
+const sections = computed(() => {
+  const result: { key: string; directory: boolean; items: (StorageObjectVO & { key: string })[] }[] = [];
+  for (const item of data.items) {
+    const group = result[result.length - 1];
+    if (group && group.directory === item.directory) group.items.push(item);
+    else result.push({ key: item.key, directory: item.directory, items: [item] });
+  }
+  return result;
+});
 let token = '', lifecycle = 0;
 const browser = createStorageBrowser(queryStorageObjects, data, () => shown.value && authorized.value && token === session.token);
 function backWithinStorage() {
@@ -117,6 +128,15 @@ async function download(item) {
   finally { if (current(version)) downloading.value = downloading.value.filter(key => key !== item.key); }
 }
 function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2}(\.\d+)?Z$/, ' UTC') : '—'; }
+const detailRows = computed(() => {
+  if (!detail.value) return [];
+  const { size, lastModified } = detail.value;
+  return [
+    ['存储桶', data.bucket],
+    ['文件大小', Number(size) < 1024 ? storageSize(size) : storageSize(size) + ' · ' + size + ' B'],
+    ['修改时间', modified(lastModified)],
+  ];
+});
 </script>
 <template>
   <view class="tab-page" :class="themeClass('tab-page')">
@@ -125,62 +145,89 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
     <WeixinModalBackGuard v-if="parentPrefix !== null" @close="backWithinStorage" />
     <!-- #endif -->
     <MobilePage :refreshing="refreshing" :scroll-locked="!!preview || !!detail" @refresh="refresh" @reachbottom="browser.more">
-      <view class="ui-page-body storage-body">
-        <PageState v-if="checking || authError || !authorized" :loading="checking" :error="authError" @retry="initialize" />
-        <template v-else>
-          <view class="ui-toolbar">
-            <FormField v-model="inputPrefix" label="路径前缀" placeholder="路径前缀" hide-label compact stretch />
-            <MobileButton label="搜索路径" icon="ant-design:search-outlined" :loading="data.loading" @click="navigate(inputPrefix)" />
-          </view>
-          <text v-if="data.bucket" class="storage-caption" :class="themeClass('storage-caption')">{{ data.bucket }}</text>
+      <view class="ui-page-body">
+        <template v-if="authorized && !authError">
+          <AdminSearch label="路径前缀" placeholder="搜索路径前缀" search-label="搜索路径" :keyword="inputPrefix"
+            :loading="data.loading" :disabled="checking" @input="inputPrefix = $event" @search="navigate(inputPrefix)" @reset="navigate('')" />
           <view class="storage-breadcrumbs" aria-label="存储路径">
-            <MobileButton label="根目录" variant="ghost" :disabled="data.loading" @click="navigate('')" />
+            <MobileButton label="根目录" variant="ghost" :disabled="checking || data.loading" @click="navigate('')" />
             <view v-for="crumb in crumbs" :key="crumb.prefix" class="storage-crumb">
               <text class="storage-caption" :class="themeClass('storage-caption')">/</text>
-              <MobileButton :label="crumb.label" variant="ghost" :disabled="data.loading" @click="navigate(crumb.prefix)" />
+              <MobileButton :label="crumb.label" variant="ghost" :disabled="checking || data.loading" @click="navigate(crumb.prefix)" />
             </view>
+            <text v-if="data.bucket" class="storage-caption storage-bucket" :class="themeClass('storage-caption')">{{ data.bucket }}</text>
           </view>
-          <text v-if="downloadError" class="storage-error" role="alert">{{ downloadError }}</text>
-          <text v-if="downloadMessage" class="storage-caption" :class="themeClass('storage-caption')" role="status">{{ downloadMessage }}</text>
-          <PageState :loading="data.loading" :error="data.error" :empty="data.loaded && !data.items.length" :has-content="data.loaded" empty-text="此路径下暂无文件" @retry="browser.retry">
-            <view class="storage-grid">
-              <view v-for="item in data.items" :key="item.key" class="storage-card" :class="themeClass('storage-card')">
-                <view class="storage-cover" :class="themeClass('storage-cover')">
-                  <button hover-class="none" role="button" v-if="item.directory" class="storage-cover-button" :aria-label="'打开目录 ' + item.key" :disabled="data.loading" @click="navigate(item.key)">
-                    <AppIcon name="lucide:folder" :size="40" color="#427bea" />
-                  </button>
-                  <StorageThumbnail v-else-if="item.previewable && shown" :key="item.key + ':' + item.lastModified + ':' + item.size" :object-key="item.key" />
-                  <view v-else class="storage-file-icon"><AppIcon name="lucide:file-text" :size="36" color="#70819a" /></view>
+          <text v-if="downloadError" class="storage-error ui-mb-section" role="alert">{{ downloadError }}</text>
+          <text v-if="downloadMessage" class="storage-caption ui-mb-section" :class="themeClass('storage-caption')" role="status">{{ downloadMessage }}</text>
+        </template>
+        <PageState :loading="checking || data.loading" :error="authError || data.error" :empty="authorized && data.loaded && !data.items.length"
+          :has-content="data.loaded" :retain-content="authorized && data.loaded && !authError" empty-text="此路径下暂无文件"
+          @retry="authError || !authorized ? initialize() : browser.retry()">
+          <template #loading>
+            <view class="storage-loading" role="status" aria-label="正在加载存储目录">
+              <template v-if="!authorized">
+                <view class="storage-search-placeholder" :class="themeClass('storage-placeholder')" />
+                <view class="storage-breadcrumbs"><view class="storage-line" :class="themeClass('storage-placeholder')" /></view>
+              </template>
+              <view class="storage-grid">
+                <view v-for="n in 4" :key="n" class="storage-tile storage-directory" :class="themeClass('storage-tile')">
+                  <view class="storage-folder"><view class="storage-line" :class="themeClass('storage-placeholder')" /></view>
                 </view>
-                <view class="storage-card-content">
-                  <button hover-class="none" role="button" class="storage-name-button" :aria-label="(item.directory ? '打开目录 ' : '文件详情 ') + item.key" @click="item.directory ? navigate(item.key) : detail = item">
-                    <text class="storage-name" :class="themeClass('storage-name')">{{ storageObjectName(item.key, data.prefix) }}</text>
-                  </button>
-                  <template v-if="!item.directory">
-                    <text class="storage-caption" :class="themeClass('storage-caption')">{{ storageSize(item.size) }}</text>
-                    <text v-if="item.lastModified" class="storage-caption" :class="themeClass('storage-caption')">{{ modified(item.lastModified) }}</text>
-                    <view class="storage-actions">
-                      <MobileButton :label="'下载 ' + item.key" icon="ant-design:download-outlined" variant="ghost" :loading="downloading.includes(item.key)" @click="download(item)" />
-                      <ConfirmAction :label="'删除 ' + item.key" :message="'确认永久删除「' + storageObjectName(item.key, data.prefix) + '」？'" :action="() => remove(item)">
-                        <template #default="{ open, busy }"><MobileButton :label="'删除 ' + item.key" icon="ant-design:delete-outlined" variant="ghost" :loading="busy" @click="open" /></template>
-                      </ConfirmAction>
-                    </view>
-                  </template>
+              </view>
+              <view class="storage-grid ui-mt-section">
+                <view v-for="n in 6" :key="n" class="storage-tile" :class="themeClass('storage-tile')">
+                  <view class="storage-cover" :class="themeClass('storage-cover')" />
+                  <view class="storage-card-content">
+                    <view class="storage-name-button"><view class="storage-line" :class="themeClass('storage-placeholder')" /></view>
+                    <view class="storage-line storage-line-short" :class="themeClass('storage-placeholder')" />
+                    <view class="storage-actions"><view class="storage-line storage-line-short" :class="themeClass('storage-placeholder')" /></view>
+                  </view>
                 </view>
               </view>
             </view>
-          </PageState>
-          <LoadMore :has-more="!!data.nextCursor" :loading="data.loadingMore" :error="data.moreError" @load="browser.retryMore" />
-        </template>
+          </template>
+          <view v-if="authorized && !authError" class="ui-gap-section">
+            <view v-for="section in sections" :key="section.key" class="storage-grid">
+              <view v-for="item in section.items" :key="item.key" class="storage-card storage-tile"
+                :class="[themeClass('storage-tile'), { 'storage-directory': item.directory }]">
+                <button v-if="item.directory" hover-class="none" role="button" class="storage-folder" :aria-label="'打开目录 ' + item.key"
+                  :disabled="data.loading" @click="navigate(item.key)">
+                  <AppIcon name="lucide:folder" :size="22" :color="themePalette().infoColor" />
+                  <text class="storage-name storage-folder-name" :class="themeClass('storage-name')">{{ storageObjectName(item.key, data.prefix) }}</text>
+                  <AppIcon name="ant-design:right-outlined" :size="14" :color="themePalette().secondaryTextColor" />
+                </button>
+                <template v-else>
+                  <view class="storage-cover" :class="themeClass('storage-cover')">
+                    <StorageThumbnail v-if="item.previewable && shown" :key="item.key + ':' + item.lastModified + ':' + item.size" :object-key="item.key" />
+                    <view v-else class="storage-file-icon"><AppIcon name="lucide:file-text" :size="36" :color="themePalette().secondaryTextColor" /></view>
+                  </view>
+                  <view class="storage-card-content">
+                    <button hover-class="none" role="button" class="storage-name-button" :aria-label="'文件详情 ' + item.key" @click="detail = item">
+                      <text class="storage-name" :class="themeClass('storage-name')">{{ storageObjectName(item.key, data.prefix) }}</text>
+                    </button>
+                    <text v-if="item.lastModified" class="storage-caption" :class="themeClass('storage-caption')">{{ modified(item.lastModified) }}</text>
+                    <view class="storage-actions">
+                      <text class="storage-caption storage-size" :class="themeClass('storage-caption')">{{ storageSize(item.size) }}</text>
+                      <MobileButton :label="'下载 ' + item.key" icon="ant-design:download-outlined" variant="ghost" :loading="downloading.includes(item.key)" @click="download(item)" />
+                      <ConfirmAction :label="'删除 ' + item.key" :message="'确认永久删除「' + storageObjectName(item.key, data.prefix) + '」？'" :action="() => remove(item)" />
+                    </view>
+                  </view>
+                </template>
+              </view>
+            </view>
+          </view>
+        </PageState>
+        <LoadMore v-if="authorized && !authError" :has-more="!!data.nextCursor" :loading="data.loadingMore" :error="data.moreError" @load="browser.retryMore" />
       </view>
     </MobilePage>
     <PhotoPreviewLayer />
     <ModalMotion><AdaptiveModal v-if="detail" label="文件详情" show-close @close="detail = null">
       <view class="storage-detail">
         <text class="storage-name" :class="themeClass('storage-name')">{{ detail.key }}</text>
-        <text class="storage-caption" :class="themeClass('storage-caption')">{{ data.bucket }}</text>
-        <text class="storage-caption" :class="themeClass('storage-caption')">{{ storageSize(detail.size) }} · {{ detail.size }} B</text>
-        <text class="storage-caption" :class="themeClass('storage-caption')">{{ modified(detail.lastModified) }}</text>
+        <view v-for="field in detailRows" :key="field[0]" class="ui-row">
+          <text class="storage-caption" :class="themeClass('storage-caption')">{{ field[0] }}</text>
+          <text class="storage-caption storage-detail-value" :class="themeClass('storage-detail-value')">{{ field[1] }}</text>
+        </view>
       </view>
     </AdaptiveModal></ModalMotion>
   </view>
@@ -190,29 +237,49 @@ function modified(value) { return value ? value.replace('T', ' ').replace(/:\d{2
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
-@use '../../styles/text-colors' as *;
-.storage-body { gap: $space-section; }
-.storage-breadcrumbs { flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; }
-.storage-crumb { flex-direction: row; align-items: center; min-width: 0; }
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+.storage-breadcrumbs { flex-direction: row; flex-wrap: wrap; align-items: center; gap: $space-detail; min-height: $space-controlMin; margin: $space-detail 0; }
+.storage-crumb { flex-direction: row; align-items: center; min-width: 0; max-width: 100%; }
+.storage-bucket { margin-left: auto; }
 .storage-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
-.storage-card { width: calc((100% - #{$space-section}) / 2); min-width: 0; border-radius: 12px; background-color: #ffffff; }
-.storage-card-dark { background-color: #1c1e22; }
-.storage-cover { height: 136px; border-radius: 12px; background-color: #e9edf3; }
-.storage-cover-dark { background-color: #262a32; }
-.storage-cover-button { display: flex; width: 100%; height: 100%; margin: 0; padding: 0; align-items: center; justify-content: center; @include button-background(transparent); }
+.storage-tile { width: calc((100% - #{$space-section}) / 2); min-width: 0; border-radius: 12px; background-color: $theme-surface-light; }
+.storage-tile-dark { background-color: $theme-surface-dark; }
+.storage-directory { flex-grow: 1; }
+.storage-folder {
+  display: flex; flex-direction: row; box-sizing: border-box; width: 100%; min-height: $space-controlMin + $space-inline;
+  gap: $space-inline; padding: $space-detail $space-card; margin: 0; align-items: center;
+  @include button-background(transparent);
+  @include borderless-button;
+}
+.storage-folder-name { flex: 1; }
+.storage-cover { height: 116px; border-radius: 12px 12px 0 0; background-color: $theme-skeleton-light; overflow: hidden; }
+.storage-cover-dark { background-color: $theme-skeleton-dark; }
 .storage-file-icon { height: 100%; align-items: center; justify-content: center; }
-.storage-card-content { padding: $space-card; gap: $space-detail; }
-.storage-name-button { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; padding: 0; margin: 0; min-height: $space-controlMin; min-width: 0; align-items: stretch; justify-content: center; text-align: left; white-space: normal; background-color: transparent; }
-.storage-name { @include type-style('body'); width: 100%; min-width: 0; color: #27272a; word-break: break-all; white-space: normal; text-align: left; }
-.storage-name-dark { color: #eeeeef; }
-.storage-caption { @include type-style('caption'); color: $text-secondary-light; word-break: break-all; }
-.storage-caption-dark { color: $text-secondary-dark; }
+.storage-card-content { padding: 0 $space-inline $space-detail $space-card; flex: 1; }
+.storage-name-button { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; padding: 0; margin: 0; min-height: $space-controlMin; min-width: 0; align-items: stretch; justify-content: center; text-align: left; white-space: normal; background-color: transparent; @include borderless-button; }
+.storage-name { @include type-style('body-strong'); min-width: 0; color: $theme-navigation-light; word-break: break-all; white-space: normal; text-align: left; }
+.storage-name-dark { color: $theme-navigation-dark; }
+.storage-caption { @include type-style('caption'); color: $theme-text-secondary-light; overflow-wrap: anywhere; }
+.storage-caption-dark { color: $theme-text-secondary-dark; }
 .storage-error { @include type-style('label'); color: #df4353; }
-.storage-actions { flex-direction: row; justify-content: flex-end; gap: $space-detail; }
+.storage-actions { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: auto; min-height: $space-controlMin; }
+.storage-size { flex: 1; min-width: 0; }
 .storage-detail { gap: $space-inline; }
+.storage-detail-value { flex: 1; min-width: 0; text-align: right; color: $theme-navigation-light; }
+.storage-detail-value-dark { color: $theme-navigation-dark; }
+.storage-loading { @include skeleton.pulse; }
+.storage-search-placeholder { height: $space-controlMin; @include skeleton.shape; }
+.storage-line { width: 65%; height: type-line('body') - $space-inline; @include skeleton.shape; }
+.storage-line-short { width: 42%; height: type-line('caption') - $space-detail; }
+.storage-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.storage-loading');
 /* #ifdef WEB || MP-WEIXIN */
-.storage-cover-button::after, .storage-name-button::after { border: 0; }
-@media (min-width: 640px) { .storage-card { width: calc((100% - #{$space-section * 2}) / 3); } }
-@media (min-width: 960px) { .storage-card { width: calc((100% - #{$space-section * 3}) / 4); } }
+@media (max-width: 359px) {
+  .storage-actions { flex-wrap: wrap; }
+  .storage-size { flex: none; width: 100%; margin-top: $space-detail; }
+}
+@media (min-width: 640px) { .storage-tile { width: calc((100% - #{$space-section * 2}) / 3); } }
+@media (min-width: 960px) { .storage-tile { width: calc((100% - #{$space-section * 3}) / 4); } }
 /* #endif */
 </style>

@@ -206,3 +206,49 @@ test('用户字典分页中调整顺序，旧响应不能覆盖已保存的行',
     expect(requests.map(q => q.page)).toEqual(['1', '2', '2']);
   } finally { old.resolve(); }
 });
+
+test('日志按日期分组，续页保留时分秒和完整账号', async ({ page, apiMock }) => {
+  const list = lists.find(item => item.kind === 'access');
+  const requests = await openList(page, apiMock, list, () => ok({
+    items: [{ ...row('access', 21), createTime: '2026-10-09 23:59:59', success: false }], total: 21,
+  }));
+  await expect(page.getByText('2026-10-10', { exact: true })).toHaveCount(1);
+  await scrollPageToBottom(page);
+  const last = page.locator(list.row).filter({ has: page.getByText('模拟账号 21', { exact: true }) });
+  await expect(last).toContainText('23:59:59');
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(last.getByRole('img', { name: '失败', exact: true })).toBeVisible();
+  await expect(page.getByText('2026-10-09', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('2026-10-10', { exact: true })).toHaveCount(1);
+  expect(requests.map(q => q.page)).toEqual(['1', '2']);
+});
+
+test('反馈卡片区分选择与详情，批量关闭显示数量并经二次确认', async ({ page, apiMock }) => {
+  const list = lists.find(item => item.kind === 'feedback');
+  const writes = [];
+  await openList(page, apiMock, list, () => ok({ items: [], total: 0 }), {
+    'POST /api/feedback/admin/batch': request => {
+      writes.push(request.postDataJSON());
+      return ok(true);
+    },
+  });
+  for (const n of [1, 2]) {
+    const card = page.getByRole('group', { name: '模拟反馈 ' + n, exact: true });
+    await card.getByRole('button', { name: '选择反馈', exact: true }).click();
+    await expect(card.getByRole('button', { name: '取消选择反馈' })).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(page.getByText('已选 2 条', { exact: true })).toBeVisible();
+  const batch = page.getByRole('button', { name: '批量关闭反馈', exact: true });
+  await expect(batch).toHaveText('批量关闭反馈');
+  await batch.click();
+  const confirm = page.getByRole('dialog', { name: '批量关闭反馈', exact: true });
+  await expect(confirm).toContainText('2 条反馈');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await batch.click();
+  await confirm.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(batch).toHaveCount(0);
+  expect(writes).toEqual([{ idList: ['1001', '1002'], action: 'CLOSE' }]);
+});

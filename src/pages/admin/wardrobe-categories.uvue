@@ -11,16 +11,16 @@ import CategoryField from '../../components/CategoryField.uvue'
 import AdaptiveModal from '../../components/AdaptiveModal.uvue'
 import ModalMotion from '../../components/ModalMotion.uvue'
 import MobileButton from '../../components/MobileButton.uvue'
-import ConfirmAction from '../../components/ConfirmAction.uvue'
-import FloatingActionButton from '../../components/FloatingActionButton.uvue'
+import RowActionMenu from '../../components/RowActionMenu.uvue'
+import spacing from '../../styles/spacing.json'
 import { appTextColor } from '../../services/app-layout.ts'
-import { themeClass } from '../../services/theme.ts'
+import { themeClass, themePalette } from '../../services/theme.ts'
 import { fetchUser } from '../../services/api.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { usePageRefresh } from '../../services/page-refresh.ts'
 import iconCatalog from '../../services/icons/catalog.ts'
 import type { Draft, Preset } from './services/wardrobe-categories.ts'
-import { deletePreset, listPresets, presetTree, savePreset } from './services/wardrobe-categories.ts'
+import { deletePreset, listPresets, presetGroups, savePreset } from './services/wardrobe-categories.ts'
 
 const icons = [
   { name: '衣物', id: 'ant-design:skin-outlined' },
@@ -29,14 +29,18 @@ const icons = [
   { name: '眼镜', id: 'solar:glasses-line-duotone' },
   { name: '手表', id: 'solar:watch-round-line-duotone' },
 ]
+const rootActions = [
+  { key: 'child', label: '新增子分类', icon: 'lucide:plus' },
+  { key: 'edit', label: '编辑', icon: 'aio:edit-square' },
+]
 const authorized = computed(() => !!session.token && !!session.user?.roles?.includes('admin'))
 const rows = ref<Preset[]>([])
-const tree = computed(() => presetTree(rows.value))
+const groups = computed(() => presetGroups(rows.value))
 const loaded = ref(false), loading = ref(false), error = ref('')
 const modal = ref<{ close: () => void } | null>(null)
 const form = ref<Draft | null>(null), saving = ref(false), formError = ref('')
 const deleting = ref<string[]>([])
-const parents = computed(() => tree.value.filter(row => !row.parentId && row.id !== form.value?.id && !deleting.value.includes(row.id)))
+const parents = computed(() => groups.value.map(group => group.parent).filter(row => row.id !== form.value?.id && !deleting.value.includes(row.id)))
 const emptyParentLabel = computed(() => parents.value.some(row => row.name === '无') ? '无父分类' : '无')
 const hasChildren = computed(() => rows.value.some(row => row.parentId === form.value?.id))
 const iconOptions = computed(() => {
@@ -117,32 +121,43 @@ onUnload(deactivate)
 </script>
 <template>
   <view class="preset-page">
-    <PageHeader title="衣橱公共分类" back @back="back" />
-    <MobilePage :refreshing="loading && loaded" :reserve-for-floating-action="rows.length > 0" @refresh="load()">
+    <PageHeader title="衣橱公共分类" back :actions-min-width="authorized ? spacing.controlMin : 0" @back="back">
+      <template #actions>
+        <MobileButton v-if="authorized" navigation label="新增公共分类" icon="lucide:plus" variant="ghost" :disabled="!loaded || !!form" @click="open()" />
+      </template>
+    </PageHeader>
+    <MobilePage :refreshing="loading && loaded" @refresh="load()">
       <view class="ui-page-body">
         <PageState :loading="loading" :error="error" :has-content="loaded" :empty="loaded && !rows.length" empty-text="暂无公共分类" @retry="load()">
           <template #loading>
-            <view v-for="n in 12" :key="n" class="preset-row ui-row">
-              <view class="placeholder" :class="themeClass('placeholder')" />
+            <view class="ui-gap-section" role="status" aria-label="正在加载公共分类">
+              <view v-for="group in 3" :key="group" class="preset-group" :class="themeClass('preset-group')">
+                <view v-for="n in 4" :key="n" class="preset-row ui-row" :class="{ 'preset-child': n > 1 }">
+                  <view class="placeholder" :class="themeClass('placeholder')" />
+                  <view class="placeholder-action"><view class="placeholder-icon" :class="themeClass('placeholder')" /></view>
+                </view>
+              </view>
             </view>
           </template>
-          <view v-if="authorized">
-            <view v-for="row in tree" :key="row.id" class="preset-row ui-row" :class="[row.parentId ? 'child' : 'root', themeClass({root: !row.parentId})]">
-              <AppIcon v-if="row.icon && iconCatalog.icons[row.icon]" :name="row.icon" :size="20" />
-              <text class="preset-name" :style="appTextColor()">{{ row.name }}</text>
-              <text class="subtle" :class="themeClass('subtle')" :aria-label="'排序 ' + row.sortOrder">{{ row.sortOrder }}</text>
-              <view class="actions">
-                <MobileButton v-if="!row.parentId" icon="ant-design:plus-outlined" :label="'为' + row.name + '新增子分类'" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(null,row.id)" />
-                <MobileButton icon="aio:edit-square" :label="'编辑' + row.name" variant="ghost" :disabled="deleting.includes(row.id)" @click="open(row)" />
-                <ConfirmAction :label="'删除' + row.name" :message="'删除公共分类「' + row.name + '」？所有用户将无法再选择它。'" :trigger-disabled="deleting.includes(row.id)" :action="() => remove(row.id)" />
+          <view v-if="authorized" class="ui-gap-section">
+            <view v-for="group in groups" :key="group.parent.id" class="preset-group" :class="themeClass('preset-group')" role="group" :aria-label="group.parent.name">
+              <view v-for="row in group.rows" :key="row.id" class="preset-row ui-row" :class="{ 'preset-child': !!row.parentId }">
+                <view v-if="row.parentId" class="preset-divider" :class="themeClass('preset-divider')" />
+                <button class="preset-label" hover-class="none" role="button" :aria-label="'编辑' + row.name"
+                  :disabled="deleting.includes(row.id)" @click="open(row)">
+                  <AppIcon v-if="row.icon && iconCatalog.icons[row.icon]" :name="row.icon" :size="20" />
+                  <text class="preset-name" :class="{ 'preset-root': !row.parentId }" :style="appTextColor()">{{ row.name }}</text>
+                  <text class="preset-order" :class="themeClass('subtle')">排序 {{ row.sortOrder }}</text>
+                </button>
+                <RowActionMenu :label="row.name + '更多操作'" dialog-label="分类操作" :actions="row.parentId ? undefined : rootActions"
+                  :trigger-color="themePalette().secondaryTextColor" :disabled="deleting.includes(row.id)" delete-label="删除"
+                  :delete-message="'删除公共分类「' + row.name + '」？所有用户将无法再选择它。'" :remove="() => remove(row.id)"
+                  @edit="open(row)" @action="$event === 'child' ? open(null, row.id) : open(row)" />
               </view>
             </view>
           </view>
         </PageState>
       </view>
-      <template #fixed>
-        <FloatingActionButton v-if="authorized && loaded && !form" label="新增公共分类" @click="open()" />
-      </template>
     </MobilePage>
     <ModalMotion>
       <AdaptiveModal v-if="form && authorized" ref="modal" :label="form.id ? '编辑公共分类' : '新增公共分类'" :max-width="460" :busy="saving" @close="form = null">
@@ -169,18 +184,29 @@ onUnload(deactivate)
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/typography' as *;
 @use '../../styles/theme-tokens' as *;
+@use '../../styles/platform' as *;
 @use '../../styles/skeleton';
 .preset-page { height: 100%; min-height: 0; }
-.preset-row { min-height: $space-controlMin; align-items: center; padding: $space-detail $space-inline; }
-.root { background-color: $theme-surface-light; border-radius: 10px; }
-.root-dark { background-color: $theme-surface-dark; }
-.child { padding-left: $space-overlayBlock; }
-.preset-name { @include type-style('body'); flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.actions { flex-direction: row; align-items: center; }
-.subtle { @include type-style('caption'); color: $theme-text-secondary-light; }
+.preset-group { background-color: $theme-surface-light; border-radius: 14px; }
+.preset-group-dark { background-color: $theme-surface-dark; }
+.preset-row { position: relative; align-items: center; padding: $space-detail $space-detail $space-detail $space-card; }
+.preset-child { padding-left: $space-card + $space-controlMin; }
+.preset-divider { position: absolute; top: 0; left: $space-card + $space-controlMin; right: $space-card; height: $space-hairline; background-color: $theme-page-light; }
+.preset-divider-dark { background-color: $theme-skeleton-dark; }
+.preset-label {
+  display: flex; flex-direction: row; align-items: center; gap: $space-inline; flex: 1; min-width: 0; min-height: $space-controlMin;
+  padding: 0; margin: 0; text-align: left; white-space: normal;
+  @include button-background(transparent); @include inherit-button-color; @include borderless-button;
+}
+.preset-name { @include type-style('body'); flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.preset-root { @include type-style('card-title'); }
+.subtle, .preset-order { @include type-style('caption'); color: $theme-text-secondary-light; }
+.preset-order { max-width: 40%; text-align: right; overflow-wrap: anywhere; }
 .subtle-dark { color: $theme-text-secondary-dark; }
 .form-error { @include type-style('caption'); color: #d44756; }
 .placeholder { @include skeleton.metric('body', 40%); @include skeleton.pulse; }
+.placeholder-action { width: $space-controlMin; height: $space-controlMin; margin-left: auto; align-items: center; justify-content: center; }
+.placeholder-icon { @include skeleton.shape; width: 18px; height: 18px; @include skeleton.pulse; }
 .placeholder-dark { @include skeleton.dark; }
-@include skeleton.motion('.placeholder');
+@include skeleton.motion('.placeholder, .placeholder-icon');
 </style>

@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import FormField from '../../components/FormField.uvue';
+import MobileButton from '../../components/MobileButton.uvue';
+import { themeClass, themePalette } from '../../services/theme.ts';
+
+defineProps<{
+  label: string; searchLabel?: string; placeholder?: string; keyword: string; loading: boolean; disabled?: boolean; filtered?: boolean; stackFilter?: boolean;
+}>();
+defineEmits(['input', 'search', 'reset']);
+</script>
+
+<template>
+  <view class="admin-filters" :class="{ 'admin-filters-stacked': stackFilter }">
+    <view class="admin-search" :class="[themeClass('admin-search'), { 'admin-search-full': stackFilter }]">
+      <MobileButton :label="searchLabel || '查询'" icon="aio:search" variant="ghost" :interaction-locked="loading" :disabled="disabled" @click="$emit('search')" />
+      <FormField :label="label" hide-label compact stretch>
+        <input class="admin-search-input" :class="themeClass('admin-search-input')" :aria-label="label" :placeholder="placeholder || '搜索' + label"
+          :placeholder-style="'color:' + themePalette().secondaryTextColor" confirm-type="search" :value="keyword" :disabled="disabled"
+          @input="$emit('input', $event.detail.value)" @confirm="$emit('search')" />
+      </FormField>
+      <MobileButton v-if="keyword || filtered" label="重置筛选" icon="ant-design:close-outlined" variant="ghost" :disabled="disabled" @click="$emit('reset')" />
+    </view>
+    <view v-if="$slots.default" class="admin-filter" :class="{ 'admin-filter-full': stackFilter }"><slot /></view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/form-control' as field;
+@use '../../styles/spacing-tokens' as *;
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+.admin-filters { flex-direction: row; align-items: center; gap: $space-inline; }
+.admin-search {
+  @include field.surface;
+  flex-direction: row;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: $space-controlMin;
+}
+.admin-search-dark { @include field.dark; }
+.admin-search-input { @include type-style('body'); min-width: 0; width: 100%; height: $space-controlMin; color: $theme-navigation-light; }
+.admin-search-input-dark { color: $theme-navigation-dark; }
+.admin-filter { width: 38%; min-width: $space-controlMin * 2 + $space-card * 2; }
+.admin-filters-stacked { flex-direction: column; align-items: stretch; }
+.admin-search-full { flex: none; }
+.admin-filter-full { width: 100%; }
+</style>

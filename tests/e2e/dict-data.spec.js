@@ -58,7 +58,7 @@ test('类型即时筛选、搜索、旧请求隔离、重置、新增默认类�
   }
   await chooseCategory(page,'字典类型筛选','银行 · bank');
   await expect(page.locator('.dict-title').first()).toHaveText('模拟银行 1');
-  await page.getByRole('textbox',{name:'展示值',exact:true}).fill('不存在');
+  await page.getByRole('searchbox',{name:'展示值',exact:true}).fill('不存在');
   await expect(page.getByText('没有匹配的字典数据',{exact:true})).toBeVisible();
   expect(state.requests.at(-1)).toMatchObject({dictType:'bank',dictLabel:'不存在',page:'1'});
   await page.getByRole('button',{name:'重置筛选',exact:true}).click();
@@ -188,4 +188,41 @@ for (const dark of [false,true]) test(`分页等待时名称保持可读 ${dark?
   } finally { release(); }
   await expect(page.locator('.dict-row')).toHaveCount(22);
   expect(state.requests.filter(q=>q.page==='2')).toHaveLength(1);
+});
+
+test('窄屏按连续类型分组，实际值和不同状态对齐，菜单可打开完整详情', async ({ page, apiMock }) => {
+  const types = [
+    { id: '11', dictName: '设备状态', dictType: 'device_status' },
+    { id: '12', dictName: '支出类型', dictType: 'exp_type' },
+  ];
+  const items = [
+    { ...types[0], id: '21', dictLabel: '使用中', dictValue: '1', isEnabled: 0 },
+    { ...types[0], id: '22', dictLabel: '已维修', dictValue: '12', isEnabled: 1 },
+    { ...types[1], id: '23', dictLabel: '日常交通与跨城公共交通费', dictValue: 'cross_city_transportation', isEnabled: 1 },
+    { ...types[0], id: '24', dictLabel: '已停用', dictValue: '99', isEnabled: 0 },
+  ];
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'dict-group-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', roles: ['admin'] }),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/sysDictType/query': ok({ items: types, total: types.length }),
+    'GET /api/sysDictData/query': ok({ items, total: items.length }),
+  });
+  await page.goto('/#/pages/admin/index?kind=dict-data');
+  await expect(page.locator('.dict-group-label')).toHaveText(['设备状态', '支出类型', '设备状态']);
+  await expect(page.locator('.dict-title')).toHaveText(items.map(item => item.dictLabel));
+  await expect(page.locator('.dict-status')).toHaveText(['停用', '正常', '正常', '停用']);
+  await waitForMotion(page);
+  for (const selector of ['.dict-value', '.dict-status']) {
+    const edges = await page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().right));
+    expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
+  }
+  await page.getByRole('button', { name: items[2].dictLabel + '更多操作', exact: true }).click();
+  await page.getByRole('dialog', { name: '字典操作' }).getByRole('button', { name: '查看详情' }).click();
+  const detail = page.getByRole('dialog', { name: '字典详情' });
+  await expect(detail).toContainText(items[2].dictLabel);
+  await expect(detail).toContainText(items[2].dictValue);
 });

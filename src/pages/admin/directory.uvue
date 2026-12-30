@@ -1,33 +1,54 @@
 <script setup lang="ts">
-import { usePageRefresh } from '../../services/page-refresh.ts'
-import { ref } from 'vue';
+import { usePageRefresh } from '../../services/page-refresh.ts';
+import { computed, ref, watch } from 'vue';
 import { onShow, onHide } from '@dcloudio/uni-app';
 import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
-import MobileButton from '../../components/MobileButton.uvue';
+import AppIcon from '../../components/AppIcon.uvue';
+import LifeMenuIcon from '../../components/LifeMenuIcon.uvue';
 import PageState from '../../components/PageState.uvue';
 import { request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
 import { adminCategoryMenus, nativeDestination } from '../../services/life-catalog.ts';
+import { menuVisuals } from '../../services/menu-visuals.ts';
 import { openBusinessLink } from '../../services/navigation.ts';
 import { themeClass } from '../../services/theme.ts';
-const items = ref<any[]>([]),
+type Entry = { path: string; menuId: string; group: string; title: string; label: string; icon?: string; iconColor?: string };
+const items = ref<Entry[]>([]),
   loading = ref(false),
+  loaded = ref(false),
   error = ref('');
 let version = 0,
   active = true;
-function collect(nodes, parents = []) {
+function collect(nodes, parents: string[] = []): Entry[] {
   return nodes.flatMap((node) => {
     if (node.meta?.hideInMenu || adminCategoryMenus.includes(node.path)) return [];
-    const title = [...parents, node.meta?.title || node.name].join(' / ');
-    return node.children?.length
-      ? collect(node.children, [...parents, node.meta?.title || node.name])
-      : nativeDestination(node.path) &&
-          /^\/(system|config-management|config)\//.test(node.path)
-        ? [{ path: node.path, title }]
-        : [];
+    const title = node.meta?.title || node.name;
+    if (node.children?.length) return collect(node.children, [...parents, title]);
+    if (!nativeDestination(node.path) || !/^\/(system|config-management|config)\//.test(node.path)) return [];
+    return [{
+      path: node.path, title, group: parents.join(' / '), label: [...parents, title].join(' / '),
+      menuId: node.meta?.menuId || node.id, icon: node.meta?.icon, iconColor: node.iconColor || node.meta?.iconColor,
+    }];
   });
 }
+// 只合并相邻的同组入口，保留服务端授权顺序和完整读屏路径。
+const groups = computed(() => {
+  const result: { title: string; key: string; entries: Entry[] }[] = [];
+  for (const item of items.value) {
+    if (result[result.length - 1]?.title !== item.group) {
+      result.push({ title: item.group, key: item.path, entries: [] });
+    }
+    result[result.length - 1].entries.push({ ...item, ...menuVisuals.menuVisual(item.menuId, item) });
+  }
+  return result;
+});
+watch(() => session.token, () => {
+  version++;
+  items.value = [];
+  loaded.value = loading.value = false;
+  error.value = '';
+}, { flush: 'sync' });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['menu'] })
 onShow(() => {
   active = true;
@@ -51,7 +72,10 @@ async function load() {
   try {
     const data: any = await request('/menu/all?client=mobile');
     if (!Array.isArray(data)) throw new Error('授权菜单数据异常');
-    if (active && v === version && t === session.token) items.value = collect(data);
+    if (active && v === version && t === session.token) {
+      items.value = collect(data);
+      loaded.value = true;
+    }
   } catch (e) {
     if (active && v === version) error.value = e.message;
   } finally {
@@ -63,24 +87,63 @@ function back() {
 }
 </script>
 <template>
-  <view class="tab-page" :class="themeClass('tab-page')"
-    ><PageHeader title="管理与配置" back @back="back" /><MobilePage
-      :refreshing="loading"
-      @refresh="load"
-      ><PageState skeleton="list" :loading="loading" :error="error" :empty="!items.length" @retry="load"
-        ><view class="directory-list ui-page-body ui-gap-md"
-          ><MobileButton
-            v-for="item in items"
-            :key="item.path"
-            :label="item.title"
-            variant="quiet"
-            @click="openBusinessLink(item.path)" /></view></PageState></MobilePage
-  ></view>
+  <view class="tab-page" :class="themeClass('tab-page')">
+    <PageHeader title="管理与配置" back @back="back" />
+    <MobilePage :refreshing="loading && loaded" @refresh="load">
+      <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!items.length" @retry="load">
+        <template #loading>
+          <view class="directory-loading ui-gap-section" role="status" aria-label="正在加载管理入口">
+            <view v-for="count in [2, 9]" :key="count" class="ui-gap-sm">
+              <view class="directory-heading">
+                <view class="placeholder placeholder-heading" :class="themeClass('placeholder')" />
+              </view>
+              <view class="directory-card" :class="themeClass('directory-card')">
+                <view v-for="index in count" :key="index" class="directory-row">
+                  <view class="placeholder placeholder-icon" :class="themeClass('placeholder')" />
+                  <view class="placeholder" :class="themeClass('placeholder')" />
+                </view>
+              </view>
+            </view>
+          </view>
+        </template>
+        <view class="ui-page-body ui-gap-section">
+          <view v-for="group in groups" :key="group.key" class="ui-gap-sm" role="group" :aria-label="group.title">
+            <text v-if="group.title" class="directory-heading" :class="themeClass('directory-heading')">{{ group.title }}</text>
+            <view class="directory-card" :class="themeClass('directory-card')">
+              <button v-for="(item, index) in group.entries" :key="item.path" hover-class="none" role="button"
+                class="directory-row" :aria-label="item.label" @click="openBusinessLink(item.path)">
+                <LifeMenuIcon :icon="item.icon" :color="item.iconColor" :size="20" />
+                <text class="directory-title" :class="themeClass('directory-title')">{{ item.title }}</text>
+                <AppIcon name="ant-design:right-outlined" :size="16" />
+                <view v-if="index > 0" class="directory-divider" :class="themeClass('directory-divider')" />
+              </button>
+            </view>
+          </view>
+        </view>
+      </PageState>
+    </MobilePage>
+  </view>
 </template>
 <style scoped lang="scss">
+@use '../../styles/platform' as *;
 @use '../../styles/spacing.scss';
 @use '../../styles/spacing-tokens' as *;
-.directory-list {
-
-}
+@use '../../styles/typography' as *;
+@use '../../styles/theme-tokens' as *;
+@use '../../styles/skeleton';
+@include skeleton.motion('.directory-loading');
+.directory-heading { padding-left: $space-card; color: $theme-text-secondary-light; @include type-style('label'); }
+.directory-heading-dark { color: $theme-text-secondary-dark; }
+.directory-card { border-radius: 12px; background-color: $theme-surface-light; }
+.directory-card-dark { background-color: $theme-surface-dark; }
+.directory-row { position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-inline; min-height: $space-controlMin + $space-inline; box-sizing: border-box; width: 100%; padding: $space-detail $space-card; margin: 0; background-color: transparent; @include borderless-button; }
+.directory-divider { position: absolute; top: 0; left: $space-card; right: $space-card; height: $space-hairline; background-color: $theme-page-light; }
+.directory-divider-dark { background-color: $theme-skeleton-dark; }
+.directory-title { flex: 1; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; color: $theme-navigation-light; @include type-style('body-strong'); }
+.directory-title-dark { color: $theme-navigation-dark; }
+.directory-loading { @include skeleton.pulse; }
+.placeholder { @include skeleton.shape; width: 36%; height: type-line('body') - $space-inline; }
+.placeholder-heading { width: 20%; height: type-line('label') - $space-inline; margin: $space-detail 0; }
+.placeholder-icon { width: 20px; height: 20px; }
+.placeholder-dark { @include skeleton.dark; }
 </style>

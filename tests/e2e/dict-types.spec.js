@@ -41,7 +41,7 @@ async function setup(page) {
 test('搜索即时查询、旧请求隔离、重置及新增',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const state=await setup(page);
-  const search=page.getByRole('textbox',{name:'字典名称',exact:true});
+  const search=page.getByRole('searchbox',{name:'字典名称',exact:true});
   const pending = Promise.withResolvers();
   state.pending = pending.promise;
   try {

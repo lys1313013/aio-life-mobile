@@ -259,13 +259,17 @@ test('a failed GitHub section can retry while another section is still pending',
 test('all asynchronous business pages expose loading placeholders', async ({ context }, info) => {
   test.setTimeout(120000);
   await context.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'loading-fixture'));
-  const routes = ['home/index', 'life/index', 'time/dashboard', 'time/edit', 'profile-settings/bindings', 'profile-settings/preferences?section=menus', 'profile-settings/security', 'profile-settings/notifications', 'categories/index', 'admin/index', 'admin/directory', 'finance/index', 'finance/cards', 'finance/income', 'finance/expense', 'finance/import', 'goods/devices', 'member/index', 'mcp/index', 'messages/index', 'coding/csdn', 'coding/leetcode', 'tasks/todo', 'records/notes', 'records/feedback', 'records/anniversary', 'records/milestones', 'records/honor', 'records/activity', 'records/exercise', 'records/categories?dictType=exercise_type', 'records/video', 'records/weread', 'relationship/index', 'personality/mbti', 'personality/cbti', 'vault/index'];
+  const routes = ['home/index', 'life/index', 'time/dashboard', 'time/edit', 'profile-settings/bindings', 'profile-settings/preferences?section=menus', 'profile-settings/security', 'profile-settings/notifications', 'categories/index', 'admin/index', 'admin/directory', 'admin/index?kind=dict-data', 'admin/index?kind=dict-types', 'finance/index', 'finance/cards', 'finance/income', 'finance/expense', 'finance/import', 'goods/devices', 'member/index', 'mcp/index', 'messages/index', 'coding/csdn', 'coding/leetcode', 'tasks/todo', 'records/notes', 'records/feedback', 'records/anniversary', 'records/milestones', 'records/honor', 'records/activity', 'records/exercise', 'records/categories?dictType=exercise_type', 'records/video', 'records/weread', 'relationship/index', 'personality/mbti', 'personality/cbti', 'vault/index'];
   const loadingSelectors = {
     'home/index': '.home-list-skeleton',
     'time/edit': '[role="status"][aria-label="正在加载时迹详情"]',
+    'profile-settings/bindings': '[role="status"][aria-label="正在加载账号绑定"] .placeholder-logo',
     'profile-settings/preferences?section=menus': '.menu-skeleton-track',
     'categories/index': '.category-loading',
     'admin/index': '.user-card-loading',
+    'admin/directory': '[role="status"][aria-label="正在加载管理入口"] .placeholder',
+    'admin/index?kind=dict-data': '[role="status"][aria-label="正在加载字典数据"] .dict-skeleton-row',
+    'admin/index?kind=dict-types': '[role="status"][aria-label="正在加载字典类型"] .dict-skeleton-row',
     'finance/index': '.finance-overview-loading [role="status"].summary-skeleton',
     'finance/cards': '.card-loading',
     'finance/import': '.source-section [role="status"][aria-label="正在加载默认类型"]',

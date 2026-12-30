@@ -117,16 +117,65 @@ test('列表、启停、删除失败保留内容并可重试；非管理员不�
   await page.goto('/#/pages/admin/bank-card-covers');
   await expect(page.getByText('模拟列表失败', { exact: true })).toBeVisible();
   state.failList = false; await page.getByRole('button', { name: '重试', exact: true }).click();
-  state.failToggle = true; await page.getByRole('button', { name: '停用' + cover.name, exact: true }).click();
+  const toggle = page.getByRole('switch', { name: '启用卡面：' + cover.name, exact: true });
+  await expect(toggle).toBeChecked();
+  state.failToggle = true;
+  await toggle.click();
   await expect(page.getByText('模拟启停失败', { exact: true })).toBeVisible();
+  await expect(toggle).toBeChecked();
   state.failToggle = false; await page.getByRole('button', { name: '重试状态更新', exact: true }).click();
-  await expect(page.getByRole('button', { name: '启用' + cover.name, exact: true })).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAttribute('aria-readonly', 'false');
   state.failDelete = true; await page.getByRole('button', { name: '删除' + cover.name, exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除' + cover.name, exact: true });
   await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('模拟删除失败');
   state.failDelete = false; await confirm.getByRole('button', { name: '确定', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑' + cover.name, exact: true })).toHaveCount(0);
+});
+
+test('卡面开关按行立即生效，拦截重复操作，单条失败只回退本行', async ({ page, apiMock }) => {
+  const second = { ...cover, id: '2', name: '模拟银行银联卡面', sortOrder: 1 };
+  const ok = data => ({ json: { code: 0, message: null, data } });
+  const writes = [];
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'cover-status-fixture'));
+  apiMock({
+    'GET /api/user/info': ok({ id: '1', nickname: '模拟管理员', roles: ['admin'] }),
+    'GET /api/auth/secondary-lock/menus': ok([]),
+    'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
+    'GET /api/system/bank-card-covers': ok([cover, second]),
+    'GET /api/system/bank-card-covers/banks': ok([{ id: bankId, name: cover.bankName, isEnabled: 1 }]),
+    ['GET /api/file/preview/' + fileId]: { contentType: 'image/svg+xml', body: image },
+    ['PUT /api/system/bank-card-covers/' + id + '/enabled']: async request => {
+      writes.push([id, request.postDataJSON()]);
+      await held;
+      return { json: { code: 1, message: '模拟单条启停失败', data: null } };
+    },
+    'PUT /api/system/bank-card-covers/2/enabled': request => {
+      writes.push([second.id, request.postDataJSON()]);
+      return ok({ ...second, isEnabled: 0 });
+    },
+  });
+  const status = item => page.getByRole('switch', { name: '启用卡面：' + item.name, exact: true });
+  try {
+    await page.goto('/#/pages/admin/bank-card-covers');
+    await status(cover).click();
+    await expect.poll(() => writes.length).toBe(1);
+    await expect(status(cover)).not.toBeChecked();
+    await expect(status(cover)).toHaveAttribute('aria-readonly', 'true');
+    await status(cover).click();
+    await status(second).click();
+    await expect(status(second)).not.toBeChecked();
+    await expect(status(second)).toHaveAttribute('aria-readonly', 'false');
+  } finally {
+    release();
+  }
+  await expect(page.getByText('模拟单条启停失败', { exact: true })).toBeVisible();
+  await expect(status(cover)).toBeChecked();
+  await expect(status(second)).not.toBeChecked();
+  expect(writes).toEqual([[id, { isEnabled: 0 }], [second.id, { isEnabled: 0 }]]);
 });
 
 test('非管理员不能加载或新增公共卡面', async ({ page }) => {

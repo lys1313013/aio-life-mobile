@@ -306,7 +306,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) tes
 
 test('搜索旧响应隔离、空态刷新高度保持和重置恢复', async ({ page }) => {
   const state = await setup(page); await ready(page);
-  const search = page.getByRole('textbox', { name: '字典名称', exact: true });
+  const search = page.getByRole('searchbox', { name: '字典名称', exact: true });
   const old = Promise.withResolvers();
   state.pending = old.promise;
   try {

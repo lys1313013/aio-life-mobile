@@ -5,6 +5,7 @@ import { appTextColor } from '../../../services/app-layout.ts'
 
 import { computed, ref } from "vue";
 import AppIcon from "../../../components/AppIcon.uvue";
+import LifeMenuIcon from "../../../components/LifeMenuIcon.uvue";
 import FormField from "../../../components/FormField.uvue";
 import MobileButton from "../../../components/MobileButton.uvue";
 import PageState from "../../../components/PageState.uvue";
@@ -28,11 +29,14 @@ const sorting = ref(false);
 const selectedId = ref("");
 const removing = ref(false);
 const busy = computed(() => props.loading || !!props.busyId || removing.value);
-const parents = computed(() =>
-  props.rows.filter((row) =>
-    props.rows.some((child) => child.parentId === row.id),
-  ),
-);
+const childCounts = computed(() => {
+  const counts = new Map<string, number>();
+  for (const row of props.rows) {
+    if (row.parentId) counts.set(row.parentId, (counts.get(row.parentId) || 0) + 1);
+  }
+  return counts;
+});
+const parents = computed(() => props.rows.filter(hasChildren));
 const allExpanded = computed(
   () =>
     parents.value.length > 0 &&
@@ -44,6 +48,15 @@ const shown = computed(() =>
 const selected = computed(() =>
   props.rows.find((row) => row.id === selectedId.value),
 );
+// 详情中只预览当前这笔展示端修改。请求结束后取父级保存结果，失败时回到原值。
+const pendingClients = ref(0);
+const shownClients = computed(() => props.busyId === selected.value?.id
+  ? pendingClients.value : selected.value?.visibleClients || 0);
+function changeVisibility(row, bit: number) {
+  if (busy.value || protectedMenu(row)) return;
+  pendingClients.value = row.visibleClients ^ bit;
+  emit("visibility", row, bit);
+}
 const details = computed(() =>
   selected.value
     ? [
@@ -62,7 +75,7 @@ const details = computed(() =>
     : [],
 );
 function hasChildren(row) {
-  return parents.value.some((item) => item.id === row.id);
+  return childCounts.value.has(row.id);
 }
 function toggle(row) {
   expanded.value = expanded.value.includes(row.id)
@@ -154,16 +167,44 @@ async function removeSelected(row) {
       :empty-text="keyword.trim() ? '没有匹配的菜单' : '暂无菜单'"
       @retry="emit('retry')"
     >
-      <view class="menu-list" :class="themeClass('menu-list')">
+      <template #loading>
+        <view class="menu-list menu-loading" :class="themeClass('menu-list')" role="status" aria-label="正在加载菜单">
+          <view v-for="n in 12" :key="n" class="menu-row" aria-hidden="true">
+            <view class="menu-symbol"><view class="menu-loading-icon" :class="themeClass('menu-placeholder')" /></view>
+            <view class="menu-loading-copy">
+              <view class="menu-loading-title" :class="themeClass('menu-placeholder')" />
+              <view class="menu-loading-path" :class="themeClass('menu-placeholder')" />
+            </view>
+          </view>
+        </view>
+      </template>
+      <view v-if="shown.length" class="menu-list" :class="themeClass('menu-list')">
         <view
           v-for="row in shown"
           :key="row.id"
           class="menu-row"
-          :class="{ 'menu-row-child': row.depth > 0 }"
+          :class="[{ 'menu-row-child': row.depth > 0 }, themeClass({ 'menu-row-child': row.depth > 0 })]"
           :style="{
             paddingLeft: Math.min(row.depth || 0, 3) * spacing.modal + 'px',
           }"
         >
+          <view class="menu-symbol">
+            <LifeMenuIcon :icon="row.meta?.icon" :color="row.iconColor" :size="20" />
+          </view>
+          <button hover-class="none"
+            role="button"
+            class="menu-main ui-type-body"
+            :aria-label="'编辑' + row.title"
+            :aria-disabled="busy"
+            :disabled="busy"
+            @click="edit(row)"
+          >
+            <view class="menu-heading">
+              <text class="menu-title" :style="appTextColor()" :class="{ 'menu-title-child': row.depth > 0 }">{{ row.title }}</text>
+              <AppIcon v-if="row.visibleClients === 0" name="ant-design:stop-outlined" :size="14" />
+            </view>
+            <text class="menu-path" :class="themeClass('menu-muted')">{{ row.path }}</text>
+          </button>
           <button hover-class="none"
             role="button"
             v-if="hasChildren(row)"
@@ -177,43 +218,15 @@ async function removeSelected(row) {
             :disabled="!!keyword.trim()"
             @click="toggle(row)"
           >
+            <text class="menu-count" :class="themeClass('menu-muted')">{{ childCounts.get(row.id) }}</text>
             <AppIcon
               :name="
                 expanded.includes(row.id) || keyword.trim()
                   ? 'ant-design:down-outlined'
                   : 'ant-design:right-outlined'
               "
-              :size="16"
+              :size="14"
             />
-          </button>
-          <view v-else class="menu-leaf"
-            ><AppIcon
-              :name="row.meta?.icon || 'ant-design:file-text-outlined'"
-              :color="row.iconColor || undefined"
-              :size="20"
-          /></view>
-          <button hover-class="none"
-            role="button"
-            class="menu-main ui-type-body"
-            :aria-label="'编辑' + row.title"
-            :aria-disabled="busy"
-            :disabled="busy"
-            @click="edit(row)"
-          >
-            <view class="menu-heading"
-              ><text
-                class="menu-title" :style="appTextColor()"
-                :class="{ 'menu-title-child': row.depth > 0 }"
-                >{{ row.title }}</text
-              ><text v-if="hasChildren(row)" class="menu-count">{{
-                rows.filter((child) => child.parentId === row.id).length
-              }}</text
-              ><AppIcon
-                v-if="row.visibleClients === 0"
-                name="ant-design:stop-outlined"
-                :size="14"
-            /></view>
-            <text class="menu-path">{{ row.path }}</text>
           </button>
           <view v-if="sorting && !keyword.trim()" class="menu-sort">
             <button hover-class="none"
@@ -260,17 +273,18 @@ async function removeSelected(row) {
       :content-key="selectedId + ':' + error"
       @close="selectedId = ''"
     >
-      <text :style="appTextColor()" class="menu-detail-title">{{ selected.title }}</text>
+      <view class="menu-detail-heading">
+        <LifeMenuIcon :icon="selected.meta?.icon" :color="selected.iconColor" :size="20" />
+        <text :style="appTextColor()" class="menu-detail-title">{{ selected.title }}</text>
+      </view>
       <view v-for="item in details" :key="item[0]" class="menu-detail-row"
-        ><text class="menu-detail-label">{{ item[0] }}</text
+        ><text class="menu-detail-label" :class="themeClass('menu-muted')">{{ item[0] }}</text
         ><text :style="appTextColor()" class="menu-detail-value">{{ item[1] }}</text></view
       >
-      <view v-for="item in [{ bit: 1, label: 'Web 展示' }, { bit: 2, label: '手机端展示' }]" :key="item.bit" class="menu-detail-row">
-        <text class="menu-detail-label">{{ item.label }}</text>
-        <view class="menu-status-control">
-          <AppIcon v-if="busyId === selected.id" class="menu-status-spinner" name="ant-design:loading-outlined" :size="18" />
-          <MobileSwitch :aria-label="selected.title + ' ' + item.label" :checked="(selected.visibleClients & item.bit) !== 0" :disabled="busy || protectedMenu(selected)" @change="emit('visibility', selected, item.bit)" />
-        </view>
+      <view v-for="item in [{ bit: 1, label: 'Web 展示' }, { bit: 2, label: '手机端展示' }]" :key="item.bit" class="menu-visibility">
+        <text class="menu-detail-label" :class="themeClass('menu-muted')">{{ item.label }}</text>
+        <MobileSwitch :aria-label="selected.title + ' ' + item.label" :checked="(shownClients & item.bit) !== 0"
+          :readonly="busy" :disabled="protectedMenu(selected)" @change="changeVisibility(selected, item.bit)" />
       </view>
       <text v-if="error" class="menu-error" role="alert">{{ error }}</text>
       <view class="menu-detail-actions">
@@ -305,6 +319,7 @@ async function removeSelected(row) {
 </template>
 <style scoped lang="scss">
 @use '../../../styles/theme-tokens' as *;
+@use '../../../styles/skeleton';
 @use '../../../styles/platform' as *;
 @use '../../../styles/typography' as *;
 @use "../../../styles/spacing.scss";
@@ -313,7 +328,6 @@ async function removeSelected(row) {
 
 .menu-manager {
   color: #27272a;
-  padding-bottom: $space-controlMin + $space-section;
 }
 .menu-manager-dark {
   color: #eeeeef;
@@ -325,19 +339,21 @@ async function removeSelected(row) {
   margin-bottom: $space-section;
 }
 .menu-list {
-  background: #fff;
-  border-radius: 16px;
-  padding: $space-detail;
+  background-color: $theme-surface-light;
+  border-radius: 14px;
+  overflow: hidden;
 }
 .menu-list-dark {
-  background: #1c1e22;
+  background-color: $theme-surface-dark;
 }
 .menu-row {
   flex-direction: row;
   align-items: center;
   min-width: 0;
-  min-height: 64px;
+  min-height: type-line('body-strong') + type-line('caption') + $space-micro + 2 * $space-inline;
 }
+.menu-row-child { background-color: rgba($theme-accent-light, .035); }
+.menu-row-child-dark { background-color: rgba($theme-accent-dark, .045); }
 .menu-button {
   display: flex;
   align-items: center;
@@ -359,7 +375,8 @@ async function removeSelected(row) {
 .menu-button-active-dark {
   @include button-background($theme-accent-soft-dark);
 }
-.menu-leaf {
+.menu-expand { flex-direction: row; gap: $space-detail; }
+.menu-symbol {
   width: $space-controlMin;
   flex-shrink: 0;
   align-items: center;
@@ -373,7 +390,7 @@ async function removeSelected(row) {
   align-items: stretch;
   flex: 1;
   min-width: 0;
-  min-height: 64px;
+  min-height: $space-controlMin;
   padding: $space-inline 0;
   margin: 0;
   border: 0;
@@ -409,12 +426,12 @@ color: inherit;
 }
 .menu-count {
   @include type-style('caption');
-  color: #858b96;
+  color: $theme-text-secondary-light;
   flex-shrink: 0;
 }
 .menu-path {
-  margin-top: $space-detail;
-  color: #858b96;
+  margin-top: $space-micro;
+  color: $theme-text-secondary-light;
   @include type-style('caption');
   overflow: hidden;
   white-space: nowrap;
@@ -424,22 +441,33 @@ color: inherit;
   flex-direction: row;
   flex-shrink: 0;
 }
-.menu-detail-title {
-  @include type-style('title');
-
+.menu-detail-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: $space-inline;
   margin-bottom: $space-section;
 }
+.menu-detail-title { @include type-style('title'); flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .menu-detail-row {
   flex-direction: row;
   gap: $space-inline;
   padding: $space-inline 0;
 }
+.menu-visibility { flex-direction: row; align-items: center; justify-content: space-between; }
 .menu-detail-label {
   width: 72px;
   flex-shrink: 0;
-  color: #858b96;
+  color: $theme-text-secondary-light;
   @include type-style('label');
 }
+.menu-muted-dark { color: $theme-text-secondary-dark; }
+.menu-loading { @include skeleton.pulse; }
+.menu-loading-icon { @include skeleton.shape; width: type-line('label'); height: type-line('label'); }
+.menu-loading-copy { flex: 1; gap: $space-detail; }
+.menu-loading-title { @include skeleton.shape; width: 26%; height: type-line('badge'); }
+.menu-loading-path { @include skeleton.shape; width: 48%; height: type-line('badge-compact'); }
+.menu-placeholder-dark { @include skeleton.dark; }
+@include skeleton.motion('.menu-loading');
 .menu-detail-value {
   flex: 1;
   min-width: 0;
@@ -468,7 +496,4 @@ color: inherit;
 }
 /* #endif */
 
-.menu-status-control { display: flex; align-items: center; min-height: $space-controlMin; }
-.menu-status-spinner { animation: menu-status-rotate 1s linear infinite; }
-@keyframes menu-status-rotate { to { transform: rotate(360deg); } }
 </style>

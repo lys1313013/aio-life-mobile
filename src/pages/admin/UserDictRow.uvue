@@ -121,10 +121,13 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
         <view class="user-dict-title-row"><text class="user-dict-title">{{ row.dictLabel || '未命名' }}</text><AppIcon v-if="row.isReadonly === 1" name="ant-design:lock-outlined" :size="14" :color="isDark ? '#a9b0ba' : '#7a8596'" /></view>
         <text class="user-dict-rank" :class="{ 'user-dict-muted-dark': isDark }">排序 {{ row.sortOrder ?? '—' }}</text>
       </view>
-      <button v-if="nested" hover-class="none" role="button" class="dict-children" style="background-color: transparent" :aria-label="'管理' + row.dictLabel + '子分类'" :disabled="disabled" @click.stop="emit('children')"><text class="ui-type-body">子分类 ›</text></button>
+      <button v-if="nested" hover-class="none" role="button" class="dict-children" :aria-label="'管理' + row.dictLabel + '子分类'" :disabled="disabled" @click.stop="emit('children')"><text class="dict-children-text" :class="{ 'user-dict-muted-dark': isDark }">子分类</text><AppIcon name="lucide:chevron-right" :size="14" /></button>
       <view class="user-dict-state" :aria-label="status">
         <LoadingIndicator v-if="sorting || busy" ring label="保存中" />
-        <template v-else><view class="user-dict-status" :class="{ 'user-dict-status-enabled': enabled }" /><text v-if="!enabled" class="user-dict-state-label" :class="{ 'user-dict-muted-dark': isDark }">{{ status }}</text></template>
+        <text v-else class="user-dict-state-label" :class="{
+          'user-dict-state-enabled': enabled, 'user-dict-state-enabled-dark': enabled && isDark,
+          'user-dict-muted-dark': !enabled && isDark, 'user-dict-state-disabled-dark': !enabled && isDark
+        }">{{ status }}</text>
       </view>
     </view>
   </view>
@@ -135,26 +138,44 @@ function revealWithKeyboard() { if (!props.disabled && editable.value) emit('rev
 @use '../../styles/typography' as *;
 @use '../../styles/spacing-tokens' as *;
 @use '../../styles/text-colors' as *;
-.user-dict-row { position: relative; border-radius: 0; background-color: #ffffff; }
-.user-dict-row-dark { background-color: #1c1e22; }
+@use '../../styles/status-tag' as tag;
+.user-dict-row { position: relative; border-radius: 0; background-color: $theme-surface-light; }
+.user-dict-row-dark { background-color: $theme-surface-dark; }
 .user-dict-row-lifted { border-radius: 12px; box-shadow: 0 6px 22px rgba(0, 0, 0, .18); outline: $space-hairline solid $theme-accent-light; }
 .user-dict-row-lifted-dark { outline-color: $theme-accent-dark; }
-.user-dict-front { position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-card; box-sizing: border-box; min-height: calc(#{$space-controlMin} + #{$space-card} * 2); padding: $space-card; background-color: #ffffff; color: #27272a; cursor: pointer; touch-action: pan-y; user-select: none; border-bottom: $space-hairline solid #f0f2f5; }
-.user-dict-front-dark { color: #eeeeef; background-color: #1c1e22; border-bottom-color: #292c32; }
+.user-dict-front { position: relative; display: flex; flex-direction: row; align-items: center; gap: $space-card; box-sizing: border-box; min-height: calc(#{$space-controlMin} + #{$space-card} * 2); padding: $space-card; background-color: $theme-surface-light; color: #27272a; cursor: pointer; touch-action: pan-y; user-select: none; border-bottom: $space-hairline solid #f0f2f5; }
+.user-dict-front-dark { color: #eeeeef; background-color: $theme-surface-dark; border-bottom-color: #292c32; }
 .user-dict-front-dragging { border-radius: 12px; touch-action: none; }
 .user-dict-icon { width: $space-controlMin; height: $space-controlMin; border-radius: 12px; align-items: center; justify-content: center; flex-shrink: 0; }
 .user-dict-copy { flex: 1; min-width: 0; gap: $space-detail; }
 .user-dict-title-row { flex-direction: row; align-items: center; gap: $space-inline; }
 .user-dict-title { @include type-style('body-strong'); min-width: 0; overflow-wrap: anywhere; }
 .user-dict-rank { @include type-style('caption'); color: $text-secondary-light; }
-.user-dict-state { flex-direction: row; align-items: center; gap: $space-inline; flex-shrink: 0; min-height: $space-controlMin; }
-.user-dict-status { width: $space-inline; height: $space-inline; border-radius: 50%; background-color: #929caf; }
-.user-dict-status-enabled { background-color: #22b573; }
-.user-dict-state-label { @include type-style('caption'); color: $text-secondary-light; }
+.user-dict-state { justify-content: center; align-items: flex-end; flex-shrink: 0; min-height: $space-controlMin; }
+.user-dict-state-label { @include tag.base; color: $text-secondary-light; background-color: $theme-page-light; }
+.user-dict-state-enabled { @include tag.positive($theme-navigation-light); }
+.user-dict-state-enabled-dark { @include tag.positive($theme-navigation-dark); }
+.user-dict-state-disabled-dark { background-color: $theme-page-dark; }
+.dict-children-text { @include type-style('label'); color: $text-secondary-light; }
 .user-dict-muted-dark { color: $text-secondary-dark; }
 .user-dict-delete { position: absolute; right: 0; top: 0; bottom: 0; background-color: #e54555; justify-content: center; }
 .user-dict-delete-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $space-detail; width: 100%; min-height: calc(#{$space-controlMin} + #{$space-card} * 2); margin: 0; padding: $space-inline 0; border: 0; border-radius: 0; @include button-background(#e54555); }
 .user-dict-delete-label { @include type-style('caption'); color: #ffffff; }
 .user-dict-delete-button { @include borderless-button; }
-.dict-children { @include type-style('body'); min-height: $space-controlMin; justify-content: center; padding: 0; background: transparent; @include inherit-button-color; border: none; }
+.dict-children {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: $space-detail;
+  min-height: $space-controlMin;
+  min-width: $space-controlMin;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  @include type-style('body');
+  @include button-background(transparent);
+  @include borderless-button;
+}
 </style>

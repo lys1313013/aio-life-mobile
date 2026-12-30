@@ -18,7 +18,7 @@ export async function listPresets() {
   return rows.map(readPreset)
 }
 
-export function presetTree(rows: Preset[]) {
+export function presetGroups(rows: Preset[]) {
   const sorted = [...rows].sort((a,b) => a.sortOrder - b.sortOrder || a.id.length - b.id.length || a.id.localeCompare(b.id))
   const children = new Map<string, Preset[]>()
   for (const row of sorted) {
@@ -27,7 +27,9 @@ export function presetTree(rows: Preset[]) {
     group.push(row)
     children.set(row.parentId, group)
   }
-  return sorted.filter(row => !row.parentId).flatMap(row => [row, ...(children.get(row.id) || [])])
+  return sorted.filter(row => !row.parentId).map(parent => ({
+    parent, rows: [parent, ...(children.get(parent.id) || [])],
+  }))
 }
 
 export async function savePreset(form: Draft) {
