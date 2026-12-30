@@ -257,7 +257,7 @@ const listBlocks = useListBlocks();
               @retry="load"
             >
               <template #loading>
-                <view class="tool-list" :class="themeClass('tool-list')" role="status" aria-label="正在加载工具">
+                <view class="tool-list tool-grid" :class="themeClass('tool-list')" role="status" aria-label="正在加载工具">
                   <view v-for="n in 6" :key="n" class="tool-item tool-skeleton" :class="[themeClass('tool-item'), { 'tool-divider': n > 1 }]" :style="itemStyle" aria-hidden="true">
                     <view class="tool-row">
                       <view class="tool-icon placeholder" :class="themeClass('placeholder')" />
@@ -274,33 +274,35 @@ const listBlocks = useListBlocks();
               </template>
               <view v-if="toolPage.rows.length" class="tool-list" :class="themeClass('tool-list')">
                 <ListBlock v-for="(block, blockIndex) in listBlocks(toolPage.rows, 16, toolPage.id)" :key="block.id" :block-id="block.id" :keep-top="block.start === 0" :recycle="toolPage.rows.length > 16 * 3">
-                  <view v-for="(tool, index) in block.rows" :key="tool.name" class="tool-item"
-                    :class="[themeClass('tool-item'), { 'tool-divider': blockIndex > 0 || index > 0 }]" :style="itemStyle">
-                    <button
-                      role="button" hover-class="none" class="tool-row"
-                      :aria-label="'输入参数并调用 ' + tool.name" :tabindex="pagerDisabled ? -1 : 0"
-                      @click="open(tool)" @keydown.enter.space.prevent="open(tool)"
-                    >
-                      <view class="tool-icon" :class="themeClass('tool-icon')">
-                        <BusinessIcon v-if="tool.cardKey" :card-key="tool.cardKey" :size="20" />
-                        <AppIcon v-else :name="tool.icon" :size="20" />
-                      </view>
-                      <view class="entry-text">
-                        <view class="entry-heading">
-                          <text class="entry-title" :class="themeClass('primary-text')">{{ tool.title }}</text>
-                          <text v-if="tool.write" class="write-label" :class="themeClass('write-label')">写入</text>
+                  <view class="tool-grid">
+                    <view v-for="(tool, index) in block.rows" :key="tool.name" class="tool-item"
+                      :class="[themeClass('tool-item'), { 'tool-divider': blockIndex > 0 || index > 0 }]" :style="itemStyle">
+                      <button
+                        role="button" hover-class="none" class="tool-row"
+                        :aria-label="'输入参数并调用 ' + tool.name" :tabindex="pagerDisabled ? -1 : 0"
+                        @click="open(tool)" @keydown.enter.space.prevent="open(tool)"
+                      >
+                        <view class="tool-icon" :class="themeClass('tool-icon')">
+                          <BusinessIcon v-if="tool.cardKey" :card-key="tool.cardKey" :size="20" />
+                          <AppIcon v-else :name="tool.icon" :size="20" />
                         </view>
-                        <text class="example" :class="themeClass('secondary-text')">{{ tool.example }}</text>
-                      </view>
-                    </button>
-                    <MobileButton
-                      class="tool-copy" :tabindex="pagerDisabled ? -1 : 0"
-                      :label="(copiedId === 'prompt-' + tool.name ? '提示词已复制：' : '复制提示词：') + tool.title"
-                      :icon="copyIcon('prompt-' + tool.name)" variant="ghost"
-                      :icon-color="copiedId === 'prompt-' + tool.name ? themePalette().navigationColor : themePalette().secondaryTextColor"
-                      :loading="copyingId === 'prompt-' + tool.name"
-                      @click="copyToolPrompt(tool)" @keydown.enter.space.prevent="copyToolPrompt(tool)"
-                    />
+                        <view class="entry-text">
+                          <view class="entry-heading">
+                            <text class="entry-title" :class="themeClass('primary-text')">{{ tool.title }}</text>
+                            <text v-if="tool.write" class="write-label" :class="themeClass('write-label')">写入</text>
+                          </view>
+                          <text class="example" :class="themeClass('secondary-text')">{{ tool.example }}</text>
+                        </view>
+                      </button>
+                      <MobileButton
+                        class="tool-copy" :tabindex="pagerDisabled ? -1 : 0"
+                        :label="(copiedId === 'prompt-' + tool.name ? '提示词已复制：' : '复制提示词：') + tool.title"
+                        :icon="copyIcon('prompt-' + tool.name)" variant="ghost"
+                        :icon-color="copiedId === 'prompt-' + tool.name ? themePalette().navigationColor : themePalette().secondaryTextColor"
+                        :loading="copyingId === 'prompt-' + tool.name"
+                        @click="copyToolPrompt(tool)" @keydown.enter.space.prevent="copyToolPrompt(tool)"
+                      />
+                    </view>
                   </view>
                 </ListBlock>
               </view>
@@ -499,9 +501,12 @@ const listBlocks = useListBlocks();
   @include wrap-long-text;
   color: $theme-text-secondary-light;
 }
-.tool-list {
+// ListBlock 回收时保留整块高度。让每块内的工具参与排版，避免整块仅占第一列。
+.tool-grid {
   @include grid-layout;
   @include grid-columns(1);
+}
+.tool-list {
   overflow: hidden;
   border-radius: 14px;
   background-color: $theme-surface-light;
@@ -511,13 +516,11 @@ const listBlocks = useListBlocks();
 .tool-item { background-color: $theme-surface-light; }
 .tool-item-dark { background-color: $theme-surface-dark; border-color: rgba($theme-text-secondary-dark, .14); }
 @media (min-width: 768px) {
-  .tool-list {
-    @include grid-columns(2);
-    background-color: transparent;
-    /* #ifndef APP */
-    gap: $space-inline;
-    /* #endif */
-  }
+  .tool-list { background-color: transparent; }
+  .tool-grid { @include grid-columns(2); }
+  /* #ifndef APP */
+  .tool-list, .tool-grid { gap: $space-inline; }
+  /* #endif */
   .tool-item { border-top: 0; border-radius: 14px; }
 }
 .tool-icon { background-color: rgba($theme-text-secondary-light, .08); }

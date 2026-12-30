@@ -23,6 +23,7 @@ const modalMotion0 = ref<{ close: () => void } | null>(null);
 
 const items = ref<any[]>([]);
 const loading = ref(false);
+const pullRefreshing = ref(false);
 const ready = ref(false);
 const saving = ref(false);
 const error = ref("");
@@ -36,6 +37,11 @@ const form = ref({ remark: "", expiry: expiry[0] });
 let revision = 0;
 let active = false;
 
+// 只有下拉手势驱动刷新器。初载和重试若同时触发原生刷新事件，会再次请求列表。
+function refreshFromPull() {
+  pullRefreshing.value = true;
+  if (!loading.value) void load();
+}
 async function load() {
   const version = ++revision;
   const token = session.token;
@@ -51,7 +57,10 @@ async function load() {
     if (active && version === revision && token === session.token)
       error.value = reason.message;
   } finally {
-    if (version === revision) loading.value = false;
+    if (version === revision) {
+      loading.value = false;
+      pullRefreshing.value = false;
+    }
   }
 }
 useDomainPage(
@@ -65,6 +74,7 @@ useDomainPage(
     if (clear) items.value = [];
     if (clear) ready.value = false;
     loading.value = false;
+    pullRefreshing.value = false;
     saving.value = false;
     editing.value = false;
     editingId.value = "";
@@ -135,7 +145,7 @@ function closeGeneratedKey() {
 </script>
 
 <template>
-  <MobilePage :refreshing="loading" :refresh-disabled="saving" @refresh="load">
+  <MobilePage :refreshing="pullRefreshing" :refresh-disabled="saving" @refresh="refreshFromPull">
     <template #header>
       <PageHeader title="API Key 管理" back @back="back">
         <text class="key-heading" :class="themeClass('key-heading')"
@@ -154,10 +164,26 @@ function closeGeneratedKey() {
       <PageState
         skeleton="list"
         :loading="loading && !ready"
+        :has-content="ready"
         :error="error"
         :empty="ready && !items.length"
+        empty-text="暂无 API Key"
         @retry="load"
       >
+        <template #loading>
+          <view class="key-list key-loading" role="status" aria-label="正在加载 API Key">
+            <view v-for="row in 4" :key="row" class="key-row ui-card" :class="themeClass('key-row')" aria-hidden="true">
+              <view class="key-header">
+                <view class="key-content">
+                  <view class="key-placeholder key-placeholder-title" :class="themeClass('key-placeholder')" />
+                  <view class="key-placeholder key-placeholder-mask" :class="themeClass('key-placeholder')" />
+                </view>
+                <view class="key-placeholder key-placeholder-menu" :class="themeClass('key-placeholder')" />
+              </view>
+              <view class="key-placeholder key-placeholder-date" :class="themeClass('key-placeholder')" />
+            </view>
+          </view>
+        </template>
         <view class="key-list ui-page-body">
           <view
             v-for="item in items"
@@ -165,28 +191,29 @@ function closeGeneratedKey() {
             class="key-row ui-card"
             :class="themeClass('key-row')"
           >
-            <view class="key-content">
-              <text class="key-title" :class="themeClass('key-heading')">{{
-                item.remark
-              }}</text>
-              <text class="key-detail" :class="themeClass('key-detail')">{{
-                item.apiKey || "••••••••"
-              }}</text>
-              <text class="key-detail" :class="themeClass('key-detail')">{{
-                item.expiredAt ? item.expiredAt + " 到期" : "永不过期"
-              }}</text>
-              <text class="key-detail" :class="themeClass('key-detail')"
-                >{{ item.createTime }} 创建</text
-              >
+            <view class="key-header">
+              <view class="key-content">
+                <view class="key-identity">
+                  <text class="key-title" :class="themeClass('key-title')" :max-lines="2">{{ item.remark }}</text>
+                  <text v-if="item.isExpired" class="key-tag key-expired" :class="themeClass('key-expired')">已过期</text>
+                  <text v-else-if="!item.expiredAt" class="key-tag key-permanent" :class="themeClass('key-permanent')">永不过期</text>
+                  <text v-else-if="item.isExpired === false" class="key-tag key-active" :class="themeClass('key-active')">有效</text>
+                </view>
+                <text class="key-mask" :class="themeClass('key-detail')">{{ item.apiKey || "••••••••" }}</text>
+              </view>
+              <RowActionMenu
+                :label="'更多操作：' + item.remark"
+                edit-label="修改备注"
+                delete-label="删除 API Key"
+                :delete-message="'删除 ' + item.remark + '？使用此密钥的应用将无法访问。'"
+                :remove="() => remove(item)"
+                @edit="edit(item)"
+              />
             </view>
-            <RowActionMenu
-              :label="'更多操作：' + item.remark"
-              edit-label="修改备注"
-              delete-label="删除 API Key"
-              :delete-message="'删除 ' + item.remark + '？使用此密钥的应用将无法访问。'"
-              :remove="() => remove(item)"
-              @edit="edit(item)"
-            />
+            <view class="key-times">
+              <text class="key-time" :class="themeClass('key-detail')">创建 {{ item.createTime }}</text>
+              <text v-if="item.expiredAt" class="key-time" :class="themeClass('key-detail')">到期 {{ item.expiredAt }}</text>
+            </view>
           </view>
         </view>
       </PageState>
@@ -258,35 +285,60 @@ function closeGeneratedKey() {
 @use "../../styles/spacing.scss";
 @use "../../styles/spacing-tokens" as *;
 @use "../../styles/typography" as *;
+@use "../../styles/platform" as *;
 @use "../../styles/text-colors" as *;
+@use "../../styles/theme-tokens" as *;
+@use "../../styles/status-tag";
+@use "../../styles/skeleton";
 @include type-utilities("body");
 .key-heading {
   flex: 1;
-  color: #27272a;
+  color: $theme-navigation-light;
   @include type-style("title");
 }
 .key-heading-dark {
-  color: #eeeeef;
+  color: $theme-navigation-dark;
 }
 .key-row {
+  border-radius: 14px;
+  background-color: $theme-surface-light;
+}
+.key-row-dark { background-color: $theme-surface-dark; }
+.key-header, .key-identity, .key-times {
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: $space-inline;
-  border-radius: 14px;
-  background-color: #fff;
 }
-.key-row-dark {
-  background-color: #1c1e22;
-}
+.key-times { flex-wrap: wrap; column-gap: $space-modal; row-gap: $space-micro; }
 .key-content {
   flex: 1;
   min-width: 0;
   gap: $space-detail;
 }
 .key-title {
-  @include type-style("title");
+  @include type-style("card-title");
+  @include clamp-text(2);
+  color: $theme-navigation-light;
+  min-width: 0;
+  flex-shrink: 1;
   word-break: break-all;
 }
+.key-title-dark { color: $theme-navigation-dark; }
+.key-tag {
+  @include type-style("badge-strong");
+  padding: $space-micro $space-fieldLabel;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.key-permanent { color: $theme-text-secondary-light; background-color: $theme-page-light; }
+.key-permanent-dark { color: $theme-text-secondary-dark; background-color: $theme-page-dark; }
+.key-active { @include status-tag.positive($theme-navigation-light); }
+.key-active-dark { @include status-tag.positive($theme-navigation-dark); }
+.key-expired { @include status-tag.warning($theme-navigation-light); }
+.key-expired-dark { @include status-tag.warning($theme-navigation-dark); }
+.key-mask, .key-time { @include type-style("caption"); color: $text-secondary-light; }
+.key-mask { font-family: type-family('mono'); word-break: break-all; }
 .key-detail {
   @include type-style("label");
   color: $text-secondary-light;
@@ -299,6 +351,14 @@ function closeGeneratedKey() {
   @include type-style("body");
   word-break: break-all;
 }
+.key-loading { @include skeleton.pulse; }
+.key-placeholder { @include skeleton.shape; }
+.key-placeholder-dark { @include skeleton.dark; }
+.key-placeholder-title { width: 48%; height: type-line("card-title"); }
+.key-placeholder-mask { width: 56%; height: type-line("caption"); }
+.key-placeholder-menu { width: $space-controlMin; height: type-line("label"); }
+.key-placeholder-date { width: 64%; height: type-line("caption"); }
+@include skeleton.motion(".key-loading");
 @media (min-width: 768px) {
   .key-list {
     flex-direction: row;

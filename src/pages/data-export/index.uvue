@@ -8,12 +8,13 @@ import ConfirmationDialog from "../../components/ConfirmationDialog.uvue";
 import MobileButton from "../../components/MobileButton.uvue";
 import MobileSwitch from "../../components/MobileSwitch.uvue";
 import PageState from "../../components/PageState.uvue";
-import ContentSkeleton from "../../components/ContentSkeleton.uvue";
+import AppIcon from "../../components/AppIcon.uvue";
 import LoadMore from "../../components/LoadMore.uvue";
 import FormActions from "../../components/FormActions.uvue";
 import FormField from "../../components/FormField.uvue";
 import AdaptiveModal from "../../components/AdaptiveModal.uvue";
 import NumericPasswordPad from "../../components/NumericPasswordPad.uvue";
+import { useModalInput } from "../../services/modal-keyboard.ts";
 import { session } from "../../services/session.ts";
 import { themeClass } from "../../services/theme.ts";
 import * as api from "./service.ts";
@@ -26,6 +27,8 @@ const selected = ref<string[]>([]);
 const password = ref("");
 const target = ref<ExportJob | null>(null);
 const verifying = ref(false);
+const verifyModal = ref<{ close: () => void } | null>(null);
+const modalInput = useModalInput({ selector: ".export-input" });
 const expanded = ref(false);
 const loading = ref(false);
 const busy = ref("");
@@ -43,6 +46,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 const active = computed(() =>
   jobs.value.some((job) => ["QUEUED", "RUNNING"].includes(job.status)),
 );
+const multipleFiles = computed(() => jobs.value.filter(downloadable).length > 1);
 const canCreate = computed(
   () =>
     selected.value.length > 0 &&
@@ -141,6 +145,20 @@ function select(key: string) {
     ? selected.value.filter((value) => value !== key)
     : [...selected.value, key];
   requestKey = "";
+}
+function downloadable(job: ExportJob) {
+  return job.status === "SUCCEEDED" && job.artifactStatus === "AVAILABLE";
+}
+function statusClasses(job: ExportJob) {
+  const tone = downloadable(job) ? "export-available" : job.status === "FAILED" ? "export-attention"
+    : ["QUEUED", "RUNNING"].includes(job.status) ? "export-progress" : "export-inactive";
+  return [tone, themeClass(tone)];
+}
+function closeVerification() {
+  verifying.value = false;
+  password.value = "";
+  errorText.value = "";
+  target.value = null;
 }
 function verify(job: ExportJob | null = null) {
   target.value = job;
@@ -262,103 +280,110 @@ onUnload(() => {
     <template #header>
       <PageHeader title="数据导出" back @back="uni.navigateBack()" />
     </template>
-    <view class="ui-page-body export-page" :class="themeClass('export-page')">
-      <view class="export-toolbar">
-        <text class="export-body" :class="themeClass('export-body')"
-          >本月剩余 {{ quota?.remaining ?? "—" }} /
-          {{ quota?.limit ?? 5 }} 次</text
-        >
-        <MobileButton label="生成 Excel" :disabled="!canCreate" :loading="busy === 'create'" @click="verify()" />
-      </view>
-      <text v-if="errorText" class="export-error" role="alert">{{ errorText }}</text>
+    <view class="ui-page-body">
       <PageState :loading="loading && !appending" :has-content="!!catalog" :error="loadError" @retry="load()">
-        <template #loading><ContentSkeleton variant="form" :rows="2" /></template>
-      <view v-if="catalog" class="export-section">
-        <MobileButton :label="'导出范围（' + selected.length + ' 项）' + (expanded ? ' 收起' : ' 展开')" variant="ghost" :aria-expanded="expanded" @click="expanded = !expanded" />
-        <view v-if="expanded" class="export-section">
-          <view
-            v-for="item in catalog.datasets"
-            :key="item.key"
-            class="export-toolbar"
-          >
-            <MobileSwitch :checked="selected.includes(item.key)" :disabled="item.state === 'UNAVAILABLE' || !!busy"
-              :aria-label="'导出' + item.title" :label="item.title + (item.state === 'UNAVAILABLE' ? '（不可用）' : '')" @change="select(item.key)" />
+        <template #loading>
+          <view class="export-placeholder" role="status" aria-label="正在加载导出记录">
+            <view class="export-panel export-summary" :class="themeClass('export-panel')" aria-hidden="true">
+              <view class="export-toolbar">
+                <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                <view class="placeholder placeholder-action" :class="themeClass('placeholder')" />
+              </view>
+              <view class="export-toolbar">
+                <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+              </view>
+              <view class="placeholder placeholder-note" :class="themeClass('placeholder')" />
+            </view>
+            <view class="placeholder placeholder-heading ui-mt-modal ui-mb-sm" :class="themeClass('placeholder')" aria-hidden="true" />
+            <view class="export-panel" :class="themeClass('export-panel')" aria-hidden="true">
+              <view v-for="n in 4" :key="n" class="export-job">
+                <view class="export-copy">
+                  <view class="placeholder placeholder-title" :class="themeClass('placeholder')" />
+                  <view class="placeholder placeholder-detail" :class="themeClass('placeholder')" />
+                </view>
+                <view class="placeholder placeholder-tag" :class="themeClass('placeholder')" />
+              </view>
+            </view>
           </view>
-          <text
-            v-for="note in catalog.exclusions"
-            :key="note"
-            class="export-caption" :class="themeClass('export-caption')"
-            >{{ note }}</text
-          >
+        </template>
+        <view v-if="catalog" class="export-panel export-summary" :class="themeClass('export-panel')">
+          <view class="export-toolbar">
+            <text class="export-title" :class="themeClass('ink')">本月剩余 {{ quota?.remaining ?? "—" }} / {{ quota?.limit ?? 5 }} 次</text>
+            <MobileButton compact variant="contrast" label="生成 Excel" :disabled="!canCreate" :loading="busy === 'create'" @click="verify()" />
+          </view>
+          <button class="export-toolbar export-toggle" role="button" hover-class="none"
+            :aria-label="'导出范围（' + selected.length + ' 项）' + (expanded ? ' 收起' : ' 展开')"
+            :aria-expanded="expanded" @click="expanded = !expanded">
+            <text class="export-name" :class="themeClass('ink')">导出范围（{{ selected.length }} 项）</text>
+            <AppIcon :name="expanded ? 'ant-design:up-outlined' : 'ant-design:down-outlined'" :size="16" />
+          </button>
+          <view v-if="expanded" class="export-options">
+            <view v-for="item in catalog.datasets" :key="item.key" class="export-choice">
+              <view class="export-choice-copy" aria-hidden="true" @click="item.state === 'AVAILABLE' && select(item.key)">
+                <text class="export-option" :class="item.state === 'UNAVAILABLE' ? ['export-caption', themeClass('export-caption')] : themeClass('ink')">
+                  {{ item.title }}{{ item.state === 'UNAVAILABLE' ? '（不可用）' : '' }}
+                </text>
+              </view>
+              <MobileSwitch :checked="selected.includes(item.key)" :disabled="item.state === 'UNAVAILABLE' || !!busy"
+                :aria-label="'导出' + item.title" @change="select(item.key)" />
+            </view>
+            <text v-for="note in catalog.exclusions" :key="note" class="export-caption" :class="themeClass('export-caption')">{{ note }}</text>
+          </view>
+          <view class="export-tip">
+            <text class="export-caption" :class="themeClass('export-caption')">文件保留 {{ catalog.artifactHours ?? 24 }} 小时。</text>
+            <text class="export-caption" :class="themeClass('export-caption')">系统失败退还次数，开始处理后主动取消仍计次。</text>
+          </view>
         </view>
-        <text class="export-caption" :class="themeClass('export-caption')"
-          >文件保留{{
-            catalog.artifactHours ?? 24
-          }}小时。系统失败退还次数，开始处理后主动取消仍计次。</text
-        >
-      </view>
-      <ModalMotion><AdaptiveModal v-if="verifying && catalog?.verificationMethod === 'SECONDARY_PASSWORD'" label="验证导出身份" :max-width="320" :busy="!!busy" dense :show-close="false" @close="verifying = false; password = ''">
-        <NumericPasswordPad v-model="password" :busy="!!busy" @submit="submit" />
-      </AdaptiveModal></ModalMotion>
-      <view v-if="verifying && catalog?.verificationMethod !== 'SECONDARY_PASSWORD'" class="export-section">
-        <FormField
-          :label="
-            catalog?.verificationMethod === 'SECONDARY_PASSWORD'
-              ? '二级密码'
-              : '登录密码'
-          "
-        >
-          <input
-            v-model="password"
-            class="export-input" :class="themeClass('export-input')"
-            password
-            :disabled="!!busy"
-            placeholder="验证导出身份"
-            @confirm="submit"
-          />
-        </FormField>
-        <FormActions>
-          <MobileButton label="取消" variant="quiet" :disabled="!!busy" @click="verifying = false; password = ''" />
-          <MobileButton prevent-repeat label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
-        </FormActions>
-      </view>
-      <text v-if="jobs.length === 0" class="export-caption" :class="themeClass('export-caption')"
-        >暂无导出记录</text
-      >
-      <view v-for="job in jobs" :key="job.id" class="export-section">
-        <view class="export-toolbar"
-          ><text class="export-body" :class="themeClass('export-body')">{{ job.createTime }}</text
-          ><text class="export-label" :class="themeClass('export-label')">{{
-            labels[job.status] || job.status
-          }}</text></view
-        >
-        <text v-if="job.status === 'SUCCEEDED'" class="export-caption" :class="themeClass('export-caption')"
-          >{{ job.rowCount }} 条 ·
-          {{
-            job.artifactStatus === "AVAILABLE"
-              ? "到期 " + job.expiresAt
-              : "文件已失效"
-          }}</text
-        >
-        <text v-if="job.errorCode" class="export-caption" :class="themeClass('export-caption')"
-          >生成未完成，请检查范围或稍后重试</text
-        >
-        <view class="export-toolbar">
-          <MobileButton v-if="job.status === 'SUCCEEDED' && job.artifactStatus === 'AVAILABLE'" label="下载" :loading="busy === job.id" :disabled="!!busy" @click="verify(job)" />
-          <MobileButton v-if="job.status === 'SUCCEEDED' && job.artifactStatus === 'AVAILABLE'" label="删除文件" icon="ant-design:delete-outlined"
-            variant="ghost" danger :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: true }" />
-          <MobileButton v-if="['QUEUED', 'RUNNING'].includes(job.status)" label="取消导出" variant="quiet" :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: false }" />
+        <text v-if="errorText && !verifying" class="export-error ui-mt-section" role="alert">{{ errorText }}</text>
+        <text class="export-title ui-mt-modal ui-mb-sm" :class="themeClass('ink')">导出记录</text>
+        <view class="export-panel" :class="themeClass('export-panel')">
+          <text v-if="!jobs.length" class="export-caption export-empty" :class="themeClass('export-caption')">暂无导出记录</text>
+          <view v-for="(job,index) in jobs" :key="job.id" class="export-job"
+            :class="[{ 'export-divider': index > 0 }, themeClass('export-job')]" role="group" :aria-label="job.createTime + ' 的导出记录'">
+            <view class="export-copy">
+              <view class="export-row">
+                <text class="export-name" :class="themeClass('ink')">{{ job.createTime }}</text>
+                <text class="export-status" :class="statusClasses(job)">{{ labels[job.status] || job.status }}</text>
+              </view>
+              <text v-if="job.status === 'SUCCEEDED'" class="export-caption" :class="themeClass('export-caption')">{{ job.rowCount }} 条 · {{ downloadable(job) ? "到期 " + job.expiresAt : "文件已失效" }}</text>
+              <text v-if="job.errorCode" class="export-caption" :class="themeClass('export-caption')">生成未完成，请检查范围或稍后重试</text>
+            </view>
+            <view v-if="downloadable(job)" class="export-actions">
+              <MobileButton :label="multipleFiles ? '下载 ' + job.createTime + ' 的文件' : '下载'" icon="ant-design:download-outlined" variant="ghost"
+                :loading="busy === job.id" :disabled="!!busy" @click="verify(job)" />
+              <MobileButton :label="multipleFiles ? '删除 ' + job.createTime + ' 的文件' : '删除文件'" icon="ant-design:delete-outlined" variant="ghost"
+                danger :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: true }" />
+            </view>
+            <view v-else-if="['QUEUED', 'RUNNING'].includes(job.status)" class="export-actions">
+              <MobileButton label="取消导出" compact variant="quiet"
+                :loading="busy === job.id" :disabled="!!busy" @click="pendingChange = { id: job.id, remove: false }" />
+            </view>
+          </view>
         </view>
-      </view>
-      <LoadMore
-        :loading="loading && appending"
-        :has-more="!exhausted"
-        :error="nextPageError"
-        @load="more"
-      />
+        <LoadMore :loading="loading && appending" :has-more="!exhausted" :error="nextPageError" @load="more" />
       </PageState>
     </view>
     <template #fixed>
+      <ModalMotion>
+        <AdaptiveModal v-if="verifying" ref="verifyModal" label="验证导出身份" :busy="!!busy"
+          :max-width="catalog?.verificationMethod === 'SECONDARY_PASSWORD' ? 320 : 420" dense @close="closeVerification">
+          <NumericPasswordPad v-if="catalog?.verificationMethod === 'SECONDARY_PASSWORD'" v-model="password"
+            :busy="!!busy" :error="errorText" @update:modelValue="errorText = ''" @submit="submit" />
+          <template v-else>
+            <text class="export-title ui-mb-section" :class="themeClass('ink')">{{ target ? '验证身份并下载' : '验证身份并生成 Excel' }}</text>
+            <FormField label="登录密码" :error="errorText">
+              <input v-model="password" class="export-input" :class="themeClass('export-input')" password
+                :adjust-position="modalInput.adjustPosition" :always-embed="modalInput.alwaysEmbed"
+                @touchstart="modalInput.touch" @focus="modalInput.focus" @blur="modalInput.blur"
+                aria-label="登录密码" :disabled="!!busy" placeholder="请输入登录密码" @input="errorText = ''" @confirm="submit" />
+            </FormField>
+            <FormActions>
+              <MobileButton label="取消" variant="quiet" :disabled="!!busy" @click="verifyModal?.close()" />
+              <MobileButton prevent-repeat label="确认" :loading="!!busy" :disabled="!password" @click="submit" />
+            </FormActions>
+          </template>
+        </AdaptiveModal>
+      </ModalMotion>
       <ModalMotion>
         <ConfirmationDialog v-if="pendingChange" wide-layout="compact"
           :label="pendingChange.remove ? '删除导出文件' : '取消导出'"
@@ -374,55 +399,100 @@ onUnload(() => {
 @use "../../styles/spacing.scss";
 @use "../../styles/spacing-tokens" as *;
 @use "../../styles/typography" as *;
-.export-page {
-  gap: $space-section;
+@use "../../styles/theme-tokens" as *;
+@use "../../styles/skeleton";
+@use "../../styles/platform" as *;
+@use "../../styles/form-control";
+@use "../../styles/status-tag";
+
+.export-panel {
+  padding: 0 $space-card;
+  border-radius: 16px;
+  background-color: $theme-surface-light;
 }
-.export-toolbar {
+.export-panel-dark { background-color: $theme-surface-dark; }
+.export-summary { padding-top: $space-inline; padding-bottom: $space-card; }
+.export-toolbar, .export-job, .export-row, .export-actions {
   display: flex;
   flex-direction: row;
   align-items: center;
+}
+.export-toolbar {
   justify-content: space-between;
   gap: $space-inline;
+  min-height: $space-controlMin;
 }
-.export-section {
-  display: flex;
-  flex-direction: column;
+.export-toggle {
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  @include borderless-button;
+}
+.export-options { margin-bottom: $space-inline; }
+.export-choice { display: flex; flex-direction: row; align-items: center; }
+.export-choice-copy { flex: 1; min-width: 0; min-height: $space-controlMin; justify-content: center; padding-right: $space-inline; }
+.export-option { @include type-style("label"); @include wrap-long-text; color: $theme-navigation-light; }
+.export-title { @include type-style("card-title"); color: $theme-navigation-light; }
+.export-name { @include type-style("body"); color: $theme-navigation-light; }
+.ink-dark { color: $theme-navigation-dark; }
+.export-caption { @include type-style("caption"); color: $theme-text-secondary-light; @include wrap-long-text; }
+.export-caption-dark { color: $theme-text-secondary-dark; }
+.export-empty { padding: $space-overlayBlock 0; text-align: center; }
+.export-job {
+  min-height: $space-controlMin;
+  padding: $space-card 0;
   gap: $space-inline;
-  padding-top: $space-section;
-  padding-bottom: $space-section;
 }
-.export-body {
-  @include type-style("body");
-  color: #303133;
+.export-divider { border-top: $space-hairline solid rgba($theme-text-secondary-light, .14); }
+.export-job-dark { border-color: rgba($theme-text-secondary-dark, .14); }
+.export-row { flex-wrap: wrap; gap: $space-inline; row-gap: $space-detail; }
+.export-copy { flex: 1; min-width: 0; gap: $space-detail; }
+.export-actions { flex-shrink: 0; }
+.export-status {
+  @include type-style("badge-strong");
+  padding: $space-micro $space-fieldLabel;
+  border-radius: 6px;
 }
-.export-label {
-  @include type-style("label");
-  color: #303133;
+.export-inactive {
+  color: $theme-text-secondary-light;
+  background-color: $theme-page-light;
 }
-.export-caption {
-  @include type-style("caption");
-  color: #707780;
-}
-.export-error {
-  @include type-style("body");
-  color: #d03050;
-}
+.export-inactive-dark { color: $theme-text-secondary-dark; background-color: $theme-page-dark; }
+.export-available { @include status-tag.positive($theme-navigation-light); }
+.export-available-dark { @include status-tag.positive($theme-navigation-dark); }
+.export-attention { @include status-tag.warning($theme-navigation-light); }
+.export-attention-dark { @include status-tag.warning($theme-navigation-dark); }
+.export-progress { color: $theme-info-light; background-color: rgba($theme-info-light, .10); }
+.export-progress-dark { color: $theme-info-dark; background-color: rgba($theme-info-dark, .10); }
+.export-error { @include type-style("body"); color: #d03050; }
 .export-input {
   @include type-style("body");
-  padding: $space-inline;
+  @include form-control.surface;
+  padding: 0 $space-card;
   min-height: $space-controlMin;
-  color: #303133;
+  color: $theme-navigation-light;
 }
-.export-body-dark {
-  color: #e6e8eb;
+.export-input-dark { @include form-control.dark; color: $theme-navigation-dark; }
+.export-placeholder { @include skeleton.pulse; }
+.placeholder { @include skeleton.shape; }
+.placeholder-dark { @include skeleton.dark; }
+.placeholder-title { width: 36%; height: type-line("body"); }
+.placeholder-heading { width: $space-modalActionMin; height: type-line("card-title"); }
+.placeholder-action { width: $space-modalActionMin; height: $space-compactRowMin; }
+.placeholder-note { width: 92%; height: type-line("caption") * 2; }
+.placeholder-detail { width: 66%; height: type-line("caption"); }
+.placeholder-tag { width: $space-controlMin; height: type-line("label"); }
+@media (max-width: 359px) {
+  .export-job { flex-direction: column; align-items: stretch; gap: $space-detail; }
+  .export-copy { flex: none; }
+  .export-actions { align-self: flex-end; }
 }
-.export-label-dark {
-  color: #e6e8eb;
+@media (min-width: 440px) {
+  .export-tip { flex-direction: row; flex-wrap: wrap; }
+  .placeholder-note { height: type-line("caption"); }
 }
-.export-input-dark {
-  color: #e6e8eb;
-}
-.export-caption-dark {
-  color: #a2a8b0;
-}
+@include skeleton.motion(".export-placeholder");
 </style>

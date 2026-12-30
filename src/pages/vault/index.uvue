@@ -446,7 +446,7 @@ function back() {
         />
       </template>
     </PageSearch>
-    <MobilePage :refreshing="loading" @refresh="load">
+    <MobilePage reserve-for-floating-action :refreshing="loading" @refresh="load">
       <view class="ui-page-body">
         <PagerTabs v-if="usedCategories.length > 0"
           :items="categoryTabs" :current="categoryTabIndex"
@@ -478,16 +478,16 @@ function back() {
               role="button" tabindex="0" :aria-label="'编辑密码：' + row.title"
               @click="edit(row)" @keydown.enter.self="edit(row)" @keydown.space.self.prevent="edit(row)">
               <view class="vault-card-header">
-                <text class="vault-title">{{ row.title }}</text>
+                <text class="vault-title" :class="themeClass('vault-title')">{{ row.title }}</text>
                 <view v-if="row.favorite" class="vault-favorite" role="img" aria-label="已收藏">
                   <AppIcon name="ant-design:star-filled" :size="20" :color="isDark ? '#f6c94c' : '#bd8700'" />
                 </view>
               </view>
-              <text v-if="row.website" class="vault-website" :class="themeClass('vault-website')">{{ row.website }}</text>
               <view class="vault-card-footer">
-                <view v-if="row.category" class="vault-category-tag" :class="themeClass('vault-category-tag')">
-                  <text class="vault-category" :class="themeClass('vault-category')">{{ row.category }}</text>
+                <view v-if="row.category" class="vault-category-tag" :class="[themeClass('vault-category-tag'), { 'vault-category-with-site': !!row.website }]">
+                  <text class="vault-category" :class="themeClass('vault-category')" :max-lines="1">{{ row.category }}</text>
                 </view>
+                <text v-if="row.website" class="vault-website" :class="themeClass('vault-website')" :max-lines="1">{{ row.website }}</text>
                 <view class="vault-copy" @click.stop @keydown.stop>
                   <MobileButton :label="copiedId === row.id ? '密码已复制' : '复制密码'"
                     icon="ant-design:copy-outlined" success-icon="ant-design:check-outlined" :succeeded="copiedId === row.id" variant="ghost"
@@ -590,7 +590,7 @@ function back() {
   /* #ifndef APP */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  align-items: stretch;
   /* #endif */
   /* #ifdef APP */
   display: flex;
@@ -609,11 +609,11 @@ function back() {
   gap: $space-detail;
   min-width: 0;
   margin-bottom: 0;
-  background-color: #fff;
-  color: #27272a;
+  background-color: $theme-surface-light;
+  color: $theme-navigation-light;
   border-radius: 16px;
 }
-.vault-card-dark { background-color: #1c1e22; color: #eeeeef; }
+.vault-card-dark { background-color: $theme-surface-dark; color: $theme-navigation-dark; }
 .vault-card-header {
   display: flex;
   flex-direction: row;
@@ -621,15 +621,30 @@ function back() {
   min-height: type-line('brand');
   gap: $space-inline;
 }
-.vault-title { flex: 1; min-width: 0; @include type-style('brand'); overflow-wrap: anywhere; }
-.vault-website { @include type-style('caption'); color: $text-secondary-light; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-title { flex: 1; min-width: 0; @include type-style('brand'); @include wrap-long-text; color: $theme-navigation-light; }
+.vault-title-dark { color: $theme-navigation-dark; }
+.vault-website {
+  flex: 1;
+  min-width: 0;
+  @include type-style('caption');
+  color: $text-secondary-light;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* #ifndef APP */
+  white-space: nowrap;
+  /* #endif */
+}
 .vault-website-dark { color: $text-secondary-dark; }
 .vault-favorite { width: $space-controlMin; flex-shrink: 0; align-items: center; justify-content: center; }
-.vault-card-footer { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; gap: $space-inline; }
-.vault-category-tag { padding: $space-micro $space-inline; border-radius: 6px; background-color: #eef0f4; }
-.vault-category-tag-dark { background-color: #2b2e35; }
+.vault-card-footer { display: flex; flex-direction: row; align-items: center; min-height: $space-controlMin; margin-top: auto; gap: $space-inline; }
+.vault-category-tag { min-width: 0; flex-shrink: 1; padding: $space-micro $space-inline; border-radius: 6px; background-color: $theme-page-light; }
+// 分类较长时仍为网址和复制按钮保留空间，完整分类可从筛选或编辑查看。
+.vault-category-with-site { max-width: 40%; }
+.vault-category-tag-dark { background-color: $theme-accent-soft-dark; }
 .vault-category {
   @include type-style('label');
+  @include wrap-long-text;
+  @include clamp-text(1);
   color: $text-secondary-light;
 }
 .vault-category-dark { color: $text-secondary-dark; }
