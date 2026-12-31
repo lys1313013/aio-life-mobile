@@ -47,7 +47,7 @@ function selectType(id: string) {
         <view v-if="loading" class="exercise-type-pending"><ContentSkeleton variant="caption" label="正在加载运动类型" /></view>
         <template v-else>
           <CategoryIcon v-if="selected?.icon" optional :icon="selected.icon" :color="selected?.color || '#1890ff'" :size="24" />
-          <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.path || selected?.dictLabel || (form.exerciseTypeId ? '已选运动' : '请选择') }}</text>
+          <text class="exercise-type-value" :class="{ 'exercise-type-text-dark': isDark }">{{ selected?.dictLabel || (form.exerciseTypeId ? '已选运动' : '请选择') }}</text>
         </template>
         <AppIcon name="ant-design:down-outlined" :size="12" />
       </button>

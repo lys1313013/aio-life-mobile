@@ -444,7 +444,7 @@ function toggleSelection() {
               aria-haspopup="dialog" :aria-expanded="chartPickerOpen" :disabled="!visibleTypes.length"
               :aria-disabled="!visibleTypes.length" @click="chartPickerOpen = true">
               <CategoryIcon optional :icon="exerciseType(chartType)?.icon" :color="exerciseType(chartType)?.color || '#1890ff'" :size="16" aria-hidden="true" />
-              <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ exerciseType(chartType)?.path || dailyGroup.label || '选择类型' }}</text>
+              <text class="daily-type-label" :class="{ 'daily-type-label-dark': isDark }">{{ exerciseType(chartType)?.dictLabel || dailyGroup.label || '选择类型' }}</text>
               <AppIcon name="ant-design:down-outlined" :size="12" />
             </button>
           </template>

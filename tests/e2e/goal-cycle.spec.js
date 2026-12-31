@@ -82,6 +82,7 @@ for (const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark
     await button(picker,'力量 / 模拟俯卧撑').click();
     await expect(picker).toHaveCount(0);
     const add = page.getByRole('dialog', { name:'添加筛选', exact:true });
+    await expect(button(add, '运动类型').locator('.form-field-picker-value')).toHaveText('模拟俯卧撑');
     await button(add, '确定').click();
     await expect(add).toHaveCount(0);
     await field(page,'每天至少（个）').fill('50');
@@ -106,7 +107,7 @@ for (const [width,theme] of [[390,'light'],[390,'dark'],[768,'light'],[768,'dark
     expect(writes[0]).not.toHaveProperty('currentValue');
     expect(writes[0]).not.toHaveProperty('progressQuery');
     await card.click();
-    await expect(button(page,'编辑筛选：运动类型 等于 力量 / 模拟俯卧撑')).toContainText('模拟俯卧撑');
+    await expect(button(page,'编辑筛选：运动类型 等于 模拟俯卧撑')).toContainText('模拟俯卧撑');
     await button(page,'保存').click();
     await expect(card).toBeVisible();
     expect(writes).toHaveLength(1);
@@ -162,7 +163,7 @@ test('数据源和分类加载失败后在原处重试，预览只用最新输�
   await expect(editor.getByRole('alert')).toContainText('模拟分类加载失败');
   await expect(button(editor,'保存')).toBeDisabled();
   await button(editor,'重试').click();
-  const filter=button(editor,'编辑筛选：运动类型 等于 力量 / 模拟俯卧撑');
+  const filter=button(editor,'编辑筛选：运动类型 等于 模拟俯卧撑');
   await expect(filter).toBeVisible();
   await button(editor,'手动记录').click();
   await expect(filter).toHaveCount(0);

@@ -861,7 +861,7 @@ for (const [width,colorScheme] of [[390,'light'],[768,'dark']]) {
     await close(day);
     await page.getByRole('button',{name:'新增运动',exact:true}).click();
     const selected=page.getByRole('button',{name:'选择运动类型',exact:true});
-    await expect(selected).toContainText('走跑与户外 / 跑步');
+    await expect(selected.locator('.exercise-type-value')).toHaveText('跑步');
     await selected.click();
     const add=page.getByRole('dialog',{name:'选择运动',exact:true});
     await expect(add.getByRole('button',{name:'全部走跑与户外'})).toHaveCount(0);
@@ -872,15 +872,15 @@ for (const [width,colorScheme] of [[390,'light'],[768,'dark']]) {
     await waitForMotion(page);
     await add.screenshot({path:info.outputPath('exercise-groups.png')});
     await add.getByRole('button',{name:'常用 · 深蹲'}).tap();
-    await expect(selected).toContainText('腿臀训练 / 深蹲');
+    await expect(selected.locator('.exercise-type-value')).toHaveText('深蹲');
     await selected.click();
     await add.getByRole('button',{name:'最近 · 跑步'}).tap();
-    await expect(selected).toContainText('走跑与户外 / 跑步');
+    await expect(selected.locator('.exercise-type-value')).toHaveText('跑步');
     await selected.click();
     await add.getByRole('button',{name:'腿臀训练',exact:true}).click();
     await expect(add.getByRole('button',{name:'腿臀训练 / 深蹲'})).toBeVisible();
     await add.getByRole('textbox',{name:'搜索运动',exact:true}).fill('快走');
     await add.getByRole('button',{name:'走跑与户外 / 健走'}).click();
-    await expect(selected).toContainText('走跑与户外 / 健走');
+    await expect(selected.locator('.exercise-type-value')).toHaveText('健走');
   });
 }

@@ -180,6 +180,7 @@ test('每日统计默认最近类型，仅可切换具体类型和无记录类�
     await page.getByRole('button', { name: '每日运动量类型', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: '全部类型', exact: true })).toHaveCount(0);
     await page.getByRole('dialog', { name: '选择每日运动量类型' }).getByRole('button', { name: '模拟分组 / ' + label, exact: true }).click();
+    await expect(page.locator('.daily-type-label')).toHaveText(label);
     const chart = page.getByRole('figure', { name: '每日运动量', exact: true });
     await expect(chart).toBeVisible();
     if (value) {

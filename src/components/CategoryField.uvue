@@ -53,7 +53,7 @@ function select(id: string) {
 </script>
 
 <template>
-  <FormField kind="dialog" :label="label" :display-label="displayLabel" :hide-label="hideLabel" :model-value="selected?.path || selected?.dictLabel || ''"
+  <FormField kind="dialog" :label="label" :display-label="displayLabel" :hide-label="hideLabel" :model-value="selected?.dictLabel || ''"
     :required="required" :compact="compact" :stretch="stretch" :disabled="disabled" :expanded="opened" :error="error"
     :appearance="appearance" :placeholder="placeholder" @open="opened = !disabled">
     <template v-if="$slots.labelAction" #labelAction><slot name="labelAction" /></template>

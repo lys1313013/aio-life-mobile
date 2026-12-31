@@ -29,10 +29,7 @@ const items = computed(() => {
 })
 function itemText(item: ExerciseType) {
   if (!item.parentId) return '全部' + item.dictLabel
-  if (query.value) return item.path || item.dictLabel
-  // 统计视图提供的选项名称已经包含完整路径。
-  const prefix = current.value?.dictLabel + ' / '
-  return !item.path && item.dictLabel.startsWith(prefix) ? item.dictLabel.slice(prefix.length) : item.dictLabel
+  return query.value && item.path ? item.path : item.dictLabel
 }
 </script>
 

@@ -57,7 +57,20 @@ export function provideGoalStatistics(form: () => GoalForm | null) {
     dictionaries.set(view + ':' + code, data)
     try {
       const path = '/statistics/views/' + view + '/options'
-      data.options = choices(await scope.wait(request<StatisticOptionVO[]>(path, 'GET', { field: code })))
+      const rows = choices(await scope.wait(request<StatisticOptionVO[]>(path, 'GET', { field: code })))
+      if (field.dictionary === 'exercise_type') {
+        // 统计接口返回完整路径。只移除已知父级前缀，项目名本身可以包含斜杠。
+        const names = new Map(rows.map(row => [row.id, row.name]))
+        data.options = rows.map(row => {
+          const parent = row.parentId && names.get(row.parentId)
+          const prefix = parent ? parent + ' / ' : ''
+          return prefix && row.name.startsWith(prefix)
+            ? { ...row, path: row.name, name: row.name.slice(prefix.length) }
+            : row
+        })
+      } else {
+        data.options = rows
+      }
     } catch (e) {
       if (e.name !== 'PageInactiveError') data.error = e.message || '分类加载失败'
     } finally { data.pending = false }
