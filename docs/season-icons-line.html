@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>四季线描 · 20 组新方案</title>
+<style>
+/* 离线选样稿。预览行参照 Mobile 的 theme、spacing、typography 与 CategoryTabs 多选态。 */
+:root {
+  color-scheme: dark;
+  --page:#111215; --panel:#1c1e22; --ink:#eeeeef; --muted:#a0a6b1; --tab:#c8c8c8; --active:#fff;
+  --line:#ffffff12; --quiet:#ffffff0b;
+  --glass:#ffffff1f; --edge:#ffffff26; --shade:#0002;
+  --base:12px; --inline:8px; --detail:4px; --block:24px; --control:44px; --gap:16px;
+  --family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --page:#f0f2f5; --panel:#fff; --ink:#242428; --muted:#626e82; --tab:#555; --active:#000;
+  --line:#16233413; --quiet:#16233409;
+  --glass:#ffffff59; --edge:#ffffffb3; --shade:#0002;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:400 14px/22px var(--family);-webkit-font-smoothing:antialiased}
+button{display:inline-flex;align-items:center;justify-content:center;gap:var(--inline);font:inherit;cursor:pointer;border:0;background:none;padding:0;min-height:var(--control);min-width:var(--control);color:inherit;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--active);outline-offset:-2px;border-radius:var(--inline)}
+button:disabled{cursor:default;color:var(--muted)}
+svg{display:block;flex-shrink:0;width:20px;height:20px}
+main{width:min(1232px,calc(100% - 2 * var(--block)));margin:auto;padding:calc(2 * var(--block)) 0 var(--block)}
+header,.tools,.group,.meta,h1,h2,.tabs{display:flex;align-items:center}
+header,.tools,.meta{justify-content:space-between}
+h1,h2,p{margin:0}
+h1{font:500 28px/40px var(--family);gap:var(--base)}
+h1 svg{width:32px;height:32px}
+h2{gap:var(--base);font:500 14px/22px var(--family)}
+.sub,footer{color:var(--muted);font:400 13px/20px var(--family)}
+.sub{margin-top:var(--inline)}
+.group{gap:var(--inline)}
+#copy,.theme{border-radius:var(--control);border:1px solid var(--line)}
+#copy{padding:0 var(--gap);font-weight:500}
+#copy:not(:disabled){background:var(--ink);color:var(--page)}
+#copy svg,.tabs svg{width:16px;height:16px}
+.theme{width:var(--control)}
+.tools{margin:var(--block) 0 var(--gap);border-bottom:1px solid var(--line);color:var(--muted);background:var(--page);position:sticky;top:0;z-index:1}
+.tabs{gap:var(--block)}
+.tabs button{position:relative;min-height:48px}
+.tabs [aria-pressed=true]{color:var(--ink);font-weight:500}
+.tabs [aria-pressed=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--ink)}
+.count{font:500 12px/18px var(--family);font-variant-numeric:tabular-nums;padding:0 6px;border-radius:var(--base);background:var(--quiet)}
+#size{font:400 13px/20px var(--family);color:var(--ink)}
+.switch{width:32px;height:20px;background:var(--muted);padding:3px;border-radius:var(--base)}
+.switch::after{content:"";display:block;height:14px;width:14px;border-radius:50%;background:var(--page)}
+#size[aria-checked=true] .switch{background:var(--ink)}
+#size[aria-checked=true] .switch::after{transform:translateX(12px)}
+.grid{display:grid;gap:var(--gap);grid-template-columns:repeat(3,minmax(0,1fr))}
+article{background:var(--panel);border-radius:var(--gap);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.meta{padding:var(--detail) var(--inline) 0 calc(var(--gap) + var(--detail))}
+.num{font:500 12px/18px ui-monospace,monospace;color:var(--muted);letter-spacing:.03em}
+.heart{color:var(--muted)}
+.heart[aria-pressed=true]{color:var(--active)}
+.heart[aria-pressed=true] svg{fill:currentColor}
+.large,.row{display:grid;grid-template-columns:repeat(4,1fr);align-items:center}
+.large{padding:var(--gap) 0 calc(var(--block) + var(--inline));color:var(--ink)}
+.large svg{width:44px;height:44px;margin:auto}
+.row{position:relative;padding:var(--inline) 0}
+.row::before{content:"";position:absolute;inset:0 var(--gap) auto;height:1px;background:var(--line)}
+.season{position:relative;isolation:isolate;color:var(--tab);gap:6px;min-width:0;font:400 14px/22px var(--family)}
+.season svg{width:18px;height:18px}
+.season[aria-pressed=true]{color:var(--active);font-weight:500}
+.season[aria-pressed=true]::before{position:absolute;content:"";inset:8px 4px;z-index:-1;border-radius:var(--control);
+ background:linear-gradient(150deg,var(--edge),transparent 44%,#ffffff0d),var(--glass);
+ box-shadow:inset 0 0 0 1px var(--edge),inset 0 1px 4px #ffffff38,inset 0 -2px 8px #0001,0 2px 8px var(--shade)}
+.compact .large,.compact .row::before,[hidden]{display:none}
+.compact .row{padding-top:0;padding-bottom:var(--base)}
+#empty{text-align:center;color:var(--muted);padding:calc(3 * var(--block)) 0}
+#empty button{color:var(--ink);text-decoration:underline;text-underline-offset:var(--detail)}
+#notice{position:fixed;bottom:var(--block);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--page);padding:var(--base) var(--block);z-index:2;max-width:90%;width:max-content;border-radius:var(--gap)}
+#notice:empty{display:none}
+footer{padding:var(--block) 0;text-align:center}
+@media(max-width:1099px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:729px){
+ main{width:calc(100% - 2 * var(--base));max-width:480px;padding-top:var(--block)}
+ .grid{grid-template-columns:minmax(0,1fr);gap:var(--base)}
+ h1{font:500 24px/32px var(--family);gap:var(--inline)}
+ h1 svg{width:28px;height:28px}
+ .tools{margin:var(--base) 0}
+ .tabs{gap:var(--gap)}
+ header{flex-wrap:wrap}
+ header>div:first-child{display:contents}
+ .sub{order:3;flex-basis:100%}
+ #copy{padding:0 var(--base);font-size:13px}
+ #copy svg{display:none}
+}
+@media(max-width:359px){
+ .season{font-size:13px;gap:var(--detail)}
+ .large svg{width:36px;height:36px}
+ .tabs{gap:var(--inline)}
+ .tabs svg{display:none}
+ #copy{padding:0 var(--inline)}
+}
+
+.reference{box-shadow:inset 0 0 0 1px var(--muted)}
+.reference h2::after{content:"原稿";background:var(--quiet);color:var(--muted);border-radius:var(--detail);font:400 12px/18px var(--family);padding:0 6px}
+@media(max-width:359px){.tabs button{gap:var(--detail)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1><span id="mark"></span>四季线描</h1>
+  <p class="sub">02 为原稿，21–40 为新方案。点季节试选，点爱心收藏。</p></div>
+  <div class="group"><button class="theme" id="theme"></button><button id="copy" disabled>复制编号</button></div>
+</header>
+<div class="tools">
+  <div class="tabs"><button id="all" aria-pressed="true">新方案<span class="count">20</span></button>
+  <button id="saved" aria-pressed="false">已收藏<span class="count" id="total">0</span></button></div>
+  <button id="size" role="switch" aria-checked="true">显示大图<span class="switch"></span></button>
+</div>
+<section class="grid" aria-label="四季图标方案"></section>
+<div id="empty" hidden><p>还没有收藏方案</p><button id="back">查看全部方案</button></div>
+<footer>衣橱 · 季节筛选选样稿　/　仅在本页预览</footer>
+</main>
+<div role="status" id="notice"></div>
+<script>
+const $ = selector => document.querySelector(selector)
+const svg = body => '<svg viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+body+'</svg>'
+const ink='currentColor'
+const pen=(d,c=ink,w=2)=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+w+'"/>'
+const ring=(x,y,r,c=ink,w=2)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" stroke="'+c+'" stroke-width="'+w+'"/>'
+const turn=(a,body,x=16,y=16)=>'<g transform="rotate('+a+' '+x+' '+y+')">'+body+'</g>'
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+const radial=(n,body)=>repeat(n,i=>turn(360*i/n,body))
+const move=(x,y,s,body)=>'<g transform="translate('+x+' '+y+') scale('+s+')">'+body+'</g>'
+const flake=(c,w=2)=>radial(6,pen('M16 16V2.5M12 6L16 10L20 6',c,w))
+const sun=(c,solid=true)=>radial(8,pen('M16 2V5',c,solid?2.7:2))+(solid?dot(16,16,7.5,c):ring(16,16,7,c))
+const heart=svg(pen('M16 27C13 24 3 18 3 10.5C3 3 12 2 16 8C20 2 29 3 29 10.5C29 18 19 24 16 27Z',ink,2.3))
+const set=[]
+function add(name,...icons){set.push({name,icons})}
+
+add('一笔轻描',
+  radial(5,pen('M12 10C10 1 22 1 20 10',ink,2.1))+ring(16,16,3.5),
+  sun(ink,false),pen('M6 24C-2 4 18 11 27 3C29 22 20 29 6 24ZM3 29L21 13M11 22L11 16M14 19L20 19'),
+  flake(ink))
+// 与原稿相同的 32 × 32 画布，圆头圆角，主描边宽 2。
+const rays=(n,y=5)=>radial(n,pen('M16 2V'+y))
+const tips=(n,d)=>radial(n,pen(d))
+const arcSun=(r,n,end)=>ring(16,16,r)+rays(n,end)
+const twinkle=(x,y,r)=>pen('M'+x+' '+(y-r)+'v'+(2*r)+'M'+(x-r)+' '+y+'h'+(2*r))
+const axis=(n,body)=>radial(n,pen('M16 16V3'+body))
+const roundBloom=(n,base,top)=>ring(16,16,3)+tips(n,'M'+(16-base)+' 10C'+(16-top)+' 0 '+(16+top)+' 0 '+(16+base)+' 10')
+const mirror=d=>pen(d)+'<g transform="translate(32 0) scale(-1 1)">'+pen(d)+'</g>'
+
+// 21–25 花、日、叶、雪
+add('六瓣初晴',
+  roundBloom(6,3.46,6),
+  ring(16,16,6.5)+rays(4,5.8)+turn(45,tips(4,'M16 3V5')),
+  pen('M6 25C1 10 12 5 28 4C27 21 22 29 6 25ZM3 29L21 11M13 18V12M13 18H20'),
+  axis(6,'M13 5L16 8L19 5'))
+add('新芽与枫',
+  pen('M16 29V18C16 9 21 4 30 4C30 13 25 18 16 18ZM16 21Q3 21 3 9Q16 9 16 21Z'),
+  arcSun(8,10,4.5),
+  pen('M16 30V16M16 24L7 26L8 22L2 15L8 14L9 9L13 13L16 2L19 13L23 9L24 14L30 15L24 22L25 26L16 24Z'),
+  turn(30,axis(6,'M12.5 5L16 9L19.5 5')))
+add('郁金香与银杏',
+  pen('M6 5Q13 5 16 12Q19 5 26 5V11A10 10 0 0 1 6 11ZM11 6L16 2L21 6M16 21V30M8 24Q11 28 16 28Q21 28 24 24'),
+  pen('M2 20H30M7 20A9 9 0 0 1 25 20M16 3V6M4 8L7 11M28 8L25 11M6 25H26M12 29H20'),
+  pen('M16 29Q16 19 2 14Q3 5 13 4L16 10L19 4Q29 5 30 14Q16 19 16 29M16 24L11 13M16 24L21 13'),
+  pen('M16 3L7 14H11L4 24H28L21 14H25ZM16 24V30M11 14H17'))
+add('四叶轻风',
+  turn(45,tips(4,'M16 16C-1 6 16 -2 16 6C16 -2 33 6 16 16Z')),
+  ring(16,16,6.5)+tips(8,'M15 2Q15 4 17 5'),
+  pen('M7 25C-2 12 11 1 28 5C30 23 20 30 7 25ZM3 29L22 10M10 22Q9 17 11 14M14 18Q18 19 22 17'),
+  tips(4,'M16 16V2M11 7L16 12L21 7M9 16L16 9'))
+add('花枝疏影',
+  pen('M7 29Q14 25 17 19M12 25Q4 25 3 16Q10 16 12 25M14 24Q20 19 27 22Q23 29 14 24')+
+    move(7,0,.7,roundBloom(5,4.35,7.4)),
+  pen('M13 15A7 7 0 1 1 24 19M18 3V1.5M26 6L28 4M28 13H30M10 6L8 4M7 27A5 5 0 1 1 8 17A7 7 0 0 1 21 20A4 4 0 1 1 22 27Z'),
+  pen('M5 18Q6 4 28 5Q25 20 13 20L5 18ZM3 22L20 11M12 26Q18 31 25 25M24 19L27 18'),
+  pen('M8 19A6 6 0 1 1 9 7A8 8 0 0 1 24 9A5 5 0 0 1 24 19H8ZM6 25V26M26 25V26')+move(9,18,.44,radial(6,pen('M16 16V3',ink,4))))
+
+// 26–30 自然景物
+add('雨后山林',
+  pen('M16 2C13 8 6 14 6 20A10 10 0 1 0 26 20C26 14 19 8 16 2ZM11 20Q11 24 15 25'),
+  pen('M3 25L12 10L18 20L22 14L30 25ZM8 17L12 19L15 16')+ring(22,7,4),
+  pen('M6 12A10 10 0 1 1 26 12A6 6 0 0 1 19 22H13A6 6 0 0 1 6 12ZM16 12V29M11 15L16 20L21 15M10 29H22'),
+  pen('M2 26L14 4L26 26ZM8 15L12 18L16 14L21 17M23 21L26 16L30 26H26')+twinkle(25,6,3))
+add('风过田野',
+  pen('M3 26H29M16 26Q14 10 4 9Q3 20 15 22M16 26Q16 10 28 5Q31 17 17 21M17 21L23 14'),
+  ring(16,16,5)+tips(8,'M16 2C14 4 18 6 16 8'),
+  turn(33,pen('M16 30V11Q10 6 16 1Q22 6 16 11M16 18Q7 18 7 9Q16 9 16 18Q25 18 25 9Q16 9 16 18M16 26Q7 26 7 18M16 26Q25 26 25 18')),
+  pen('M3 22Q8 17 16 22T29 22M9 28H23')+move(5.5,0,.65,radial(6,pen('M16 16V2M12 4L16 8L20 4',ink,2.8))))
+add('海岸四季',
+  pen('M2 18A14 14 0 0 1 30 18M7 18A9 9 0 0 1 25 18M12 18A4 4 0 0 1 20 18M4 24H12M18 24H28'),
+  ring(16,11,7)+pen('M2 20Q6 17 10 20T18 20T26 20Q28 18 30 20M5 26Q9 23 13 26T21 26T29 26'),
+  pen('M3 21H29L24 27H8ZM15 3L4 17H15ZM20 8L28 17H20ZM5 30H26'),
+  pen('M2 23H30M6 23L11 10L15 14L20 3L28 23M15 14L11 23M20 3L21 16M8 28H24'))
+add('月上枝头',
+  pen('M15 28Q19 18 12 12M14 16Q4 16 3 7Q11 4 14 16ZM16 21Q20 12 29 14Q29 23 16 21M20 8L22 5')+ring(24,4,2),
+  arcSun(6,12,6.5),
+  pen('M28 19A12 12 0 0 1 13 4A12.5 12.5 0 1 0 28 19Z')+twinkle(23,8,4),
+  ring(16,16,4)+tips(6,'M16 12V2M13 5L16 8L19 5'))
+add('山间气象',
+  pen('M2 17A14 12 0 0 1 30 17Q26 13 21 17Q16 13 11 17Q6 13 2 17ZM16 16V25A4 4 0 0 1 8 25M16 5V2'),
+  pen('M6 19A7 7 0 0 1 9 6A9 9 0 0 1 25 10A5 5 0 0 1 25 20H22M17 12L10 22H16L14 30L23 18H17Z'),
+  pen('M3 11H15A4 4 0 1 0 11 7M2 16H25A4 4 0 1 0 21 12M5 21H18A4 4 0 1 1 14 25'),
+  pen('M3 26L11 15L17 21L22 13L30 26ZM7 8V9M27 5V6')+twinkle(16,7,4))
+
+// 31–33 衣橱与随身物件
+add('衣橱速写',
+  pen('M11 3L5 6L2 21L7 22L10 13V28H22V13L25 22L30 21L27 6L21 3L16 12ZM16 12V28M19 17H19.5M19 22H19.5'),
+  pen('M11 4Q16 12 21 4L26 6L30 13L25 16L23 13V28H9V13L7 16L2 13L6 6ZM18 14H21'),
+  pen('M12 3L6 6L2 22L7 23L10 14L8 29H24L22 14L25 23L30 22L26 6L20 3ZM12 3L16 13L20 3M16 13V29M10 18H22'),
+  pen('M4 7Q4 3 9 3H23Q28 3 28 7V11Q28 15 23 15H9Q4 15 4 11ZM8 15L5 26L12 28L16 15L20 29L27 27L23 15M7 22L13 24M19 25L26 23M9 10Q17 11 23 7'))
+add('晴雨出门',
+  pen('M3 19Q3 6 16 6T29 19ZM10 19Q10 6 16 6T22 19M16 2V6M16 19V26Q16 31 22 28'),
+  pen('M2 12H13V17A5.5 5.5 0 0 1 2 17ZM19 12H30V17A5.5 5.5 0 0 1 19 17ZM13 15Q16 12 19 15M2 12L6 7H9M30 12L26 7H23'),
+  turn(-10,pen('M6 21C-3 18 5 9 14 8C26 5 33 15 27 21ZM6 21V25H27V21M15 8V4')),
+  ring(16,5,3)+pen('M5 21Q5 8 16 8Q27 8 27 21M3 21H29V28H3ZM9 21V25M16 21V25M23 21V25'))
+add('四时小物',
+  pen('M17 2L29 11L15 23L4 9ZM4 9L29 11M17 2L15 23Q12 30 4 28'),
+  pen('M16 28L2 10Q16 -3 30 10ZM16 28L10 11M16 28L22 11M16 28V9'),
+  pen('M10 5H22M16 2V5M10 25H22M16 25V30M11 5Q3 6 3 15Q3 24 11 25M21 5Q29 6 29 15Q29 24 21 25M13 5Q6 15 13 25M19 5Q26 15 19 25'),
+  turn(10,pen('M9 23L4 16Q2 10 9 13V10A8 8 0 0 1 25 10V23ZM9 23V29H25V23M13 15H21M17 11V19')))
+
+// 34–36 花果草木
+add('花开有时',
+  tips(5,'M11.64 10Q8 6 13 3L16 6L19 3Q24 6 20.36 10')+ring(16,16,3.2),
+  pen('M16 25Q5 16 16 3Q27 16 16 25Z')+mirror('M11 13L4 9Q3 23 16 25M3 29Q10 27 16 29'),
+  ring(16,16,4)+tips(8,'M13.1 9Q16 -4 18.9 9'),
+  tips(5,'M11.9 10.4C9 0 23 0 20.1 10.4M16 16V11'))
+add('枝头果实',
+  ring(9,22,6)+ring(23,23,5)+pen('M9 16Q17 12 18 4Q18 14 23 18M18 5Q10 1 5 5Q10 11 18 5Z'),
+  turn(-20,pen('M2 10H30A14 14 0 0 1 2 10ZM5 10A11 11 0 0 0 27 10M11 13V14M16 14V16M21 13V14')),
+  pen('M16 8Q6 3 4 14Q3 24 11 28L16 27L21 28Q29 24 28 14Q26 3 16 8ZM16 8Q15 4 11 2M16 8Q20 1 25 3M9 14Q8 17 10 20'),
+  pen('M16 3V29M16 12Q5 14 4 4Q13 2 16 12ZM16 20Q27 22 28 12Q19 10 16 20Z')+ring(9,22,4)+ring(23,6,3))
+add('林间拾趣',
+  mirror('M16 14C8 1 0 4 4 14L8 18C1 26 11 32 16 21M16 10L12 4')+pen('M16 11V24'),
+  pen('M16 29V6M16 12C-1 0 0 18 16 12ZM16 12C33 0 32 18 16 12ZM16 14L6 22M16 14L26 22')+ring(16,5,2.5),
+  pen('M3 17A13 13 0 0 1 29 17ZM12 17L10 27Q16 30 22 27L20 17M10 12V11M17 9H18M22 14V13'),
+  pen('M3 26H29M5 26L11 17H8L14 9H11L16 2L21 9H18L24 17H21L27 26M16 26V30'))
+
+// 37–40 同样的季节意象，不同的笔触与构图
+add('圆窗四景',
+  ring(16,16,14)+pen('M16 29V21Q16 12 8 12Q8 21 16 21M16 18Q16 8 25 8Q25 18 16 18'),
+  ring(16,16,14)+ring(16,13,6)+pen('M3 21H29M8 25H24'),
+  ring(16,16,14)+pen('M8 24L19 13M10 22Q5 8 24 8Q24 26 10 22Z'),
+  ring(16,16,14)+tips(6,'M16 16V6M13 8L16 11L19 8'))
+add('留白四季',
+  pen('M16 28V17M16 17Q3 18 3 5Q16 4 16 17ZM16 21Q16 10 29 10Q29 22 16 21Z'),
+  arcSun(8.5,8,4.5),
+  pen('M4 28L19 13M8 24Q-1 7 27 4Q27 31 8 24Z'),
+  tips(6,'M16 16V3M12 5L16 9L20 5'))
+add('小满清霜',
+  pen('M16 29V20M16 28L8 23M16 28L24 23M16 20Q4 18 5 7Q11 7 16 15Q21 7 27 7Q28 18 16 20ZM10 8L16 2L22 8'),
+  ring(16,16,6)+tips(8,'M16 2L16 6')+turn(22.5,tips(8,'M16 3V3.5')),
+  turn(26,pen('M16 30V11M16 12Q10 7 16 2Q22 7 16 12Z')+mirror('M16 19Q6 19 6 10Q15 10 16 19M16 26Q7 27 5 20')),
+  turn(30,tips(6,'M16 11V2M13 4L16 7L19 4')+ring(16,16,5)))
+add('花影流光',
+  turn(36,tips(5,'M11.64 10C9 1 23 1 20.36 10'))+ring(16,16,3.5),
+  ring(16,16,7)+rays(4,5)+turn(45,tips(4,'M16 4V6')),
+  turn(-15,pen('M5 25Q0 7 28 6Q25 30 5 25ZM3 27L20 13M12 20V14M12 20L19 21')),
+  tips(6,'M16 12V3M12 5L16 9L20 5M16 12L19.46 14'))
+
+$('#mark').innerHTML=svg(set[0].icons[0])
+$('#copy').insertAdjacentHTML('afterbegin',svg(pen('M9 21H5V4H21V8M11 11H27V28H11Z',ink,2.4)))
+const grid=$('.grid'), key='wardrobe-season-line.v1'
+const pad=i=>i===0?'02':String(20+i)
+let favorites=new Set(), onlySaved=false
+try{
+  const stored=JSON.parse(localStorage.getItem(key))
+  if(Array.isArray(stored))favorites=new Set(stored.filter(i=>Number.isInteger(i)&&set[i]))
+}catch{}
+const seasons=Array.from('春夏秋冬')
+grid.innerHTML=set.map(({name,icons},i)=>
+  '<article class="'+(i===0?'reference':'')+'" aria-labelledby="name'+i+'"><div class="meta"><h2 id="name'+i+'"><span class="num">'+pad(i)+'</span>'+name+'</h2>'+
+  '<button class="heart" aria-label="收藏 '+pad(i)+' '+name+'">'+heart+'</button></div>'+
+  '<div class="large" aria-hidden="true">'+icons.map(svg).join('')+'</div>'+
+  '<div class="row" role="group" aria-label="'+name+'季节预览">'+icons.map((body,j)=>
+    '<button class="season" aria-pressed="false" data-s="'+j+'">'+svg(body)+seasons[j]+'</button>').join('')+'</div></article>').join('')
+const cards=Array.from(grid.children)
+function refresh(){
+  cards.forEach((card,i)=>{
+    card.hidden=onlySaved&&!favorites.has(i)
+    card.querySelector('.heart').setAttribute('aria-pressed',favorites.has(i))
+  })
+  $('#total').textContent=favorites.size
+  $('#all').setAttribute('aria-pressed',!onlySaved)
+  $('#saved').setAttribute('aria-pressed',onlySaved)
+  $('#empty').hidden=!onlySaved||favorites.size>0
+  $('#copy').disabled=!favorites.size
+}
+grid.addEventListener('click',e=>{
+  const btn=e.target.closest('button')
+  if(!btn)return
+  if(btn.classList.contains('heart')){
+    const i=cards.indexOf(btn.closest('article'))
+    if(favorites.has(i))favorites.delete(i)
+    else favorites.add(i)
+    try{localStorage.setItem(key,JSON.stringify([...favorites]))}catch{}
+    refresh()
+    if(onlySaved)(cards.find(card=>!card.hidden)?.querySelector('.heart')||$('#back')).focus({preventScroll:true})
+  }else{
+    const on=btn.getAttribute('aria-pressed')!=='true'
+    grid.querySelectorAll('[data-s="'+btn.dataset.s+'"]').forEach(b=>b.setAttribute('aria-pressed',on))
+  }
+})
+function filter(saved){
+  onlySaved=saved
+  refresh()
+  window.scrollTo(0,0)
+}
+$('#all').onclick=$('#back').onclick=()=>filter(false)
+$('#saved').onclick=()=>filter(true)
+$('#size').onclick=()=>{
+  const compact=grid.classList.toggle('compact')
+  $('#size').setAttribute('aria-checked',!compact)
+  window.scrollTo(0,0)
+}
+function theme(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light'
+  $('#theme').innerHTML=svg(dark?sun(ink,false):pen('M28 19A12 12 0 0 1 13 4A12.5 12.5 0 1 0 28 19Z'))
+  $('#theme').title=dark?'切换至浅色':'切换至深色'
+  $('#theme').setAttribute('aria-label',$('#theme').title)
+}
+$('#theme').onclick=()=>theme(document.documentElement.dataset.theme!=='dark')
+let timer
+$('#copy').onclick=async()=>{
+  const numbers=[...favorites].sort((a,b)=>a-b).map(pad).join('、')
+  const message='四季线描方案 '+numbers
+  try{
+    await navigator.clipboard.writeText(message)
+    $('#notice').textContent='已复制 '+numbers
+    clearTimeout(timer)
+    timer=setTimeout(()=>$('#notice').textContent='',2600)
+  }catch{window.prompt('复制选中的方案编号',message)}
+}
+theme(true)
+refresh()
+</script>
+</body>
+</html>
