@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import HorizontalScroll from '../../components/HorizontalScroll.uvue'
+import ImagePlaceholder from '../../components/ImagePlaceholder.uvue'
+import LibraryCover from '../../components/LibraryCover.uvue'
+import LoadingIndicator from '../../components/LoadingIndicator.uvue'
+import AppIcon from '../../components/AppIcon.uvue'
+import { themePalette } from '../../services/theme.ts'
+import spacing from '../../styles/spacing.json'
+
+const props = defineProps<{ kind: 'read' | 'movie'; title: string; rows: any[]; loading: boolean; moreLoading: boolean; error: string; coverHeight: number }>()
+const emit = defineEmits<{ edit: [item: any]; more: []; retry: [] }>()
+const pending = computed(() => props.loading && props.rows.length === 0)
+const coverWidth = computed(() => props.coverHeight * 2 / 3)
+const posterStyle = computed(() => ({ width: coverWidth.value + 'px', height: props.coverHeight + 'px' }))
+const trackWidth = computed(() => {
+  const count = pending.value ? 6 : props.rows.length
+  return count * coverWidth.value + Math.max(0, count - 1) * spacing.inline
+    + (props.moreLoading || props.error ? spacing.inline + spacing.controlMin : 0)
+})
+function loadMore() {
+  if (!props.loading && !props.moreLoading && !props.error) emit('more')
+}
+</script>
+
+<template>
+  <view class="media-inset">
+    <HorizontalScroll class="media-scroll" :style="{ height: coverHeight + 'px' }" :label="title + '列表'" :lower-threshold="40" @scrolltolower="loadMore">
+      <view class="media-track" :class="{ 'media-pending': pending }" :style="{ width: trackWidth + 'px' }" :role="pending ? 'status' : undefined" :aria-label="pending ? '正在加载' + title : undefined">
+        <template v-if="pending">
+          <view v-for="index in 6" :key="index" class="media-cell" :style="posterStyle" aria-hidden="true">
+            <ImagePlaceholder loading />
+          </view>
+        </template>
+        <template v-else>
+          <view v-for="item in rows" :key="item.id" class="media-cell" :style="posterStyle" role="button" tabindex="0"
+            :aria-label="'编辑' + (item.title || '未命名')" @click="emit('edit', item)" @keydown.enter="emit('edit', item)" @keydown.space.prevent="emit('edit', item)">
+            <LibraryCover :file-id="item.fileId || ''" :url="item.coverImgUrl || ''" :title="item.title || '未命名'" :kind="kind" tiny queued />
+          </view>
+          <view v-if="moreLoading || error" class="media-status">
+            <LoadingIndicator v-if="moreLoading" compact :label="'正在加载更多' + title" />
+            <button v-else hover-class="none" role="button" class="media-retry" :aria-label="'重试' + title + '分页'" @click="emit('retry')">
+              <AppIcon name="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" />
+            </button>
+          </view>
+        </template>
+      </view>
+    </HorizontalScroll>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@use '../../styles/platform' as *;
+@use '../../styles/spacing-tokens' as *;
+.media-inset { flex-grow: 1; justify-content: center; padding: $space-inline $space-card 0; }
+.media-scroll { width: 100%; }
+.media-track { display: flex; flex-direction: row; align-items: center; gap: $space-inline; }
+.media-cell { position: relative; flex-shrink: 0; border-radius: 6px; overflow: hidden; }
+.media-status { width: $space-controlMin; flex-shrink: 0; align-items: center; justify-content: center; }
+.media-retry { width: $space-controlMin; height: $space-controlMin; display: flex; align-items: center; justify-content: center; padding: 0; margin: 0; background-color: transparent; @include borderless-button; }
+/* #ifdef WEB */
+.media-scroll :deep(.uni-scroll-view) { overscroll-behavior-x: contain; }
+/* #endif */
+</style>

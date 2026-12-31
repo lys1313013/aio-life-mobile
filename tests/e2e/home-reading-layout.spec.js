@@ -14,21 +14,21 @@ function cover(title, color, width = 100) {
 }
 function rows() {
   return titles.map((title, index) => ({
-    id: String(index + 1), title, status: index < 2 ? 'in_progress' : 'not_started',
+    id: String(index + 1), title, status: index < 2 ? 'in_progress' : index < 4 ? 'not_started' : 'completed',
     coverImgUrl: index === 4 ? null : `${coverBase}${index}.svg`,
   }));
 }
 async function geometry(card) {
   return card.evaluate(el => {
     const box = el.getBoundingClientRect();
-    return { height: box.height, books: [...el.querySelectorAll('.reading-book')].map(book => {
+    return { height: box.height, books: [...el.querySelectorAll('.media-cell[role="button"]')].map(book => {
       const rect = book.getBoundingClientRect();
       return { top: rect.top - box.top, bottom: rect.bottom - box.top, width: rect.width, height: rect.height };
     }) };
   });
 }
 for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
-  test(`阅读双排封面完整展示及刷新稳定 ${width} ${theme}`, async ({ page, apiMock }, info) => {
+  test(`阅读单排封面、缺图回退及刷新稳定 ${width} ${theme}`, async ({ page, apiMock }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'no-preference' });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'reading-layout-fixture'));
@@ -57,17 +57,19 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     const card = page.locator('[aria-label="阅读首页卡片"]');
     try {
       await page.goto('/#/pages/home/index');
-      await expect(card.locator('.reading-placeholder')).toHaveCount(3);
-      await expect(card.getByRole('status', { name: '正在加载封面', exact: true })).toHaveCount(3);
+      await expect(card.locator('.media-pending .media-cell')).toHaveCount(6);
+      await expect(card.getByRole('status', { name: '正在加载阅读', exact: true })).toHaveCount(1);
+      await expect(card.locator('.media-pending .skeleton-cover-shimmer')).toHaveCount(6);
       await expect(card.locator('.skeleton-cover-shimmer').first()).toHaveCSS('animation-name', /skeleton-cover-sweep/);
+      const pendingHeight = (await geometry(card)).height;
       await card.screenshot({ path: info.outputPath('loading.png') });
       state.pending.release();
-      await expect(card.locator('.reading-book')).toHaveCount(5);
-      await expect(card.locator('.reading-placeholder, .image-placeholder')).toHaveCount(0);
-      const illustration = card.getByRole('button', { name: '编辑模拟文集', exact: true }).locator('.library-cover-image img');
-      await expect(illustration).toHaveAttribute('src', /reading-cover.*\.jpg/);
-      await expect.poll(() => illustration.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+      await expect(card.locator('.media-cell[role="button"]')).toHaveCount(5);
+      await expect(card.locator('.media-pending')).toHaveCount(0);
+      await expect(card.locator('.image-placeholder')).toHaveCount(1);
+      await expect(card.locator('.library-cover-small-title')).toHaveText('模拟文集');
       const loaded = await geometry(card);
+      expect(loaded.height).toBe(pendingHeight);
       expect(loaded.height).toBeLessThanOrEqual(width >= 1024 ? 280 : width >= 640 ? 250 : 240);
       for (const book of loaded.books) {
         expect(book.bottom).toBeLessThanOrEqual(loaded.height - spacing.card);
@@ -75,8 +77,11 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
         expect(book.height).toBeGreaterThanOrEqual(spacing.controlMin);
       }
       expect(loaded.books[0].height).toBe(loaded.books[4].height);
-      expect(loaded.books[1].width).toBeLessThan(loaded.books[0].width);
-      await card.screenshot({ path: info.outputPath('two-shelves.png') });
+      for (const book of loaded.books) {
+        expect(book.top).toBe(loaded.books[0].top);
+        expect(book.width / book.height).toBeCloseTo(2 / 3, 2);
+      }
+      await card.screenshot({ path: info.outputPath('shelf.png') });
 
       state.pending = gate();
       await card.getByRole('button', { name: '刷新阅读', exact: true }).click();
@@ -91,7 +96,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await expect(card.getByRole('button', { name: '重试阅读：模拟刷新失败', exact: true })).toHaveCount(0);
       expect(await geometry(card)).toEqual(loaded);
 
-      // 第二排最后一本必须可直接点击，不能被卡片 overflow 裁切。
+      // 最后一本必须可直接点击，不能被卡片 overflow 裁切。
       await card.getByRole('button', { name: '编辑模拟文集', exact: true }).click();
       const editor = page.getByRole('region', { name: '编辑阅读记录', exact: true });
       await expect(page).toHaveURL(/read-edit\?id=5$/);
@@ -100,8 +105,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await expect(editor).toHaveCount(0);
       state.rows = [rows()[0]];
       await card.getByRole('button', { name: '刷新阅读', exact: true }).click();
-      await expect(card.locator('.reading-book')).toHaveCount(1);
-      expect((await geometry(card)).books[0].height).toBe(99);
+      await expect(card.locator('.media-cell[role="button"]')).toHaveCount(1);
+      expect((await geometry(card)).books[0].height).toBe(loaded.books[0].height);
       await card.screenshot({ path: info.outputPath('single-shelf.png') });
       state.rows = [];
       await card.getByRole('button', { name: '刷新阅读', exact: true }).click();

@@ -31,12 +31,13 @@ export function sortMemberships(rows) {
       return Number(!a.expiryDate) - Number(!b.expiryDate) || compareId(b.id, a.id)
     })
 }
-function cardStatuses(card) {
-  return card.key === 'movie' ? ['in_progress', 'not_started', 'completed'] : ['not_started', 'in_progress']
-}
+const mediaStatuses = ['in_progress', 'not_started', 'completed']
 export function cardPath(card, page = 1) {
   if (card.pinned) return card.endpoint + '?isPinned=1'
-  if (card.paged) return card.endpoint + '/page?statuses=' + cardStatuses(card).join('&statuses=') + '&inProgressFirst=true&page=' + page + '&pageSize=' + businessCardPageSize
+  if (card.paged) {
+    const order = card.key === 'read' ? 'homeOrder' : 'inProgressFirst'
+    return card.endpoint + '/page?statuses=' + mediaStatuses.join('&statuses=') + '&' + order + '=true&page=' + page + '&pageSize=' + businessCardPageSize
+  }
   return card.endpoint + '/list'
 }
 export function cardRows(card, data) {
@@ -46,10 +47,7 @@ export function cardRows(card, data) {
   if (card.paged && total !== null && (!Number.isSafeInteger(total) || total < 0)) throw new Error(readError)
   if (!Array.isArray(rows) || rows.some(item => !item || typeof item.id !== 'string')) throw new Error(readError)
   if (card.pinned && rows.some(item => item.isPinned !== 1)) throw new Error(readError)
-  if (card.paged) {
-    const statuses = cardStatuses(card)
-    if (rows.some(item => !statuses.includes(item.status))) throw new Error(readError)
-  }
+  if (card.paged && rows.some(item => !mediaStatuses.includes(item.status))) throw new Error(readError)
   return card.key === 'member' ? sortMemberships(rows) : rows
 }
 // 分页失败不推进页码；刷新/离页先使旧请求失效，旧 finally 也不能清除新请求状态。

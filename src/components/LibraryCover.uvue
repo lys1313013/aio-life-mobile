@@ -16,41 +16,25 @@ const props = withDefaults(defineProps<{
   queued?: boolean;
   compact?: boolean;
   tiny?: boolean;
-  naturalRatio?: boolean;
   inLoadRange?: boolean;
 }>(), { inLoadRange: true });
-const emit = defineEmits<{ ratio: [value: number] }>();
 const activated = ref(props.inLoadRange);
 // #ifdef MP-WEIXIN
 const coverFiles = props.tiny ? inject<Map<string, string> | null>('ranking-cover-files', null) : null;
 // #endif
-const { source, loading, failed, load, imageLoad: settled, imageError: fail } = useImageSource(
+const { source, loading, failed, load, imageLoad, imageError } = useImageSource(
   () => activated.value ? {
     // #ifdef MP-WEIXIN
     coverFiles,
     // #endif
-    schedule: props.queued ? scheduleListImage : undefined, fileId: props.fileId, url: props.url || (props.kind === 'read' ? readingCover : ''),
+    schedule: props.queued ? scheduleListImage : undefined, fileId: props.fileId, url: props.url || (props.kind === 'read' && (!props.tiny || props.compact) ? readingCover : ''),
   } : {},
-  () => { if (props.naturalRatio) emit('ratio', 2 / 3); },
 );
 watch(() => props.inLoadRange, inRange => {
   if (!inRange) return;
   if (failed.value) void load();
   else activated.value = true;
 });
-function imageLoad(event: any) {
-  settled();
-  if (!props.naturalRatio) return;
-  const width = Number(event.detail?.width);
-  const height = Number(event.detail?.height);
-  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
-    emit('ratio', width / height);
-  }
-}
-function imageError() {
-  fail();
-  if (props.naturalRatio) emit('ratio', 2 / 3);
-}
 </script>
 <template>
   <view v-if="activated" class="library-cover" :class="{ 'library-cover-dark': isDark }">
@@ -62,7 +46,7 @@ function imageError() {
       v-else-if="source && !failed" :key="source"
       class="library-cover-image"
       :src="source"
-      :mode="naturalRatio ? 'aspectFit' : 'aspectFill'"
+      mode="aspectFill"
       :aria-label="title + ' 封面'"
       @load="imageLoad"
       @error="imageError"

@@ -34,7 +34,7 @@ async function setup(page, { locked = false, failMore = false, readAccess = true
     const current = Number(new URL(route.request().url()).searchParams.get('page'));
     calls.push(current);
     if (current === 2 && failures-- > 0) return route.fulfill({ json: { code: 1, message: '模拟分页失败' } });
-    const all = Array.from({ length: 23 }, (_, i) => ({ id: String(i + 1), title: '阅读条目 ' + (i + 1), status: i < 20 ? 'in_progress' : 'not_started', totalProgress: 100, currentProgress: 30 }));
+    const all = Array.from({ length: 23 }, (_, i) => ({ id: String(i + 1), title: '阅读条目 ' + (i + 1), status: i < 20 ? 'in_progress' : i < 22 ? 'not_started' : 'completed', totalProgress: 100, currentProgress: 30 }));
     return route.fulfill({ json: { code: 0, data: { items: all.slice((current - 1) * 20, current * 20), total: 23 } } });
   });
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'fixture-home-business' })));
@@ -76,14 +76,14 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await page.locator('[aria-label="目标首页卡片"]').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('preparing.png'), fullPage: true });
       await expect(cards.locator('.business-skeleton')).toHaveCount(8);
-      await expect(cards.locator('.movie-pending .movie-cell')).toHaveCount(6);
-      await expect(cards.locator('.reading-placeholder')).toHaveCount(3);
+      await expect(page.locator('[aria-label="观影首页卡片"] .media-pending .media-cell')).toHaveCount(6);
+      await expect(page.locator('[aria-label="阅读首页卡片"] .media-pending .media-cell')).toHaveCount(6);
       await expect(page.locator('.business-card[aria-busy="true"]')).toHaveCount(5);
       await expect(cards.locator('.business-heading').getByRole('status')).toHaveCount(0);
       expect(calls).toEqual([]);
       release();
       await expect(page.locator('[aria-label="目标首页卡片"]')).toContainText('固定目标');
-      await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
+      await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(20);
       await expect(cards).toHaveCount(2);
       expect(calls).toEqual([1]);
       await page.screenshot({ path: info.outputPath('loaded.png'), fullPage: true });
@@ -116,14 +116,14 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: '重新加载', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.locator('[aria-label="目标首页卡片"]')).toContainText('固定目标');
-    await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
+    await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(20);
     await page.screenshot({ path: info.outputPath('recovered.png'), fullPage: true });
   });
 }
 
 test('短时间返回首页保留业务内容和分页，不重新请求或出现骨架', async ({ page }) => {
   const calls = await setup(page);
-  await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
+  await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(20);
   await page.locator('uni-tabbar').getByText('我', { exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '关于', exact: true }).click();
@@ -140,8 +140,8 @@ test('短时间返回首页保留业务内容和分页，不重新请求或出�
   await page.locator('uni-tabbar').getByText('首页', { exact: true }).click();
   await expect(page).toHaveURL(/#\/(?:pages\/home\/index)?$/);
   await expect(page.locator('[aria-label="目标首页卡片"]')).toContainText('固定目标');
-  await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
-  await expect(page.locator('.business-card .business-skeleton, .reading-placeholder')).toHaveCount(0);
+  await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(20);
+  await expect(page.locator('.business-card .business-skeleton, .media-pending .media-cell')).toHaveCount(0);
   expect(calls).toEqual([1]);
   expect(profiles).toBe(profilesBeforeHome);
 });
@@ -150,18 +150,18 @@ test('首页卡片保留分页失败数据，实际滚动触发、重试同页�
   await page.setViewportSize({ width: 390, height: 844 });
   const calls = await setup(page, { failMore: true });
   const read = page.locator('[aria-label="阅读首页卡片"]');
-  await expect(read.locator('.reading-book')).toHaveCount(20);
+  await expect(read.locator('.media-cell[role="button"]')).toHaveCount(20);
   await read.scrollIntoViewIfNeeded();
-  const scroll = read.locator('.reading-scroll .uni-scroll-view-scrollbar-hidden').first();
+  const scroll = read.locator('.media-scroll .uni-scroll-view-scrollbar-hidden').first();
   await scroll.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-  await expect(read.getByRole('button', { name: '重试阅读', exact: true })).toBeVisible();
-  await expect(read.locator('.reading-book')).toHaveCount(20);
-  await read.getByRole('button', { name: '重试阅读', exact: true }).click();
-  await expect(read.locator('.reading-book')).toHaveCount(23);
-  await expect(read.locator('.reading-status-group').first()).toHaveAttribute('aria-label', '在读');
-  await expect(read.locator('.reading-status-group').last()).toHaveAttribute('aria-label', '想读');
-  await expect(read).not.toContainText('阅读条目');
-  // 新增的三本书在另一个分组。先离开在读书架末尾，再真正触底验证不会请求第三页。
+  await expect(read.getByRole('button', { name: '重试阅读分页', exact: true })).toBeVisible();
+  await expect(read.locator('.media-cell[role="button"]')).toHaveCount(20);
+  await read.getByRole('button', { name: '重试阅读分页', exact: true }).click();
+  await expect(read.locator('.media-cell[role="button"]')).toHaveCount(23);
+  await expect(read.locator('.media-track')).toHaveCount(1);
+  await expect(read.locator('.media-cell').last()).toHaveAttribute('aria-label', '编辑阅读条目 23');
+  await expect(read.locator('.library-cover-small-title').last()).toHaveText('阅读条目 23');
+  // 离开末尾后再真正触底，验证不会请求第三页。
   await withScrollSettled(scroll, () => scroll.evaluate(el => { el.scrollLeft = 0; }));
   await withScrollSettled(scroll, () => scroll.evaluate(el => { el.scrollLeft = el.scrollWidth; }));
   await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThan(1);
@@ -176,7 +176,7 @@ test('首页锁定卡片不读取业务内容、不自动弹密码输入框', as
   const calls = await setup(page, { locked: true });
   const read = page.locator('[aria-label="阅读首页卡片"]');
   await expect(read.getByRole('button', { name: '解锁阅读', exact: true })).toBeVisible();
-  await expect(read.locator('.reading-book')).toHaveCount(0);
+  await expect(read.locator('.media-cell[role="button"]')).toHaveCount(0);
   expect(calls).toEqual([]);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
 });
@@ -505,10 +505,8 @@ for (const kind of ['read', 'movie', 'member']) {
     } else {
       expect(written).toEqual({ id: row.id, status: 'completed' });
       expect(row).toMatchObject({ status: 'completed', remark: '保留完整详情备注' });
-      if (kind === 'movie') {
-        await expect.poll(() => reloadedCompleted).toBe(true);
-        await expect(card.getByRole('button', { name: '编辑首页编辑作品', exact: true })).toBeVisible();
-      } else await expect(card).toHaveCount(0);
+      await expect.poll(() => reloadedCompleted).toBe(true);
+      await expect(card.getByRole('button', { name: '编辑首页编辑作品', exact: true })).toBeVisible();
     }
   });
 }
@@ -516,7 +514,7 @@ for (const kind of ['read', 'movie', 'member']) {
 test('成功写入后返回首页只更新受影响的目标卡片', async ({ page }) => {
   const requests = [];
   const reads = await setup(page, { requests });
-  await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(20);
+  await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(20);
   let goal;
   await page.route('**/api/goals', async route => {
     goal = { type: 1, isPinned: 1, status: 'on_hold', ...route.request().postDataJSON() };
@@ -556,7 +554,7 @@ test('首页多张业务卡片及下拉刷新共用一次候选菜单请求', as
   const requests = [];
   await setup(page, { requests });
   const reading = page.locator('[aria-label="阅读首页卡片"]');
-  await expect(reading.locator('.reading-book')).toHaveCount(20);
+  await expect(reading.locator('.media-cell[role="button"]')).toHaveCount(20);
   const count = () => requests.filter(item => item === 'GET /quick-nav/candidates').length;
   expect(count()).toBe(1);
   const goalReads = requests.filter(item => item === 'GET /goals').length;
@@ -573,7 +571,7 @@ test('菜单依赖缓存到期后刷新失败保留已展示目标和阅读，�
   await setup(page);
   const goal=page.locator('[aria-label="目标首页卡片"]');
   const reading=page.locator('[aria-label="阅读首页卡片"]');
-  await expect(reading.locator('.reading-book')).toHaveCount(20);
+  await expect(reading.locator('.media-cell[role="button"]')).toHaveCount(20);
   await page.route('**/api/quick-nav/candidates?*', route => route.fulfill({json:{code:1,message:'模拟菜单加载失败'}}));
   // 只推进业务时钟，避免实际等待缓存到期或触发无关的周期任务。
   await page.clock.setFixedTime(new Date(Date.now() + 61000));
@@ -581,7 +579,7 @@ test('菜单依赖缓存到期后刷新失败保留已展示目标和阅读，�
   await pullDown(page,'.dashboard-scroll');
   await expect(goal.getByRole('button',{name:/^重试目标：/})).toBeVisible();
   await expect(goal).toContainText('固定目标');
-  await expect(reading.locator('.reading-book')).toHaveCount(20);
+  await expect(reading.locator('.media-cell[role="button"]')).toHaveCount(20);
   await page.unroute('**/api/quick-nav/candidates?*');
   // 固定时钟还需跨过下拉手势的防误触窗口，模拟用户稍后点击重试。
   await page.clock.setFixedTime(new Date(Date.now() + 63000));

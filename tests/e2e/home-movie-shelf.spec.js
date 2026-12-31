@@ -66,10 +66,10 @@ for (const withStats of [false, true]) for (const [width, theme] of [[320, 'ligh
     });
     await page.goto('/#/pages/home/index');
     const card = page.locator('[aria-label="观影首页卡片"]');
-    const postersInCard = card.locator('.movie-cell');
+    const postersInCard = card.locator('.media-cell');
     await expect(postersInCard).toHaveCount(20);
     await expect(card.locator('.image-placeholder')).toHaveCount(0);
-    await expect(card.locator('.movie-track')).toHaveText('');
+    await expect(card.locator('.media-track')).toHaveText('');
     const initial = await card.boundingBox();
     const boxes = await postersInCard.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     for (const box of boxes) {
@@ -84,13 +84,13 @@ for (const withStats of [false, true]) for (const [width, theme] of [[320, 'ligh
     expect(boxes[0].width).toBeCloseTo(cover.width, 1);
     expect(boxes[0].height).toBeCloseTo(cover.height, 1);
     if (width === 390) {
-      const viewport = await card.locator('.movie-scroll').boundingBox();
+      const viewport = await card.locator('.media-scroll').boundingBox();
       const edge = viewport.x + viewport.width;
       expect(boxes.some(box => box.left < edge && box.right > edge)).toBe(true);
     }
     await page.screenshot({ path: info.outputPath('same-size.png') });
     await card.screenshot({ path: info.outputPath('shelf.png') });
-    const scroll = card.locator('.movie-scroll');
+    const scroll = card.locator('.media-scroll');
     await scroll.hover();
     await page.mouse.wheel(3000, 0);
     const retry = card.getByRole('button', { name: '重试观影分页', exact: true });

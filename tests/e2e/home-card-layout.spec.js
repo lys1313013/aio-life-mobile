@@ -89,13 +89,13 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       await expect(memberSkeleton).toHaveCount(4);
       const memberRowHeight = (await memberSkeleton.first().boundingBox()).height;
       const goalSkeleton = await page.locator('[aria-label="目标首页卡片"] .business-skeleton').first().boundingBox();
-      await expect(page.locator('.movie-pending .movie-cell')).toHaveCount(6);
-      await expect(page.locator('.reading-placeholder')).toHaveCount(3);
+      await expect(page.locator('[aria-label="观影首页卡片"] .media-pending .media-cell')).toHaveCount(6);
+      await expect(page.locator('[aria-label="阅读首页卡片"] .media-pending .media-cell')).toHaveCount(6);
       await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.scrollIntoView({ block: 'start' }));
       const before = await geometry(page);
       await page.screenshot({ path: info.outputPath('loading.png'), fullPage: true });
       state.pending.release();
-      await expect(page.locator('.business-skeleton, .reading-placeholder')).toHaveCount(0);
+      await expect(page.locator('.business-skeleton, .media-pending .media-cell')).toHaveCount(0);
       await expect(page.locator('.business-card')).toHaveCount(5);
       const firstLoaded = await geometry(page);
       if (width >= 768) expect(firstLoaded).toEqual(before);
@@ -111,7 +111,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       state.pending = gate();
       await pullDown(page, '.dashboard-scroll');
       await expect(page.locator('.business-card[aria-busy="true"]')).toHaveCount(5);
-      await expect(page.locator('.business-skeleton, .reading-placeholder')).toHaveCount(0);
+      await expect(page.locator('.business-skeleton, .media-pending .media-cell')).toHaveCount(0);
       const refreshing = await geometry(page);
       for (const title of titles) expect(refreshing[title + '首页卡片'].height).toBe(loaded[title + '首页卡片'].height);
       state.fail = true;
@@ -122,8 +122,8 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
       state.fail = false; state.count = 8;
       await pullDown(page, '.dashboard-scroll');
       await expect(page.locator('.business-row')).toHaveCount(24);
-      await expect(page.locator('.movie-cell')).toHaveCount(8);
-      await expect(page.locator('.reading-book')).toHaveCount(8);
+      await expect(page.locator('[aria-label="观影首页卡片"] .media-cell')).toHaveCount(8);
+      await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(8);
       const many = await geometry(page);
       expect(many['观影首页卡片'].height).toBe(before['观影首页卡片'].height);
       await page.locator('[aria-label="目标首页卡片"]').evaluate(el => el.scrollIntoView({ block: 'start' }));

@@ -26,7 +26,7 @@ test('真实 PageResp items 契约和旧后端固定/状态筛选失败时拒绝
   assert.throws(() => cardRows(read, { records: [row(1)], total: 1 }), /卡片读取失败，请重试/)
   assert.throws(() => cardRows(goal, [{ id: '1' }]), /卡片读取失败，请重试/)
   assert.throws(() => cardRows(goal, [{ id: '1', isPinned: 0 }]), /卡片读取失败，请重试/)
-  assert.throws(() => cardRows(read, page([{ id: '1', status: 'completed' }])), /卡片读取失败，请重试/)
+  assert.throws(() => cardRows(read, page([{ id: '1', status: 'on_hold' }])), /卡片读取失败，请重试/)
   assert.deepEqual(cardRows(goal, [{ id: '1', isPinned: 1 }]), [{ id: '1', isPinned: 1 }])
 })
 
@@ -153,4 +153,30 @@ test('首页自动续费使用服务端返回的剩余天数', () => {
   const record = { expiryDate: '2027-01-04', autoRenew: 1, status: 'renewing' }
   assert.equal(cardCaption({ key: 'member' }, { ...record, remainingDays: '4' }), '2027-01-04 · 4 天后续费')
   assert.equal(cardCaption({ key: 'member' }, { ...record, remainingDays: '0' }), '2027-01-04 · 今日续费')
+})
+
+test('首页阅读按服务端时迹顺序读取三种状态，独立于时迹选书排序', async () => {
+  const state = cardState()
+  await loadBusinessCard(read, state, async path => {
+    const query = new URL(path, 'https://example.test').searchParams
+    assert.deepEqual(query.getAll('statuses'), ['in_progress', 'not_started', 'completed'])
+    assert.equal(query.get('homeOrder'), 'true')
+    assert.equal(query.has('inProgressFirst'), false)
+    return page([row(9), row(1), { ...row(7), status: 'completed' }], 3)
+  })
+  assert.deepEqual(state.rows.map(item => item.id), ['9', '1', '7'])
+})
+
+test('时迹改绑同时更新原书架和新片单，同类改绑只更新一次', async () => {
+  const service = await build({ entryPoints: ['src/services/home-refresh.ts'], bundle: true, format: 'esm', write: false })
+  const { homeDataRevision, invalidateHomeMediaOrder } = await import('data:text/javascript;base64,' + Buffer.from(service.outputFiles[0].contents).toString('base64'))
+  const revisions = () => ['read', 'movie'].map(homeDataRevision)
+  invalidateHomeMediaOrder(undefined, 1)
+  assert.deepEqual(revisions(), [1, 0])
+  invalidateHomeMediaOrder(1, 1)
+  assert.deepEqual(revisions(), [2, 0])
+  invalidateHomeMediaOrder(1, 2)
+  assert.deepEqual(revisions(), [3, 1])
+  invalidateHomeMediaOrder(1)
+  assert.deepEqual(revisions(), [4, 1])
 })

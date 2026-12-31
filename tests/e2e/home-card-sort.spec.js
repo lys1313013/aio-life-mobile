@@ -268,7 +268,7 @@ for (const width of [390, 820, 1440]) for (const theme of ['light', 'dark']) {
     });
     const source = page.locator('[data-card-key="section.reading"]');
     const target = page.locator('[data-card-key="section.goal"]');
-    await expect(source).toContainText('想读');
+    await expect(source.getByRole('button', { name: '编辑模拟想读书籍 4', exact: true })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await source.scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

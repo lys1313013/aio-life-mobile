@@ -55,7 +55,7 @@ async function setup(page) {
   }
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', JSON.stringify({ type: 'string', data: 'fixture-home-detail' })));
   await page.goto('/#/pages/home/index');
-  await expect(page.locator('[aria-label="阅读首页卡片"] .reading-book')).toHaveCount(1);
+  await expect(page.locator('[aria-label="阅读首页卡片"] .media-cell[role="button"]')).toHaveCount(1);
   return state;
 }
 async function open(page, entry) {

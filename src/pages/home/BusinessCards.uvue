@@ -8,8 +8,7 @@ import AppIcon from '../../components/AppIcon.uvue'
 import BusinessIcon from '../../components/BusinessIcon.uvue'
 import DashboardAction from '../../components/DashboardAction.uvue'
 import HomeCardHeader from '../../components/HomeCardHeader.uvue'
-import ReadingShelf from './ReadingShelf.uvue'
-import MovieList from './MovieList.uvue'
+import MediaShelf from './MediaShelf.uvue'
 import AnniversaryRecordEditor from '../../components/record-editors/AnniversaryRecordEditor.uvue'
 import BusinessCardSkeleton from './BusinessCardSkeleton.uvue'
 import LoadingIndicator from '../../components/LoadingIndicator.uvue'
@@ -30,7 +29,7 @@ import { unlockHomeCard } from './services/card-unlock.ts'
 import spacing from '../../styles/spacing.json'
 import { businessCards as allBusinessCards, businessCardMaxHeight, businessCardRowHeight, cardState, failBusinessAccess, loadBusinessCard } from './services/business-cards.ts'
 const emit = defineEmits(['sorting', 'visibility'])
-const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; only?: string; embedded?: boolean; height?: number; movieCoverHeight: number; maxHeight?: number; refreshDisabled?: boolean }>()
+const props = defineProps<{ active: boolean; layoutVisible: boolean; preparing?: boolean; only?: string; embedded?: boolean; height?: number; mediaCoverHeight: number; maxHeight?: number; refreshDisabled?: boolean }>()
 const cardMaxHeight = computed(() => props.maxHeight || businessCardMaxHeight)
 const businessCards = allBusinessCards.filter(card => !props.only || ({ read: 'reading', member: 'membership' }[card.key] || card.key) === props.only)
 const states = reactive(Object.fromEntries(businessCards.map(card => [card.key, cardState()])))
@@ -55,6 +54,7 @@ const shown = computed(() => businessCards.filter(card => {
 watch(() => shown.value.length > 0, visible => emit('visibility', visible), { immediate: true })
 let epoch = 0
 let refreshTask: Promise<void> | null = null
+let mediaRevision = 0
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000
 const freshness: Record<string, { at: number; revision: number }> = {}
 let accessRevision = -1
@@ -109,7 +109,11 @@ watch(() => props.active, active => {
 defineExpose({ refresh: refreshAll, checkAccess })
 function refreshAll(force = true) {
   if (!props.active || !session.token) return Promise.resolve()
-  if (refreshTask) return refreshTask
+  // 编辑时迹时首屏请求可能尚未结束，写入后要让旧排序失效。
+  const media = businessCards.length === 1 && businessCards[0].paged ? businessCards[0] : null
+  const revision = media ? homeDataRevision(media.key) : 0
+  if (refreshTask && revision === mediaRevision) return refreshTask
+  mediaRevision = revision
   const operation = loadAll(force).finally(() => { if (refreshTask === operation) refreshTask = null })
   refreshTask = operation
   return operation
@@ -312,8 +316,8 @@ function listHeight(card) {
   return Math.min(maxHeight(card) - inset, rows + status)
 }
 function placeholderHeight(card) {
-  if (card.key === 'movie') return props.movieCoverHeight + spacing.inline
-  return card.key === 'read' ? 99 : rowHeight(card) * skeletonRows(card)
+  if (card.paged) return props.mediaCoverHeight + spacing.inline
+  return rowHeight(card) * skeletonRows(card)
 }
 </script>
 <template>
@@ -330,8 +334,7 @@ function placeholderHeight(card) {
           <DashboardAction v-if="canCreate(card)" :label="'新增' + card.title" @click="open(card, null, true)" />
         </HomeCardHeader>
         <view v-if="states[card.key].locked" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><button hover-class="none" role="button" class="lock-action" :aria-label="'解锁' + card.title" :disabled="refreshDisabled" @click.stop="unlockCard(card)"><AppIcon name="ant-design:lock-outlined" :size="18" color="#8b8f99" /><text class="caption">解锁</text></button></view>
-        <ReadingShelf v-else-if="card.key === 'read' && (states[card.key].rows.length || cardLoading(card))" :max-height="props.height ? Math.min(props.height, maxHeight(card)) : maxHeight(card)" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError || states[card.key].error" @edit="open(card, $event)" @more="nextPage(card)" @retry="states[card.key].moreError ? load(card, true) : load(card)" />
-        <MovieList v-else-if="card.key === 'movie' && (states[card.key].rows.length || cardLoading(card))" :cover-height="props.movieCoverHeight" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError" @edit="open(card, $event)" @more="nextPage(card)" @retry="load(card, true)" />
+        <MediaShelf v-else-if="card.paged && (states[card.key].rows.length || cardLoading(card))" :kind="card.key" :title="card.title" :cover-height="props.mediaCoverHeight" :rows="states[card.key].rows" :loading="cardLoading(card)" :more-loading="states[card.key].moreLoading" :error="states[card.key].moreError" @edit="open(card, $event)" @more="nextPage(card)" @retry="load(card, true)" />
         <view v-else-if="!states[card.key].rows.length && cardLoading(card)"><BusinessCardSkeleton v-for="row in skeletonRows(card)" :row-height="rowHeight(card)" :key="row" :kind="card.key" :label="'正在加载' + card.title" /></view>
         <view v-else-if="!states[card.key].rows.length && states[card.key].error" class="card-placeholder" :style="{ minHeight: placeholderHeight(card) + 'px' }"><text class="error-text">{{ states[card.key].error }}</text><button hover-class="none" role="button" class="icon-action" :aria-label="'重试' + card.title" @click="refreshCard(card)"><AppIcon name="lucide:rotate-cw" :size="18" :color="themePalette().accentColor" /></button></view>
         <scroll-view v-else-if="states[card.key].rows.length" :scroll-y="card.key === 'member' ? memberScrollLimit > 0 : !recordOrders[card.key] || recordOrders[card.key].scrollEnabled()" :scroll-top="recordScrollTop(card.key)" enhanced :show-scrollbar="false" :lower-threshold="40" class="business-scroll" :class="card.pinned ? ['business-order-scroll', 'business-order-scroll-' + card.key] : []" @scroll="onListScroll(card.key, $event)" :style="{ height: listHeight(card) + 'px' }" @scrolltolower="nextPage(card)">

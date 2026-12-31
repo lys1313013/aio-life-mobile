@@ -105,7 +105,7 @@ test('横向滚动统一经公共视口裁剪，微信锚点与滚动节点保�
     assert.ok(descriptor.styles.some(style => style.content.includes('styles/horizontal-scroll')), at);
   });
   assert.ok(viewports.get('calendar-scroll') >= 2, '日期选择器和提交热力图都要隐藏横向滚动条');
-  for (const name of ['book-scroll', 'reading-scroll', 'shelf-scroll', 'category-tabs',
+  for (const name of ['book-scroll', 'media-scroll', 'shelf-scroll', 'category-tabs',
     'timeline-scroll', 'chart-legend-scroll', 'chart-plot-scroll', 'distribution-legend-scroll', 'project-scroll']) {
     assert.ok(viewports.has(name), name);
   }
