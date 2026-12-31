@@ -24,22 +24,16 @@ export function billingCycleFor(value) {
 export function memberCategoryStats(rows: MembershipVO[]) {
   const dated = rows.find(row => row.expiryDate && row.remainingDays != null);
   const today = dated?.expiryDate ? shiftDate(dated.expiryDate, -Number(dated.remainingDays)) : dateLabel(new Date());
-  const month = today.slice(0, 7);
-  let activeCount = 0, expiringCount = 0, renewingCount = 0;
-  let expiringThisMonthCount = 0, renewingThisMonthCount = 0, monthlyCents = 0;
+  let activeCount = 0, expiringCount = 0, renewingCount = 0, monthlyCents = 0;
   for (const row of rows) {
     if (row.status === 'expired') continue;
     if (row.status === 'active') activeCount++;
     if (row.status === 'expiring') expiringCount++;
     if (row.status === 'renewing') renewingCount++;
-    if (row.expiryDate?.startsWith(month)) {
-      if (row.autoRenew === 1) renewingThisMonthCount++;
-      else expiringThisMonthCount++;
-    }
     // 与订阅统计接口一致，尚未开通的记录参与到期统计，但不计入当前月均。
     if (!row.startDate || row.startDate <= today) monthlyCents += Math.round(Number(row.monthlyAmount ?? 0) * 100);
   }
-  return { activeCount, expiringCount, renewingCount, expiringThisMonthCount, renewingThisMonthCount, monthlyAmount: monthlyCents / 100 };
+  return { activeCount, expiringCount, renewingCount, monthlyAmount: monthlyCents / 100 };
 }
 
 // 到期日按自然周、自然月推算，月末取目标月最后一个有效日。

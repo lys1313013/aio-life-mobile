@@ -9,15 +9,15 @@ const { recordId, goalPayload, goalDateRange } = await importSource(contractSour
 const id = '9223372036854775807'
 const billing = await build({ entryPoints: ['src/pages/member/services/member-billing.ts'], bundle: true, format: 'esm', write: false })
 const { monthlyAmountFor, expiryDateFor, memberCategoryStats } = await importSource(billing.outputFiles[0].text)
-test('分类订阅按服务端日期计算本月到期和月均，保留零值并排除已过期和未开始的费用', () => {
+test('分类订阅保留跨月续费状态，按服务端日期计算月均，保留零值并排除已过期和未开始的费用', () => {
   const rows = [
     { status: 'expiring', expiryDate: '2026-12-31', remainingDays: '0', monthlyAmount: '0.10' },
     { status: 'renewing', autoRenew: 1, expiryDate: '2027-01-01', remainingDays: '1', startDate: '2026-12-31', monthlyAmount: 0.20 },
     { status: 'active', expiryDate: '2027-02-01', remainingDays: '32', startDate: '2027-01-01', monthlyAmount: 100 },
     { status: 'expired', expiryDate: '2026-12-30', remainingDays: '-1', monthlyAmount: 50 },
   ]
-  assert.deepEqual(memberCategoryStats(rows), { activeCount: 1, expiringCount: 1, renewingCount: 1, renewingThisMonthCount: 0, expiringThisMonthCount: 1, monthlyAmount: 0.3 })
-  assert.deepEqual(memberCategoryStats(rows.slice(-1)), { activeCount: 0, expiringCount: 0, renewingCount: 0, renewingThisMonthCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 })
+  assert.deepEqual(memberCategoryStats(rows), { activeCount: 1, expiringCount: 1, renewingCount: 1, monthlyAmount: 0.3 })
+  assert.deepEqual(memberCategoryStats(rows.slice(-1)), { activeCount: 0, expiringCount: 0, renewingCount: 0, monthlyAmount: 0 })
 })
 test('终生订阅只需名称，保留支付金额并清空到期日、月均和续费', async () => {
   const { memberPayload } = await importSource(contractSource)
@@ -30,7 +30,7 @@ test('终生订阅只需名称，保留支付金额并清空到期日、月均�
   assert.throws(() => memberPayload({ ...form, name: '' }), /请输入会员名称/)
   assert.throws(() => memberPayload({ ...form, billingCycle: 'month' }), /到期日期/)
   assert.deepEqual(memberCategoryStats([{ ...expected, status: 'active', remainingDays: null }]),
-    { activeCount: 1, expiringCount: 0, renewingCount: 0, renewingThisMonthCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 })
+    { activeCount: 1, expiringCount: 0, renewingCount: 0, monthlyAmount: 0 })
 })
 test('订阅到期日按开通日和计费周期推算，覆盖跨年、月末和闰日', () => {
   for (const [cycle, expected] of Object.entries({

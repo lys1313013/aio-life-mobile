@@ -105,6 +105,7 @@ const categories = page => page.getByRole('group', { name: '会员分类', exact
 const tabs = page => categories(page).getByRole('button');
 const lens = page => categories(page).locator('.category-glass-overlay .category-glass-lens');
 const expiredSwitch = page => page.getByRole('switch', { name: '包含过期', exact: true });
+const orderButton = page => page.getByRole('button', { name: '调整订阅顺序', exact: true });
 const summary = page => page.locator('.member-page-active .member-summary');
 const statusTags = page => page.locator('.member-page-active .status-tag');
 const names = page => tabs(page).evaluateAll(buttons => buttons.map(button =>
@@ -121,7 +122,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   const start = await stableBox(lens(page));
   const summaryStart = await stableBox(summary(page));
   const next = await tabs(page).nth(1).boundingBox();
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1240.00', '1 / 0']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1240.00', '4']);
   await expect(statusTags(page)).toHaveText(['生效中 3', '即将到期 1', '即将续费 0']);
   await touchSwipe(page, page.locator('.member-page-active .member-card').first(), -240, 0, {
     onDrag: async () => {
@@ -139,7 +140,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await lens(page).boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
   await expect(page.getByRole('button', { name: '编辑订阅：模拟 ChatGPT', exact: true })).toBeVisible();
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1150.00', '0 / 0']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1150.00', '1']);
   await expect(statusTags(page)).toHaveText(['生效中 1', '即将到期 0', '即将续费 0']);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const reads = state.reads;
@@ -154,7 +155,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
   await touchSwipe(page, surface, -240);
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '编辑订阅：模拟迅雷', exact: true })).toBeVisible();
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥30.00', '1 / 0']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥30.00', '1']);
   await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 1', '即将续费 0']);
   await waitForMemberPager(page);
   await touchSwipe(page, surface, 240);
@@ -187,7 +188,7 @@ test('订阅分类真实横滑、首尾停止与编辑防误触', async ({ page 
 test('下拉刷新单一提示、包含过期与分类联动、保存后退回全部、空态和失败重试', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await prepare(page, undefined, { menuAfterStats: true });
-  await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '1 / 0']);
+  await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '4']);
   // 挂起两个接口，在同一刷新帧检查原生提示和保留的页面内容。
   let refreshGate = Promise.withResolvers();
   await page.route('**/api/membership/{list,stats}', async route => {
@@ -203,7 +204,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
     await expect(spinner).toBeVisible();
     await expect(page.locator('.member-page .loading-spinner')).toHaveCount(0);
     await expect(page.locator('.member-page-active .member-card')).toHaveCount(4);
-    await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '1 / 0']);
+    await expect(page.locator('.member-page-active .metric-number')).toHaveText(['¥1240.00', '4']);
     await page.screenshot({ path: 'artifacts/member-filters/pull-refresh.png' });
   } finally { refreshGate.resolve(); }
   await expect(spinner).toHaveCount(0);
@@ -212,7 +213,7 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   expect(await names(page)).toEqual(['全部 7', 'AI 2', '视频 2', '音乐 1', '购物 1', '学习 1']);
   await tabs(page).last().click();
   await expect(page.locator('.member-page-active .member-card')).toHaveCount(1);
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥0.00', '0 / 0']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥0.00', '1']);
   await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 0', '即将续费 0']);
   await expiredSwitch(page).click();
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
@@ -249,11 +250,13 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
   state.members = [];
   await page.reload();
   await expect(page.getByText('暂无会员', { exact: true })).toBeVisible();
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1240.00', '0']);
   await touchSwipe(page, page.locator('.category-pager'), -240);
   await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
   state.fail = true;
   await page.reload();
   await expect(page.getByText('模拟会员加载失败', { exact: true })).toBeVisible();
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1240.00', '—']);
   state.fail = false;
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByText('暂无会员', { exact: true })).toBeVisible();
@@ -287,7 +290,7 @@ async function expectReadableDates(cards, screenshot) {
   for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
 }
 
-for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
+for (const width of [320, 360, 390, 768, 1440]) for (const theme of ['light', 'dark']) {
   test(`订阅分类布局 ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: theme });
@@ -314,7 +317,8 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
     page.on('pageerror', error => errors.push(error.message));
     let skeleton;
     await prepare(page, async () => {
-      await expect(page.getByRole('status', { name: '正在加载订阅' })).toBeVisible();
+      await expect(page.getByRole('status', { name: '正在加载订阅', exact: true })).toBeVisible();
+      await expect(overview.getByRole('status', { name: '正在加载数量', exact: true })).toBeVisible();
       await expect(root).toHaveCSS('background-color', rgb(palette.backgroundColor));
       await expect(root).toHaveCSS('background-image', 'none');
       await checkOverview();
@@ -350,21 +354,20 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       const switchBox = await expiredSwitch(page).boundingBox();
       const summaryBox = await stableBox(summary(page));
-      await expect(summary(page).locator('.metric-label')).toHaveText(['当前月均', '本月到期 / 续费']);
+      await expect(overview.locator('.metric-label')).toHaveText(['月均', '数量']);
+      await expect(overview.locator('.metric-number')).toHaveText(['¥1240.00', included ? '7' : '4']);
       await expect(statusTags(page)).toHaveText(['生效中 3', '即将到期 1', '即将续费 0']);
-      const metrics = await overview.locator('.metric-card').evaluateAll(nodes => nodes.map(node => ({
-        ...node.getBoundingClientRect().toJSON(),
-        number: node.querySelector('.metric-number').getBoundingClientRect().toJSON(),
+      const [monthly, quantity] = await overview.locator('.metric-card').evaluateAll(cards => cards.map(card => ({
+        ...card.getBoundingClientRect().toJSON(),
+        number: card.querySelector('.metric-number').getBoundingClientRect().toJSON(),
       })));
-      expect(metrics).toHaveLength(2);
-      expect(metrics[0].width).toBeCloseTo(metrics[1].width, 0);
-      expect(metrics[0].x).toBeCloseTo(summaryBox.x, 0);
-      expect(metrics[1].right).toBeCloseTo(summaryBox.x + summaryBox.width, 0);
-      for (const metric of metrics) expect(metric.number.x - metric.x).toBeCloseTo(spacing.card, 0);
-      expect(metrics[1].number.x - metrics[0].number.right).toBeGreaterThanOrEqual(spacing.section);
-      expect(metrics[0].number.y).toBeCloseTo(metrics[1].number.y, 0);
-      expect(metrics[1].x - metrics[0].right).toBeCloseTo(spacing.section, 0);
-      expect(metrics[0].y).toBeCloseTo(metrics[1].y, 0);
+      expect(monthly.x).toBeCloseTo(summaryBox.x, 0);
+      expect(quantity.right).toBeCloseTo(summaryBox.x + summaryBox.width, 0);
+      expect(quantity.x - monthly.right).toBeCloseTo(spacing.section, 0);
+      expect(quantity.width).toBeCloseTo(monthly.width, 0);
+      expect(quantity.height).toBeCloseTo(monthly.height, 0);
+      expect(quantity.number.y).toBeCloseTo(monthly.number.y, 0);
+      for (const metric of [monthly, quantity]) expect(metric.number.x - metric.x).toBeCloseTo(spacing.card, 0);
       const firstTab = await stableBox(tabs(page).first());
       const selected = await stableBox(lens(page));
       await expect(page.locator('.pager-tabs .category-glass-frame')).toHaveCount(0);
@@ -376,10 +379,19 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       expect(switchBox.height).toBeGreaterThanOrEqual(spacing.controlMin);
       expect(switchBox.y).toBeGreaterThanOrEqual(summaryBox.y + summaryBox.height);
       const lastTag = await stableBox(statusTags(page).last());
-      expect(lastTag.y + lastTag.height / 2).toBeCloseTo(switchBox.y + switchBox.height / 2, 0);
-      expect(lastTag.x + lastTag.width).toBeLessThan(switchBox.x);
-      expect(Math.abs(switchBox.x + switchBox.width - summaryBox.x - summaryBox.width)).toBeLessThan(1);
-      expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(width);
+      const order = await stableBox(orderButton(page));
+      expect(order.width).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(order.height).toBeGreaterThanOrEqual(spacing.controlMin);
+      expect(order.y + order.height / 2).toBeCloseTo(switchBox.y + switchBox.height / 2, 0);
+      expect(order.x).toBeGreaterThanOrEqual(switchBox.x + switchBox.width);
+      expect(order.x + order.width).toBeCloseTo(summaryBox.x + summaryBox.width, 0);
+      expect(order.x + order.width).toBeLessThanOrEqual(width);
+      if (width === 320) {
+        expect(lastTag.y + lastTag.height).toBeLessThanOrEqual(switchBox.y);
+      } else {
+        expect(lastTag.y + lastTag.height / 2).toBeCloseTo(switchBox.y + switchBox.height / 2, 0);
+        expect(lastTag.x + lastTag.width).toBeLessThan(switchBox.x);
+      }
       // 主色随列表到达，截图前单独等图标加载完成或显示分类图标。
       await expect.poll(() => activeCards.evaluateAll(nodes =>
         nodes.every(node => node.querySelector('.membership-logo-image img')?.naturalWidth > 0 ||
@@ -454,8 +466,7 @@ test('窄屏订阅概览完整显示五位数月均，未设置颜色的订阅�
   await waitForMotion(page);
   const value = await stableBox(amount);
   const cell = await stableBox(overview.locator('.metric-card').first());
-  const count = await stableBox(overview.locator('.month-counts'));
-  expect(value.height).toBeCloseTo(count.height, 0);
+  expect(value.height).toBeCloseTo(await amount.evaluate(node => parseFloat(getComputedStyle(node).lineHeight)), 0);
   expect(value.x + value.width).toBeLessThanOrEqual(cell.x + cell.width - spacing.card);
   expect(await amount.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   const card = page.locator('.member-page-active .member-card');
@@ -506,20 +517,21 @@ test('订阅统计局部重试不重载列表，迟到的全部统计不覆盖�
     await page.goto('/#/pages/member/index');
     const error = page.getByRole('alert');
     await expect(error).toContainText('模拟订阅统计失败');
+    await expect(metrics).toHaveText('22');
     await expect(cards).toHaveCount(20);
     await error.getByRole('button', { name: '重试', exact: true }).click();
-    await expect(summary(page).locator('.metric-skeleton')).toHaveCount(2);
+    await expect(summary(page).locator('.metric-skeleton')).toHaveCount(1);
     await tabs(page).nth(1).click();
-    await expect(metrics).toHaveText(['¥210.21', '0 / 0']);
+    await expect(metrics).toHaveText(['¥210.21', '21']);
     await expect(statusTags(page)).toHaveText(['生效中 21', '即将到期 0', '即将续费 0']);
     await expect(cards).toHaveCount(20);
     await waitForMemberPager(page);
     await page.screenshot({ path: 'artifacts/member-filters/320-category.png' });
   } finally { retry.resolve(); }
   await expect(page.locator('.member-stats').getByText('¥220.22', { exact: true })).toHaveCount(1);
-  await expect(metrics).toHaveText(['¥210.21', '0 / 0']);
+  await expect(metrics).toHaveText(['¥210.21', '21']);
   await tabs(page).first().click();
-  await expect(metrics).toHaveText(['¥220.22', '1 / 0']);
+  await expect(metrics).toHaveText(['¥220.22', '22']);
   await expect(statusTags(page)).toHaveText(['生效中 21', '即将到期 1', '即将续费 0']);
   expect([listReads, statsReads]).toEqual([1, 2]);
 });
@@ -561,7 +573,7 @@ test('长订阅列表分批展开，跨分类返回保持展开数量和滚动�
   await expect(page.locator('.category-pager-frame')).toHaveCount(5);
   await waitForMemberPager(page);
   await expect(summary(page)).toBeInViewport({ ratio: 1 });
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥570.00', '0 / 0']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥570.00', '19']);
   await expect(statusTags(page)).toHaveText(['生效中 19', '即将到期 0', '即将续费 0']);
   await expect(page.locator('.category-pager-page:has(.member-card)')).toHaveCount(2);
   await page.getByRole('button', { name: '全部', exact: true }).click();
@@ -598,12 +610,13 @@ test('自动续费和手动到期分组，今天及跨月续费只展示一次�
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'member-renewal-fixture'));
   await page.goto('/#/pages/member/index');
   await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 1', '即将续费 2']);
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1210.00', '1 / 1']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1210.00', '3']);
   const cards = page.locator('.member-page-active .member-card');
   await expect(cards.locator('.member-status')).toHaveText(['即将续费', '即将到期', '即将续费']);
   await expect(cards.locator('.remaining-days')).toHaveText(['今日续费', '剩 0 天', '4 天后续费']);
   await expect(cards.getByText('自动续费', { exact: true })).toHaveCount(0);
-  await expect(cards.getByText('2027-01-04 预计续费', { exact: true })).toBeVisible();
+  await expect(cards.locator('.expiry-row .member-secondary')).toHaveText(['2026-12-31', '2026-12-31 到期', '2027-01-04']);
+  await expect(cards.getByText('2027-01-04', { exact: true })).toBeVisible();
   await waitForMotion(page);
   await page.screenshot({ path: 'artifacts/member-filters/renewal.png' });
   const active = page.locator('.member-page-active');
@@ -612,6 +625,7 @@ test('自动续费和手动到期分组，今天及跨月续费只展示一次�
   await renewing.tap();
   await expect(renewing).toHaveAttribute('aria-pressed', 'true');
   await expect(cards.locator('.member-status')).toHaveText(['即将续费', '即将续费']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1210.00', '2']);
   await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 1', '即将续费 2']);
   await page.screenshot({ path: 'artifacts/member-filters/status-selected.png' });
   await group.getByRole('button', { name: '即将到期 1' }).tap();
@@ -619,13 +633,14 @@ test('自动续费和手动到期分组，今天及跨月续费只展示一次�
   await expect(renewing).toHaveAttribute('aria-pressed', 'false');
   await tabs(page).nth(1).click();
   await expect(statusTags(page)).toHaveText(['生效中 0', '即将到期 0', '即将续费 2']);
-  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1180.00', '0 / 1']);
+  await expect(summary(page).locator('.metric-number')).toHaveText(['¥1180.00', '0']);
   await waitForMemberPager(page);
   await expect(active.getByText('没有符合条件的订阅')).toBeVisible();
+  await expect(orderButton(page)).toBeDisabled();
   await group.getByRole('button', { name: '即将到期 0', pressed: true }).tap();
   await expect(cards).toHaveCount(2);
   await expect(group.getByRole('button', { pressed: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '调整订阅顺序', exact: true }).click();
+  await orderButton(page).click();
   const panel = page.getByRole('dialog', { name: '调整订阅顺序', exact: true });
   await expect(panel.getByText('2027-01-04 预计续费', { exact: true })).toBeVisible();
 });

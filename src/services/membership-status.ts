@@ -1,8 +1,9 @@
 import type { MembershipVO } from './api-payload.ts'
 
-export function membershipDate(row: Pick<MembershipVO, 'expiryDate' | 'status'>) {
+export function membershipDate(row: Pick<MembershipVO, 'expiryDate' | 'status'>, context: 'card' | 'order') {
   if (!row.expiryDate) return '终生有效'
-  return row.expiryDate + (row.status === 'renewing' ? ' 预计续费' : ' 到期')
+  if (row.status !== 'renewing') return row.expiryDate + ' 到期'
+  return context === 'card' ? row.expiryDate : row.expiryDate + ' 预计续费'
 }
 
 export function renewalCountdown(days: string | null) {

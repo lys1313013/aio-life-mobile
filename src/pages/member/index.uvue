@@ -69,7 +69,7 @@ const grouped = computed(() => {
   }
   return groups;
 });
-// 分类和状态统计保留原范围，筛选只影响分类计数、列表和排序面板。
+// 月均和状态统计保留分类范围，订阅数量与分类标签、列表和排序面板使用同一筛选结果。
 const matching = computed(() => {
   if (!statusFilter.value) return grouped.value;
   const result = new Map<string, MembershipVO[]>();
@@ -99,6 +99,10 @@ function selectCategory(index: number) {
 }
 function toggleExpired() {
   includeExpired.value = !includeExpired.value;
+}
+function openOrder() {
+  if (pager.value?.ignoreClick()) return;
+  orderOpen.value = true;
 }
 function toggleStatus(code: string) {
   if (pager.value?.ignoreClick()) return;
@@ -220,12 +224,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 <template>
   <MobilePage paged>
     <template #header>
-      <PageHeader title="订阅" :back="true" :actions-min-width="spacing.controlMin" @back="uni.navigateBack()">
-        <template #actions>
-          <MobileButton navigation label="调整订阅顺序" icon="aio:list-check" variant="ghost"
-            :disabled="loading || !!error || orderMembers.length === 0" @click="orderOpen = true" />
-        </template>
-      </PageHeader>
+      <PageHeader title="订阅" :back="true" @back="uni.navigateBack()" />
     </template>
     <view class="member-page ui-page-body">
       <PagerTabs label="会员分类" id-prefix="member-category" item-class="member-category-tab" :items="categoryTabs"
@@ -242,27 +241,22 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
         <template #default="{ item: memberPage }">
         <!-- #endif -->
           <view v-if="memberPage.mounted" :class="{ 'member-page-active': memberPage.active }">
-            <PageState class="member-stats" :show-refresh-indicator="false" :loading="!memberPage.value && statsLoading"
-              :error="memberPage.value ? '' : statsError" :has-content="!!memberPage.stats" @retry="loadStats">
-              <template #loading>
-                <view class="member-summary ui-row ui-gap-md">
-                  <MetricCard label="当前月均" value="" loading />
-                  <MetricCard label="本月到期 / 续费" value="" loading />
-                </view>
-              </template>
-              <view class="member-summary ui-row ui-gap-md">
-                <MetricCard label="当前月均" :value="memberPage.stats ? '¥' + Number(memberPage.stats.monthlyAmount ?? 0).toFixed(2) : '—'" />
-                <MetricCard label="本月到期 / 续费" value="">
-                  <template #value>
-                    <text class="metric-number month-counts">
-                      <text class="month-count remaining-expiring" :class="themeClass('remaining-expiring')">{{ memberPage.stats?.expiringThisMonthCount ?? '—' }}</text>
-                      <text class="month-count month-divider" :class="themeClass('month-divider')"> / </text>
-                      <text class="month-count remaining-renewing" :class="themeClass('remaining-renewing')">{{ memberPage.stats?.renewingThisMonthCount ?? '—' }}</text>
-                    </text>
+            <view class="member-summary ui-row ui-gap-md">
+              <view class="ui-field-stretch">
+                <PageState class="member-stats" :show-refresh-indicator="false" :loading="!memberPage.value && statsLoading"
+                  :error="memberPage.value ? '' : statsError" :has-content="!!memberPage.stats" @retry="loadStats">
+                  <template #loading>
+                    <view class="ui-row"><MetricCard label="月均" value="" loading /></view>
                   </template>
-                </MetricCard>
+                  <view class="ui-row">
+                    <MetricCard label="月均" :value="memberPage.stats ? '¥' + Number(memberPage.stats.monthlyAmount ?? 0).toFixed(2) : '—'" />
+                  </view>
+                </PageState>
               </view>
-            </PageState>
+              <view class="ui-field-stretch ui-row">
+                <MetricCard label="数量" :loading="!loaded && !error" :value="loaded ? memberPage.count : '—'" />
+              </view>
+            </view>
             <view class="member-filter-options ui-row">
               <view class="status-summary ui-row" role="group" aria-label="订阅状态筛选">
                 <button v-for="entry in memberPage.statusCounts" :key="entry.code" role="button" hover-class="none" class="status-button"
@@ -272,7 +266,11 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
                     statusFilter === entry.code ? (isDark ? 'status-selected-dark' : 'status-selected') : '']">{{ statusLabels[entry.code] }} {{ entry.count }}</text>
                 </button>
               </view>
-              <MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" />
+              <view class="member-filter-actions ui-row ui-gap-xs">
+                <MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" />
+                <MobileButton label="调整订阅顺序" icon="aio:list-check" variant="ghost"
+                  :disabled="loading || !!error || memberPage.count === 0" @click="openOrder" />
+              </view>
             </view>
             <PageState class="member-list" skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="statusFilter ? '没有符合条件的订阅' : rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
               <template #loading>
@@ -325,7 +323,7 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
                       </view>
                       <view class="member-details">
                         <view class="expiry-row">
-                          <text class="member-secondary" :class="themeClass('member-secondary')">{{ membershipDate(item) }}</text>
+                          <text class="member-secondary" :class="themeClass('member-secondary')">{{ membershipDate(item, 'card') }}</text>
                           <text v-if="item.remainingDays != null && item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, themeClass('remaining-' + item.status)]">{{ item.status === 'renewing' ? renewalCountdown(item.remainingDays) : '剩 ' + item.remainingDays + ' 天' }}</text>
                         </view>
                         <view class="member-price">
@@ -371,14 +369,16 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 .member-page { overflow: visible; }
 .member-filter-options { flex-wrap: wrap; justify-content: flex-end; min-height: $space-controlMin; align-items: center; }
 .status-summary { flex-wrap: wrap; margin-right: auto; }
-.month-counts, .month-count { @include type-style('metric'); font-variant-numeric: tabular-nums; }
-.month-divider { color: $theme-text-secondary-light; }
-.month-divider-dark { color: $theme-text-secondary-dark; }
+.member-filter-actions { flex-shrink: 0; align-items: center; }
 .status-tag, .member-status { @include status-tag.base; }
 @include status-tag.filters;
 .member-status { padding: $space-tight $space-inline; white-space: nowrap; }
-@media (max-width: 374px) {
+@media (max-width: 413px) {
   .member-filter-options, .status-summary { gap: $space-detail; }
+  .status-tag { padding: $space-tight $space-detail; }
+}
+@media (max-width: 374px) {
+  .member-filter-actions { gap: 0; }
   .status-tag { padding: $space-tight $space-micro; }
 }
 .status-active { @include status-tag.positive($theme-navigation-light); }
@@ -416,10 +416,11 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 /* #endif */
 
 .card-heading { flex-direction: row; align-items: center; gap: $space-inline; }
-.member-identity { flex: 1; min-width: 0; gap: $space-detail; }
+// 标题和状态下方的第二行与图标共用高度，避免加载后或切换过期记录时挤动下一张卡片。
+.member-identity { flex: 1; min-width: 0; gap: $space-micro; }
 .member-title { @include type-style('title'); font-weight: type-weight('strong'); color: $theme-navigation-light; }
 .member-title, .member-provider { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-state { align-self: flex-start; align-items: flex-end; flex-shrink: 0; gap: $space-detail; }
+.member-state { align-self: flex-start; align-items: flex-end; flex-shrink: 0; gap: $space-micro; }
 .member-status-row { flex-direction: row; align-items: center; gap: $space-detail; }
 .member-details { flex-direction: row; justify-content: space-between; gap: $space-inline; }
 .expiry-row, .member-price { min-width: 0; gap: $space-detail; }

@@ -50,7 +50,7 @@ export function orderRows(items: Item[], resource: OrderResource, visualFor?: (i
       item.detail = membershipDate({
         expiryDate: row.expiryDate ?? null,
         status: typeof row.status === 'string' ? row.status : null,
-      })
+      }, 'order')
       return item
     }
     if (!item.fileId && visualFor) {
