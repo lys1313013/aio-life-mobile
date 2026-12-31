@@ -68,7 +68,8 @@ test('衣物瀑布流按实高补最短列，长标题不撑高邻卡，转屏�
   await expect(cards.first().locator('.item-attribute')).toHaveText('模拟品牌 · 米白 · M');
   await expect(cards.nth(1).locator('.item-attribute')).toHaveText('41');
   await expect(cards.nth(1).locator('.item-status')).toHaveText('使用中');
-  await expect(cards.nth(1).locator('.item-details')).not.toContainText(/鞋子|春|夏/);
+  await expect(cards.nth(1).locator('.item-category')).toHaveText('鞋子');
+  await expect(cards.nth(1).locator('.item-details')).not.toContainText(/春|夏/);
   await expect(cards.nth(2).locator('.goods-price-row')).toHaveCount(0);
   await expect(cards.nth(3).locator('.item-price')).toHaveCount(0);
   await expect(cards.nth(3).getByRole('img', { name: '喜爱度 4 颗红心' })).toBeVisible();
