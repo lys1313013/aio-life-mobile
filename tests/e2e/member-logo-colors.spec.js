@@ -26,8 +26,8 @@ async function open(page, apiMock, items, icons) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/membership/list': ok(rows),
-    'GET /api/membership/stats': ok({ activeCount: rows.length, expiringCount: 0, expiredCount: 0,
-      expiringThisMonthCount: 0, monthlyAmount: rows.length * 30 }),
+    'GET /api/membership/stats': ok({ activeCount: rows.length, expiringCount: 0, renewingCount: 0, expiredCount: 0,
+      expiringThisMonthCount: 0, renewingThisMonthCount: 0, monthlyAmount: rows.length * 30 }),
     ...icons,
   });
   await page.goto('/#/pages/member/index');

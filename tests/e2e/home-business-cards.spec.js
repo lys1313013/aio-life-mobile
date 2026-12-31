@@ -300,8 +300,8 @@ async function setupMembershipCreate(page) {
   const state = { requests: [], writes: [], failSave: false, failProviders: false, holdSave: null };
   await setup(page, { navigate: false, requests: state.requests });
   const members = [
-    { id: '9223372036854775805', name: '模拟音乐会员', isPinned: 1, category: 'music', expiryDate: '2099-11-30', autoRenew: 1 },
-    { id: '9223372036854775806', name: '已有模拟会员', isPinned: 1, category: 'other', expiryDate: '2099-12-31', autoRenew: 0 },
+    { id: '9223372036854775805', name: '模拟音乐会员', isPinned: 1, category: 'music', expiryDate: '2099-11-30', autoRenew: 1, status: 'active' },
+    { id: '9223372036854775806', name: '已有模拟会员', isPinned: 1, category: 'other', expiryDate: '2099-12-31', autoRenew: 0, status: 'active' },
   ];
   const providers = [
     { id: '9007199254740993', name: '模拟视频平台', code: 'fixture_video', category: 'video', isEnabled: 1 },
@@ -312,7 +312,7 @@ async function setupMembershipCreate(page) {
     return route.fulfill({ json: { code: 0, data: members } });
   });
   await page.route('**/api/membership/stats', route => route.fulfill({ json: {
-    code: 0, message: null, data: { activeCount: members.length, expiringCount: 0, expiredCount: 0, expiringThisMonthCount: 0, monthlyAmount: 0 },
+    code: 0, message: null, data: { activeCount: members.length, expiringCount: 0, renewingCount: 0, expiredCount: 0, expiringThisMonthCount: 0, renewingThisMonthCount: 0, monthlyAmount: 0 },
   } }));
   await page.route('**/api/membership/providers', route => route.fulfill({ json: state.failProviders
     ? { code: 1, message: '模拟平台加载失败' } : { code: 0, data: providers }

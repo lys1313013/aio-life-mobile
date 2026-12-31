@@ -1,4 +1,5 @@
 import { goalDisplayStatus, goalProgressPercent, refreshGoalRows, cycleSummary } from '../../../services/goal-progress.ts'
+import { renewalCountdown } from '../../../services/membership-status.ts'
 // 首页仅依赖轻量接口与展示规则，不同步引用业务分包。
 export const businessCards = [
   { key: 'goal', title: '目标', cardKey: 'section.goal', route: '/pages/tasks/goals', endpoint: '/goals', pinned: true },
@@ -98,6 +99,7 @@ export function cardCaption(card, item) {
   }
   if (card.key === 'member') {
     if (item.billingCycle === 'lifetime') return '终生有效'
+    if (item.status === 'renewing') return item.expiryDate + ' · ' + renewalCountdown(item.remainingDays)
     const days = dateDistance(item.expiryDate)
     return days == null ? '未设置到期日' : item.expiryDate.slice(0, 10) + (days < 0 ? ' · 已过期 ' + -days + ' 天' : days === 0 ? ' · 今天到期' : ' · 剩余 ' + days + ' 天')
   }

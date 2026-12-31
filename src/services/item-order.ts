@@ -1,4 +1,5 @@
-import type { ItemMoveReq } from './api-payload.ts'
+import type { HouseholdItemVO, ItemMoveReq, MembershipVO } from './api-payload.ts'
+import { membershipDate } from './membership-status.ts'
 import { request } from './api.ts'
 
 export type OrderResource = '/device' | '/wardrobe/items' | '/membership' | '/household/items'
@@ -20,6 +21,7 @@ type Item = {
   size?: string | null
   color?: string | null
   purchaseDate?: string | null
+  status?: MembershipVO['status'] | HouseholdItemVO['status']
   expiryDate?: string | null
 }
 
@@ -45,7 +47,10 @@ export function orderRows(items: Item[], resource: OrderResource, visualFor?: (i
     }
     if (resource === '/membership') {
       item.provider = { iconKey: row.providerIconKey ?? undefined, category: row.category ?? undefined }
-      item.detail = row.expiryDate ? row.expiryDate + ' 到期' : '终生有效'
+      item.detail = membershipDate({
+        expiryDate: row.expiryDate ?? null,
+        status: typeof row.status === 'string' ? row.status : null,
+      })
       return item
     }
     if (!item.fileId && visualFor) {

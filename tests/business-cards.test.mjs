@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises'
+import { build } from 'esbuild'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const goalSource = await readFile(new URL('../src/services/goal-progress.ts', import.meta.url), 'utf8')
-const source = (await readFile(new URL('../src/pages/home/services/business-cards.ts', import.meta.url), 'utf8')).replace(/^import .*$/gm, '') + '\n' + goalSource
-const { businessCards, cardState, loadBusinessCard, failBusinessAccess, cardRows, sortMemberships, cardCaption } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const bundle = await build({ entryPoints: ['src/pages/home/services/business-cards.ts'], bundle: true, format: 'esm', write: false })
+const { businessCards, cardState, loadBusinessCard, failBusinessAccess, cardRows, sortMemberships, cardCaption } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`)
 const read = businessCards.find(card => card.key === 'read')
 const goal = businessCards.find(card => card.key === 'goal')
 const row = id => ({ id: String(id), status: 'in_progress' })
@@ -148,4 +147,10 @@ test('观影短页仍能继续加载看过的影片，总数未知时遇到空�
     if (total === null) await loadBusinessCard(movie, state, async () => page([], null), true)
     assert.equal(state.more, false)
   }
+})
+
+test('首页自动续费使用服务端返回的剩余天数', () => {
+  const record = { expiryDate: '2027-01-04', autoRenew: 1, status: 'renewing' }
+  assert.equal(cardCaption({ key: 'member' }, { ...record, remainingDays: '4' }), '2027-01-04 · 4 天后续费')
+  assert.equal(cardCaption({ key: 'member' }, { ...record, remainingDays: '0' }), '2027-01-04 · 今日续费')
 })

@@ -20,6 +20,7 @@ import PageState from '../../components/PageState.uvue';
 import MetricCard from '../../components/MetricCard.uvue';
 import AppIcon from '../../components/AppIcon.uvue';
 import MembershipLogo from '../../components/MembershipLogo.uvue';
+import { membershipDate, renewalCountdown } from '../../services/membership-status.ts';
 import { memberCategories as categories, memberCategoryLabels as categoryLabels } from '../../services/membership-provider.ts';
 import { createRecordScope } from '../../services/records/page-scope.ts';
 
@@ -49,8 +50,10 @@ const rows = shallowRef<MembershipVO[]>([]),
   refreshing = ref(false),
   error = ref(''),
   statsError = ref('');
-const statusCodes = ['active', 'expiring', 'expired'],
-  statusLabels = ['生效中', '即将到期', '已过期'];
+const statusLabels: Record<string, string> = {
+  active: '生效中', expiring: '即将到期', renewing: '即将续费', expired: '已过期',
+};
+const statusFilter = ref('');
 const selectedCategory = ref(''), includeExpired = ref(false);
 function categoryOf(item) { return categories.includes(item.category) ? item.category : 'other'; }
 // 保留服务端顺序，各分类独立保留触底展开进度。
@@ -66,14 +69,23 @@ const grouped = computed(() => {
   }
   return groups;
 });
-const orderMembers = computed(() => grouped.value.get(selectedCategory.value) || []);
+// 分类和状态统计保留原范围，筛选只影响分类计数、列表和排序面板。
+const matching = computed(() => {
+  if (!statusFilter.value) return grouped.value;
+  const result = new Map<string, MembershipVO[]>();
+  for (const [key, items] of grouped.value) {
+    result.set(key, items.filter(item => item.status === statusFilter.value));
+  }
+  return result;
+});
+const orderMembers = computed(() => matching.value.get(selectedCategory.value) || []);
 function applyOrder(result: OrderResult) {
   rows.value = orderedItems(rows.value, result);
 }
 const categoryTabs = computed(() => [
-  { value: '', label: '全部', count: grouped.value.get('')!.length },
+  { value: '', label: '全部', count: matching.value.get('')!.length },
   ...categories.filter(key => grouped.value.has(key)).map(value => ({
-    value, label: categoryLabels[categories.indexOf(value)], count: grouped.value.get(value)!.length,
+    value, label: categoryLabels[categories.indexOf(value)], count: matching.value.get(value)!.length,
   })),
 ]);
 watch(categoryTabs, tabs => {
@@ -88,6 +100,11 @@ function selectCategory(index: number) {
 function toggleExpired() {
   includeExpired.value = !includeExpired.value;
 }
+function toggleStatus(code: string) {
+  if (pager.value?.ignoreClick()) return;
+  statusFilter.value = statusFilter.value === code ? '' : code;
+  limits.value = {};
+}
 // 预先挂载当前和相邻分类，回收远页时保留已展开的条数。
 watch([categoryTabs, categoryIndex], ([tabs, index], [, previous]) => {
   // 直接点远处的标签时，swiper 动画同样经过中间的分类。
@@ -99,11 +116,19 @@ watch([categoryTabs, categoryIndex], ([tabs, index], [, previous]) => {
 const listBlocks = useListBlocks();
 const categoryStats = computed(() => new Map(categoryTabs.value.slice(1).map(tab =>
   [tab.value, memberCategoryStats(grouped.value.get(tab.value)!)])));
-const memberPages = computed(() => categoryTabs.value.map(tab => ({
-  ...tab,
-  stats: tab.value ? categoryStats.value.get(tab.value) : stats.value,
-  blocks: listBlocks(grouped.value.get(tab.value)!, batch, tab.value, limits.value[tab.value] || 0),
-})));
+const memberPages = computed(() => categoryTabs.value.map(tab => {
+  const summary = tab.value ? categoryStats.value.get(tab.value) : stats.value;
+  return {
+    ...tab,
+    stats: summary,
+    statusCounts: [
+      { code: 'active', count: summary?.activeCount ?? '–' },
+      { code: 'expiring', count: summary?.expiringCount ?? '–' },
+      { code: 'renewing', count: summary?.renewingCount ?? '–' },
+    ],
+    blocks: listBlocks(matching.value.get(tab.value)!, batch, tab.value, limits.value[tab.value] || 0),
+  };
+}));
 function more(index: number) {
   const tab = memberPages.value[index];
   if (tab && limits.value[tab.value] < tab.count) limits.value[tab.value] += batch;
@@ -112,6 +137,7 @@ const scope = createRecordScope((clearData) => {
   orderOpen.value = false;
   if (clearData) {
     selectedCategory.value = '';
+    statusFilter.value = '';
     includeExpired.value = false;
     requestedEdit = '';
     requestedCreate = false;
@@ -189,7 +215,7 @@ function open(item = null) {
   if (pager.value?.ignoreClick()) return;
   openRecordEditor('/pages/member/edit', { id: item?.id, record: item });
 }
-const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(memberPages, categoryIndex, page => page.value);
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(memberPages, categoryIndex, page => statusFilter.value + ':' + page.value);
 </script>
 <template>
   <MobilePage paged>
@@ -221,22 +247,34 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
               <template #loading>
                 <view class="member-summary ui-row ui-gap-md">
                   <MetricCard label="当前月均" value="" loading />
-                  <MetricCard label="本月到期" value="" loading />
+                  <MetricCard label="本月到期 / 续费" value="" loading />
                 </view>
               </template>
               <view class="member-summary ui-row ui-gap-md">
                 <MetricCard label="当前月均" :value="memberPage.stats ? '¥' + Number(memberPage.stats.monthlyAmount ?? 0).toFixed(2) : '—'" />
-                <MetricCard label="本月到期" :value="memberPage.stats?.expiringThisMonthCount ?? '—'" />
+                <MetricCard label="本月到期 / 续费" value="">
+                  <template #value>
+                    <text class="metric-number month-counts">
+                      <text class="month-count remaining-expiring" :class="themeClass('remaining-expiring')">{{ memberPage.stats?.expiringThisMonthCount ?? '—' }}</text>
+                      <text class="month-count month-divider" :class="themeClass('month-divider')"> / </text>
+                      <text class="month-count remaining-renewing" :class="themeClass('remaining-renewing')">{{ memberPage.stats?.renewingThisMonthCount ?? '—' }}</text>
+                    </text>
+                  </template>
+                </MetricCard>
               </view>
             </PageState>
             <view class="member-filter-options ui-row">
-              <view class="status-summary ui-row">
-                <text class="status-tag status-active" :class="themeClass('status-active')">生效中 {{ memberPage.stats?.activeCount ?? '—' }}</text>
-                <text class="status-tag status-expiring" :class="themeClass('status-expiring')">即将到期 {{ memberPage.stats?.expiringCount ?? '—' }}</text>
+              <view class="status-summary ui-row" role="group" aria-label="订阅状态筛选">
+                <button v-for="entry in memberPage.statusCounts" :key="entry.code" role="button" hover-class="none" class="status-button"
+                  :aria-label="statusLabels[entry.code] + ' ' + entry.count"
+                  :aria-pressed="statusFilter === entry.code" @click="toggleStatus(entry.code)">
+                  <text class="status-tag status-option" :class="['status-' + entry.code, themeClass('status-' + entry.code),
+                    statusFilter === entry.code ? (isDark ? 'status-selected-dark' : 'status-selected') : '']">{{ statusLabels[entry.code] }} {{ entry.count }}</text>
+                </button>
               </view>
               <MobileSwitch label="包含过期" aria-label="包含过期" :checked="includeExpired" @change="toggleExpired" />
             </view>
-            <PageState class="member-list" skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
+            <PageState class="member-list" skeleton="list" :show-refresh-indicator="false" :loading="loading" :error="error" :has-content="loaded" :empty="!memberPage.count" :empty-text="statusFilter ? '没有符合条件的订阅' : rows.length > 0 && !includeExpired ? '暂无生效中的会员' : '暂无会员'" @retry="load()">
               <template #loading>
                 <view v-if="!loaded" class="member-grid" role="status" aria-label="正在加载订阅">
                   <view v-for="n in 4" :key="n" class="member-card" :class="themeClass('member-card')" aria-hidden="true">
@@ -281,18 +319,18 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
                         </view>
                         <view class="member-state">
                           <view class="member-status-row">
-                            <text class="member-status" :class="['status-' + item.status, themeClass('status-' + item.status)]">{{ statusLabels[statusCodes.indexOf(item.status)] || item.status }}</text>
+                            <text class="member-status" :class="['status-' + item.status, themeClass('status-' + item.status)]">{{ statusLabels[item.status] || item.status }}</text>
                             <view v-if="item.isPinned === 1" role="img" aria-label="已固定到首页">
                               <AppIcon name="ant-design:pushpin-filled" :size="16" />
                             </view>
                           </view>
-                          <text v-if="item.autoRenew === 1" class="member-secondary" :class="themeClass('member-secondary')">自动续费</text>
+                          <text v-if="item.autoRenew === 1 && item.status === 'active'" class="member-secondary" :class="themeClass('member-secondary')">自动续费</text>
                         </view>
                       </view>
                       <view class="member-details">
                         <view class="expiry-row">
-                          <text class="member-secondary" :class="themeClass('member-secondary')">{{ item.billingCycle === 'lifetime' ? '终生有效' : item.expiryDate + ' 到期' }}</text>
-                          <text v-if="item.remainingDays != null && item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, themeClass('remaining-' + item.status)]">剩 {{ item.remainingDays }} 天</text>
+                          <text class="member-secondary" :class="themeClass('member-secondary')">{{ membershipDate(item) }}</text>
+                          <text v-if="item.remainingDays != null && item.status !== 'expired'" class="remaining-days" :class="['remaining-' + item.status, themeClass('remaining-' + item.status)]">{{ item.status === 'renewing' ? renewalCountdown(item.remainingDays) : '剩 ' + item.remainingDays + ' 天' }}</text>
                         </view>
                         <view class="member-price">
                           <text class="member-secondary cycle-price" :class="themeClass('member-secondary')">{{ item.billingCycle === 'lifetime' ? '一次性支付' : billingCycleFor(item.billingCycle)?.label || '月' }} ¥{{ Number(item.price || 0).toFixed(2) }}</text>
@@ -335,13 +373,23 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 @include type-utilities('body');
 
 .member-page { overflow: visible; }
-.member-filter-options { flex-wrap: wrap; justify-content: space-between; min-height: $space-controlMin; align-items: center; }
-.status-summary { flex-wrap: wrap; }
+.member-filter-options { flex-wrap: wrap; justify-content: flex-end; min-height: $space-controlMin; align-items: center; }
+.status-summary { flex-wrap: wrap; margin-right: auto; }
+.month-counts, .month-count { @include type-style('metric'); font-variant-numeric: tabular-nums; }
+.month-divider { color: $theme-text-secondary-light; }
+.month-divider-dark { color: $theme-text-secondary-dark; }
 .status-tag, .member-status { @include status-tag.base; }
+@include status-tag.filters;
 .member-status { padding: $space-tight $space-inline; white-space: nowrap; }
+@media (max-width: 374px) {
+  .member-filter-options, .status-summary { gap: $space-detail; }
+  .status-tag { padding: $space-tight $space-micro; }
+}
 .status-active { @include status-tag.positive($theme-navigation-light); }
 .status-active-dark { @include status-tag.ink(status-tag.$positive, $theme-navigation-dark); }
 .status-expiring { @include status-tag.warning($theme-navigation-light); }
+.status-renewing { background-color: rgba($theme-info-light, 0.12); color: $theme-info-light; }
+.status-renewing-dark { background-color: rgba($theme-info-dark, 0.12); color: $theme-info-dark; }
 .status-expired { color: $theme-text-secondary-light; background-color: $theme-page-light; }
 .status-expired-dark { color: $theme-text-secondary-dark; background-color: $theme-page-dark; }
 
@@ -389,6 +437,8 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 .remaining-days, .monthly-price { @include type-style('body-strong'); color: $theme-navigation-light; font-variant-numeric: tabular-nums; }
 .cycle-price, .monthly-price { max-width: 100%; text-align: right; @include wrap-long-text; }
 .primary-text-dark, .remaining-active-dark { color: $theme-navigation-dark; }
+.remaining-renewing { color: $theme-info-light; }
+.remaining-renewing-dark { color: $theme-info-dark; }
 .remaining-expiring { @include status-tag.ink(status-tag.$warning, $theme-navigation-light); }
 .status-expiring-dark, .remaining-expiring-dark { @include status-tag.ink(status-tag.$warning, $theme-navigation-dark); }
 

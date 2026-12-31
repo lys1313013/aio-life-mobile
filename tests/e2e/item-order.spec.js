@@ -35,7 +35,7 @@ async function setup(page, apiMock, [label, path, resource, query], count = 5, p
     'GET /api/sysDictType/getByDictType': ok(null),
     'GET /api/device/statistics': ok(deviceStatistics(rows)),
     'GET /api/wardrobe/categories': ok([{ id: '81', name: '上衣', children: [] }, { id: '82', name: '下装', children: [] }]),
-    'GET /api/membership/stats': ok({ activeCount: count, expiringCount: 0, expiredCount: 0, expiringThisMonthCount: 0, monthlyAmount: count }),
+    'GET /api/membership/stats': ok({ activeCount: count, expiringCount: 0, renewingCount: 0, expiredCount: 0, expiringThisMonthCount: 0, renewingThisMonthCount: 0, monthlyAmount: count }),
     ['GET /api' + query]: req => {
       if (label === '订阅') return ok(rows)
       if (label === '衣物') return ok(wardrobePage(rows, req))

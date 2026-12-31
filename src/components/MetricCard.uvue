@@ -12,10 +12,10 @@ defineProps<{ label: string; value: string | number; unit?: string; prominent?: 
           role="status" :aria-label="'正在加载' + label" aria-live="polite">
           <view class="metric-shimmer" :class="themeClass('metric-shimmer')" aria-hidden="true" />
         </view>
-        <template v-else>
+        <slot v-else name="value">
           <text :style="appTextColor()" class="metric-number" :class="{ 'metric-text': valueKind === 'text', 'metric-prominent': prominent }">{{ value }}</text>
           <text v-if="unit" :style="appTextColor()" class="metric-unit">{{ unit }}</text>
-        </template>
+        </slot>
       </view>
     </view>
     <slot name="action" />

@@ -283,8 +283,8 @@ test('切换终生订阅后保存并回显，切回年付恢复日期和月均',
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/membership/list': () => ok([member]),
-    'GET /api/membership/stats': () => ok({ activeCount: 1, expiringCount: 0, expiredCount: 0,
-      expiringThisMonthCount: 0, monthlyAmount: member.monthlyAmount }),
+    'GET /api/membership/stats': () => ok({ activeCount: 1, expiringCount: 0, renewingCount: 0, expiredCount: 0,
+      expiringThisMonthCount: 0, renewingThisMonthCount: 0, monthlyAmount: member.monthlyAmount }),
     'GET /api/membership/providers': ok([]),
     'PUT /api/membership': request => {
       const patch = request.postDataJSON();
