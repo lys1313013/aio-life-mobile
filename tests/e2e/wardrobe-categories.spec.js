@@ -54,7 +54,7 @@ test('公共分类已有子项时锁定父级，新建时允许选中名为「�
   const actualId = '900719925474099402'
   state.rows.push({ id: actualId, name: '无', parentId: null, icon: null, sortOrder: 15 })
   await page.goto('/#/pages/admin/wardrobe-categories')
-  await expect(page.locator('.navigation-title')).toHaveText('衣橱分类')
+  await expect(page.locator('.navigation-title')).toHaveText('衣橱公共分类')
   await button(page,'编辑上衣').click()
   await expect(button(page,'父分类')).toBeDisabled()
   await button(page,'取消').click()
