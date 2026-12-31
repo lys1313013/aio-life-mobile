@@ -4,7 +4,7 @@ import { useCollection } from '../src/pages/goods/services/wardrobe/outfit/colle
 import { useDetails, useEditor } from '../src/pages/goods/services/wardrobe/outfit/editor.ts'
 import { useGestures } from '../src/pages/goods/services/wardrobe/outfit/gestures.ts'
 import { arrange, crop, fit, scale } from '../src/pages/goods/services/wardrobe/outfit/layout.ts'
-import { classifier, payload, readLook } from '../src/pages/goods/services/wardrobe/outfit/model.ts'
+import { classifier, outfitOrderRow, payload, readLook } from '../src/pages/goods/services/wardrobe/outfit/model.ts'
 
 const categories = [
   { id: '5', name: '外套' },
@@ -58,6 +58,7 @@ function record(data, id = key) {
   return {
     ...data,
     id,
+    hasCustomOrder: false,
     version: 1,
     items: data.items.map(({ itemId, ...layouts }) => ({
       ...layouts,
@@ -443,6 +444,45 @@ test('已加载全部搭配时局部更新多场景，保留其他搭配共用�
   await shelf.remove(shelf.rows[0])
   assert.deepEqual(shelf.scenes, ['聚会'])
   assert.equal(reads, 1)
+})
+
+test('调整搭配只更新当前列表，保留翻页进度和选品，编辑后按服务端标记保留位置', async () => {
+  const items = [
+    { ...outfit(), name: null, scene: ['通勤'] },
+    { ...outfit('222'), name: '散步', scene: ['周末'] },
+    { ...outfit('333'), name: '春游', scene: ['出游'] },
+  ]
+  let reads = 0
+  const shelf = useCollection({
+    page: async ({ scene, page }) => {
+      reads++
+      const visible = scene ? items.filter(item => item.scene.includes(scene[0])) : items
+      return { items: visible.slice(page - 1, page), total: visible.length, scenes: page === 1 ? ['通勤', '周末', '出游'] : null }
+    },
+  }, 1)
+  shelf.filters.scene = ['通勤']
+  await shelf.load()
+  shelf.filters.scene = undefined
+  await shelf.load()
+  await shelf.load(2)
+  assert.equal(shelf.sceneRows('通勤')[0].id, key)
+  const [first, second] = shelf.rows
+  assert.equal(outfitOrderRow(first).name, rows[0].name)
+  assert.equal(first.name, '')
+  shelf.ordered([second, first])
+  assert.equal(shelf.sceneRows('通勤'), undefined)
+  assert.equal(shelf.page, 2)
+  assert.equal(shelf.hasMore, true)
+  assert.deepEqual(shelf.scenes, ['通勤', '周末', '出游'])
+  assert.deepEqual(shelf.rows[1].pieces, first.pieces)
+  await shelf.load(3)
+  shelf.saved({ ...items[0], name: '上班', hasCustomOrder: true, version: 2 })
+  assert.deepEqual(shelf.rows.map(row => row.name), ['散步', '上班', '春游'])
+  assert.deepEqual(shelf.scenes, ['通勤', '周末', '出游'])
+  shelf.saved({ ...items[2], name: '露营', version: 2 })
+  assert.deepEqual(shelf.rows.map(row => row.name), ['露营', '散步', '上班'])
+  assert.equal(shelf.total, 3)
+  assert.equal(reads, 4)
 })
 
 test('组合筛选只剔除失效选项，删除最后一个匹配项恢复全部', async () => {

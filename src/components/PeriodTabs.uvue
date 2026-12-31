@@ -4,6 +4,7 @@ import { isDark, themeClass } from '../services/theme.ts';
 import spacing from '../styles/spacing.json';
 
 const props = defineProps<{
+  label?: string;
   items: { key: string; label: string; ariaLabel?: string }[];
   value: string;
   disabled?: boolean;
@@ -27,7 +28,7 @@ function keydown(event, key: string) {
 </script>
 
 <template>
-  <view class="period-tabs" :class="themeClass('period-tabs')" role="group" aria-label="统计周期">
+  <view class="period-tabs" :class="themeClass('period-tabs')" role="group" :aria-label="label || '统计周期'">
     <view v-if="selected >= 0" class="segment-lens" :class="themeClass('segment-lens')" aria-hidden="true"
       :style="{ transform: 'translateX(' + selected * spacing.controlMin + 'px)' }" />
     <button v-for="item in items" :key="item.key" class="period-tab" hover-class="none" role="button"

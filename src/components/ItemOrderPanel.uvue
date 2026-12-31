@@ -33,7 +33,7 @@ const narrow = computed(() => viewport.value.windowWidth < spacing.tabBarTabletM
 const preview = shallowRef<OrderRow[] | null>(null)
 const items = computed(() => preview.value ?? props.rows)
 const selected = ref('')
-const supportsPin = computed(() => props.resource !== '/household/items')
+const supportsPin = computed(() => !['/household/items', '/wardrobe/outfits'].includes(props.resource))
 const pinnedCount = computed(() => items.value.filter(row => row.isPinned === 1).length)
 const groups = computed(() => {
   const split = pinnedCount.value
@@ -72,7 +72,7 @@ const hint = computed(() => {
     if (items.value[pinnedCount.value]?.id === selected.value) return '点按上箭头可固定到首页'
     if (items.value[pinnedCount.value - 1]?.id === selected.value) return '点按下箭头可取消固定'
   }
-  return '拖动排序或点按微调，自动保存'
+  return ''
 })
 const dropTop = computed(() => groupHeight + (targetPin.value ? target.value : target.value - pinnedCount.value + 1) * rowHeight)
 const blocked = computed(() => !!saving.value || !!props.loading)
@@ -284,7 +284,10 @@ function rowStyle(index: number) {
             'order-selected': selected === row.id }, themeClass({ 'order-selected': selected === row.id })]"
           :style="rowStyle(group.start + i)">
           <view class="order-artwork" :class="themeClass('order-artwork')" @click="toggle(row.id)">
-            <ItemOrderCover v-if="showCover(group.start + i)" :row="row" />
+            <template v-if="showCover(group.start + i)">
+              <slot v-if="$slots.cover" name="cover" :row="row" />
+              <ItemOrderCover v-else :row="row" />
+            </template>
           </view>
           <button class="order-label" hover-class="none" role="button" :aria-label="'微调顺序：' + row.name"
             :aria-expanded="selected === row.id" @click="toggle(row.id)">

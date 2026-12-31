@@ -2,7 +2,7 @@ import type { HouseholdItemVO, ItemMoveReq, MembershipVO } from './api-payload.t
 import { membershipDate } from './membership-status.ts'
 import { request } from './api.ts'
 
-export type OrderResource = '/device' | '/wardrobe/items' | '/membership' | '/household/items'
+export type OrderResource = '/device' | '/wardrobe/items' | '/wardrobe/outfits' | '/membership' | '/household/items'
 
 type Item = {
   id: string | null

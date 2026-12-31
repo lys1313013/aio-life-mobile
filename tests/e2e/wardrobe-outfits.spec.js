@@ -77,6 +77,7 @@ function describe(body, id, version) {
   return {
     ...body,
     id,
+    hasCustomOrder: false,
     version,
     items: body.items.map(({ itemId, ...rest }) => ({
       ...rest,
@@ -93,6 +94,7 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark', c
   )
   const state = {
     looks: [],
+    moves: [],
     writes: [],
     queries: [],
     failure: false,
@@ -134,6 +136,16 @@ async function setup(page, apiMock, width = 390, height = 844, theme = 'dark', c
         total: filtered.length,
         scenes: n === 1 ? [...new Set(selected.flatMap((row) => row.scene ?? []))] : null,
       })
+    },
+    'PUT /api/wardrobe/outfits/order': req => {
+      const move = req.postDataJSON()
+      state.moves.push(move)
+      if (state.failure) return fail('调整搭配失败')
+      const [source] = state.looks.splice(state.looks.findIndex(row => row.id === move.id), 1)
+      const target = state.looks.findIndex(row => row.id === move.targetId)
+      state.looks.splice(target + (move.after ? 1 : 0), 0, source)
+      state.looks.forEach(row => { row.hasCustomOrder = true })
+      return ok(state.looks.map(row => row.id))
     },
     'POST /api/wardrobe/outfits': (req) => {
       const data = req.postDataJSON()
@@ -652,16 +664,115 @@ test('衣物排序用缩略图辨认同名款式，区分固定分组和单行�
   expect(state.errors).toEqual([])
 })
 
+test('搭配排序可拖动和微调，未命名搭配显示选品，失败回退且不影响衣物', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 320, 720, 'dark')
+  state.looks = [
+    { ...seed(), name: '周末出游' },
+    { ...seed(), id: '900719925474099377', name: '通勤', scene: ['公司'] },
+    { ...seed(), id: copyId, name: null },
+  ]
+  state.looks[0].items[0].item = rows[9]
+  await button(page, '搭配').click()
+  const scenes = page.getByRole('group', { name: '场景筛选' })
+  await button(scenes, '聚会').click()
+  const adjust = button(page, '调整搭配顺序')
+  await adjust.click()
+  const panel = page.getByRole('dialog', { name: '调整搭配顺序' })
+  const names = panel.locator('.order-name')
+  await expect(names).toHaveText(['周末出游', '深蓝外套'])
+  await expect(panel.locator('.order-section')).toHaveCount(0)
+  await expect(panel.locator('.outfit-preview .outfit-picture')).toHaveCount(1)
+  await expect(panel.locator('.outfit-preview .outfit-fallback')).toHaveCount(1)
+  await expect(panel.locator('.outfit-preview .outfit-caption')).toHaveCount(0)
+  await shoot(page, 'order-phone')
+  const from = await stableBox(button(panel, '拖动排序：深蓝外套'))
+  const to = await stableBox(button(panel, '拖动排序：周末出游'))
+  const release = holdResponse(state, 'PUT /api/wardrobe/outfits/order')
+  try {
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 })
+    await expect(panel.locator('.order-dragging')).toHaveCount(1)
+    await page.mouse.up()
+    await expect(names).toHaveText(['深蓝外套', '周末出游'])
+    await expect(button(panel, '完成')).toBeDisabled()
+  } finally { release() }
+  await expect(button(panel, '完成')).toBeEnabled()
+  expect(state.moves).toEqual([{ id: copyId, targetId: lookId, after: false }])
+  await button(panel, '微调顺序：深蓝外套').click()
+  await expect(button(panel, '上移：深蓝外套')).toBeDisabled()
+  state.failure = true
+  await button(panel, '下移：深蓝外套').click()
+  await expect(page.getByText('调整搭配失败')).toBeVisible()
+  await expect(names).toHaveText(['深蓝外套', '周末出游'])
+  expect(state.moves[1]).toEqual({ id: copyId, targetId: lookId, after: true })
+  await button(panel, '完成').click()
+  await expect(panel).toHaveCount(0)
+  const cards = page.locator('.outfit-shelf .category-pager-active .open')
+  await expect(cards.first()).toHaveAttribute('aria-label', '打开搭配')
+  expect(state.queries.map(p => p.get('scene'))).toEqual([null, '聚会'])
+  await button(scenes, '全部').click()
+  await expect(cards).toHaveCount(3)
+  await expect(cards.first()).toHaveAttribute('aria-label', '打开搭配')
+  await button(page, '筛选').click()
+  const filter = page.getByRole('dialog', { name: '筛选' })
+  await button(filter, '喜爱度从高到低').click()
+  await button(filter, '确定').click()
+  await adjust.click()
+  await expect(page.getByText('请先在筛选中恢复默认排序')).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await button(page, '衣物').click()
+  await button(page, '调整衣物顺序').click()
+  await expect(page.getByRole('dialog', { name: '调整衣物顺序' }).locator('.order-name').first()).toHaveText(rows[0].name)
+  expect(state.errors).toEqual([])
+})
+
+test('搭配排序面板触底失败重试原页，跨页调整后再次进入保留顺序', async ({ page, apiMock }) => {
+  const state = await setup(page, apiMock, 768, 960, 'light')
+  state.looks = Array.from({ length: 21 }, (_, i) => ({
+    ...seed(), id: '9007199254740994' + String(i).padStart(2, '0'), name: '套装' + (i + 1),
+  }))
+  state.pagingError = true
+  await button(page, '搭配').click()
+  const panel = page.getByRole('dialog', { name: '调整搭配顺序' })
+  await button(page, '调整搭配顺序').click()
+  const names = panel.locator('.order-name')
+  await expect(names).toHaveCount(20)
+  await waitForMotion(page)
+  await panel.locator('.order-scroll').hover()
+  await page.mouse.wheel(0, 3200)
+  await expect(panel.getByText('读取下一页失败')).toBeVisible()
+  state.pagingError = false
+  await button(panel, '重试加载').click()
+  await expect(names).toHaveCount(21)
+  await button(panel, '微调顺序：套装21').click()
+  await button(panel, '上移：套装21').click()
+  await expect(names.nth(19)).toHaveText('套装21')
+  await expect(button(panel, '完成')).toBeEnabled()
+  await shoot(page, 'order-tablet')
+  expect(state.moves).toEqual([{ id: '900719925474099420', targetId: '900719925474099419', after: false }])
+  await button(panel, '完成').click()
+  await expect(panel).toHaveCount(0)
+  await button(page, '调整搭配顺序').click()
+  await expect(names.nth(19)).toHaveText('套装21')
+  expect(state.queries.map(p => p.get('page'))).toEqual(['1', '2', '2'])
+  expect(state.errors).toEqual([])
+})
+
 test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导航不显示清除筛选', async ({ page, apiMock }, info) => {
   const state = await setup(page, apiMock)
   state.looks = [seed()]
   const header = page.locator('.page-navigation')
+  const views = header.getByRole('group', { name: '衣橱视图' })
   async function expectHeader(outfits = false, wrapped = false) {
+    await expect(button(views, '衣物')).toHaveAttribute('aria-pressed', String(!outfits))
+    await expect(button(views, '搭配')).toHaveAttribute('aria-pressed', String(outfits))
     await expect(button(header, '清除筛选')).toHaveCount(0)
     await expect(header.locator('.navigation-title')).toHaveCount(0)
     await expect(page).not.toHaveTitle('衣橱')
     await expect(button(header, '调整衣物顺序')).toHaveCount(outfits ? 0 : 1)
-    const count = outfits ? 5 : 6
+    await expect(button(header, '调整搭配顺序')).toHaveCount(outfits ? 1 : 0)
+    const count = 6
     const first = header.locator('.navigation-row').getByRole('button')
     const second = header.locator('.navigation-actions-row').getByRole('button')
     await expect(first).toHaveCount(wrapped ? 1 : count)
@@ -686,7 +797,7 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导�
   await expectHeader()
   await waitForMotion(page)
   await page.screenshot({ path: info.outputPath('filtered-dark.png') })
-  // 衣物页多一个排序入口。六个按钮在临界宽度同排，再缩窄时操作区换行，搭配页仍为五个按钮。
+  // 衣物和搭配各有一个排序入口。六个按钮在临界宽度同排，再缩窄时操作区换行。
   await page.setViewportSize({ width: 2 * spacing.page + 6 * spacing.controlMin, height: 720 })
   await waitForMotion(page)
   await expectHeader()
@@ -696,19 +807,19 @@ test('切换衣物分类、搭配和搜索时不回填菜单标题，窄屏导�
   await button(header, '搭配').click()
   const scenes = page.getByRole('group', { name: '场景筛选' })
   await expect(button(scenes, '聚会')).toBeVisible()
-  await expectHeader(true)
+  await expectHeader(true, true)
   await button(scenes, '聚会').click()
   await expect(button(scenes, '聚会')).toHaveAttribute('aria-pressed', 'true')
-  await expectHeader(true)
+  await expectHeader(true, true)
   await button(header, '展开搜索').click()
   await expect(page.getByRole('searchbox', { name: '搜索搭配、场景或衣物' })).toBeVisible()
-  await expectHeader(true)
+  await expectHeader(true, true)
   await page.setViewportSize({ width: 1024, height: 768 })
   await button(header, '衣物').click()
   await expect(button(types, '上衣')).toHaveAttribute('aria-pressed', 'true')
   // 搜索收起后，浏览器可能自动将聚焦按钮的下缘滚入视口。此时切换栏内不能发生纵向滚动。
   await button(header, '衣物').evaluate(node => node.scrollIntoView({ block: 'end', inline: 'nearest' }))
-  expect(await header.locator('.wardrobe-switch').evaluate(node => node.scrollTop)).toBe(0)
+  expect(await views.evaluate(node => node.scrollTop)).toBe(0)
   await expectHeader()
   await button(types, '全部').click()
   await expect(button(types, '全部')).toHaveAttribute('aria-pressed', 'true')
@@ -796,6 +907,9 @@ test('搭配筛选重置可取消、改选、确认，取消季节和场景不�
   await expect(titles).toHaveText(['周末春装', '周末夏装'])
   const selected = ['春', '喜爱度从高到低']
   await button(page, '筛选').click()
+  const seasons = dialog.getByRole('group', { name: '搭配季节筛选' })
+  await expect(seasons.getByRole('button')).toHaveText(['春', '夏', '秋', '冬'])
+  await expect(seasons.locator('.category-tab-leading')).toHaveCount(4)
   for (const name of selected) await option(name).click()
   await option('确定').click()
   await expect(titles).toHaveText(['周末春装'])

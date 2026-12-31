@@ -3,12 +3,12 @@ import ItemOrderPanel from '../../components/ItemOrderPanel.uvue';
 import { orderedItems, orderRows, type OrderResult } from '../../services/item-order.ts';
 
 import type { ItemSort } from './services/item-sort.ts';
-import type { Filters, Look } from './services/wardrobe/outfit/model.ts';
+import { outfitOrderRow, type Filters, type Look } from './services/wardrobe/outfit/model.ts';
 import type { Start } from './services/wardrobe/outfit/editor.ts';
 import { openOutfit, outfitApi } from './services/wardrobe/outfit/api.ts';
 import { useCollection } from './services/wardrobe/outfit/collection.ts';
-import { ink, muted, paper, soft } from './services/wardrobe/outfit/palette.ts';
 import OutfitShelf from './OutfitShelf.uvue';
+import OutfitPreview from './OutfitPreview.uvue';
 import OutfitFilter from './OutfitFilter.uvue';
 import RowActionMenu from '../../components/RowActionMenu.uvue';
 import type { RowMenuTarget } from '../../services/row-action-menu.ts';
@@ -30,6 +30,7 @@ import { useWardrobeWindow } from './services/wardrobe/grid-window.ts';
 import CategoryPager from '../../components/CategoryPager.uvue';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import PagerTabs from '../../components/PagerTabs.uvue';
+import PeriodTabs from '../../components/PeriodTabs.uvue';
 import PageSearch from '../../components/PageSearch.uvue';
 import FilterTrigger from '../../components/FilterTrigger.uvue';
 import WardrobeCategoryPicker from './WardrobeCategoryPicker.uvue';
@@ -52,6 +53,10 @@ const searchOpen = ref(false);
 const { columns, width, placeholderCount } = useGoodsGrid();
 const cardWidth = computed(() => goodsCardWidth(columns.value));
 const { preview, backFromPhoto } = usePhotoPreview(() => pager.value?.ignoreClick());
+const viewOptions = [
+  { key: 'items', label: '衣物' },
+  { key: 'outfits', label: '搭配' },
+];
 const outfits = ref(false);
 const shelfView = ref(null);
 const shelf = useCollection({
@@ -113,6 +118,11 @@ function filterOutfits(values:Filters) {
 }
 const orderOpen = ref(false);
 const orderPanel = ref(null);
+const outfitOrderRows = computed(() => shelf.rows.map(outfitOrderRow));
+function applyOutfitOrder(result: OrderResult) {
+  shelf.ordered(orderedItems(shelf.rows, result));
+  outfitWrites++;
+}
 onBackPress(event => {
   if (event.from !== 'backbutton') return false;
   if (orderOpen.value) { orderPanel.value?.close(); return true; }
@@ -408,8 +418,9 @@ async function edit(row = null, photo?: Pick<PhotoPreview, 'originId' | 'locate'
   openRecordEditor('/pages/goods/wardrobe-edit', { id: row?.id, record: { fileId, transfer, loadCategories } });
 }
 function openOrder() {
-  if (sort.value) {
-    uni.showToast({ title: '请先在筛选中取消价格或喜爱度排序', icon: 'none' });
+  if (outfits.value ? shelf.filters.sort : sort.value) {
+    const title = outfits.value ? '请先在筛选中恢复默认排序' : '请先在筛选中取消价格或喜爱度排序';
+    uni.showToast({ title, icon: 'none' });
     return;
   }
   searchOpen.value = false;
@@ -420,25 +431,20 @@ function openOrder() {
   <MobilePage paged>
     <template #header>
       <PageSearch v-model="searchText" v-model:open="searchOpen" title="" :label="outfits?'搜索搭配、场景或衣物':'搜索衣物'" back
-        :actions-min-width="spacing.controlMin * (outfits ? 3 : 4)" @layout="measureView" @back="uni.navigateBack()">
+        :actions-min-width="spacing.controlMin * 4" @layout="measureView" @back="uni.navigateBack()">
         <template #actions>
-          <view class="wardrobe-switch" :style="{backgroundColor:soft}">
-            <button v-for="(label,index) in ['衣物','搭配']" :key="label" hover-class="none" role="button"
-              class="wardrobe-switch-btn" :aria-label="label" :aria-pressed="outfits===(index===1)" @click="switchView(index===1)">
-              <view class="switch-face" :style="{backgroundColor:outfits===(index===1)?paper:soft}">
-                <text class="switch-label" :style="{color:outfits===(index===1)?ink:muted}">{{label}}</text>
-              </view>
-            </button>
-          </view>
+          <PeriodTabs label="衣橱视图" :items="viewOptions" :value="outfits ? 'outfits' : 'items'"
+            @change="switchView($event === 'outfits')" />
         </template>
         <template #trailing-actions>
-          <MobileButton v-if="!outfits" navigation label="调整衣物顺序" icon="aio:list-check" variant="ghost"
-            :disabled="loading || loadingMore || !!activeState?.error || !activeState?.items.length" @click="openOrder" />
+          <MobileButton navigation :label="outfits ? '调整搭配顺序' : '调整衣物顺序'" icon="aio:list-check" variant="ghost"
+            :disabled="outfits ? shelf.pending || (!!shelf.failure && !shelf.appendFailure) || shelf.removing.length > 0 || shelf.total < 2
+              : loading || loadingMore || !!activeState?.error || !activeState?.items.length" @click="openOrder" />
           <FilterTrigger navigation label="筛选" :open="filtersOpen" :active="filtered" @click="openFilters" />
         </template>
       </PageSearch>
     </template>
-    <OutfitShelf v-if="outfits" ref="shelfView" :shelf="shelf" :action-id="actions?.row.id" :disabled="filtersOpen || !!actions" :expanded="searchOpen"
+    <OutfitShelf v-if="outfits" ref="shelfView" :shelf="shelf" :action-id="actions?.row.id" :disabled="orderOpen || filtersOpen || !!actions" :expanded="searchOpen"
       @dismiss="searchOpen=false" @open="compose({id:$event.id})" @more="actions=$event" />
     <view v-show="!outfits" class="wardrobe ui-page-body" @click="searchOpen = false" :class="themeClass('wardrobe')">
       <PagerTabs label="衣物类型筛选" id-prefix="wardrobe-type" item-class="wardrobe-type-tab" :items="typeTabs"
@@ -495,7 +501,12 @@ function openOrder() {
     </view>
     <template #fixed>
       <ModalMotion>
-        <ItemOrderPanel v-if="orderOpen" ref="orderPanel" label="调整衣物顺序" resource="/wardrobe/items"
+        <ItemOrderPanel v-if="orderOpen && outfits" ref="orderPanel" label="调整搭配顺序" resource="/wardrobe/outfits"
+          :rows="outfitOrderRows" :has-more="shelf.hasMore" :loading="shelf.pending" :error="shelf.failure"
+          :request-more="retry => retry ? shelf.retry() : shelf.more()" @ordered="applyOutfitOrder" @close="orderOpen = false">
+          <template #cover="{ row }"><OutfitPreview compact :look="row.look" /></template>
+        </ItemOrderPanel>
+        <ItemOrderPanel v-else-if="orderOpen" ref="orderPanel" label="调整衣物顺序" resource="/wardrobe/items"
           :rows="orderRows(activeState?.items || [], '/wardrobe/items', orderVisual)" :has-more="activeState?.hasMore" :loading="loadingMore" :error="activeState?.moreError" :request-more="retry => loadMore(activePage, retry)"
           @ordered="applyOrder" @close="orderOpen = false" />
       </ModalMotion>
@@ -516,26 +527,10 @@ function openOrder() {
   </MobilePage>
 </template>
 <style scoped lang="scss">
-@use '../../styles/platform' as *;
 @use './wardrobe-card';
 @use '../../styles/typography' as *;
 @use '../../styles/text-colors' as *;
 @use '../../styles/spacing.scss';
-@use '../../styles/spacing-tokens' as *;
-@use './outfit' as outfit;
-
-// 触控区比背景高，允许超出背景绘制，避免按钮聚焦时滚动切换栏。
-.wardrobe-switch {
-  @include outfit.line;
-  flex-shrink: 1;
-  min-width: 2 * $space-controlMin;
-  height: $space-compactRowMin + $space-detail;
-  border-radius: 12px;
-  overflow: visible;
-}
-.wardrobe-switch-btn { @include outfit.press { width:$space-controlMin + $space-inline; flex-shrink:1; padding:0 $space-micro; } }
-.switch-face { height:$space-compactRowMin; flex:1; align-items:center; justify-content:center; border-radius:10px; }
-.switch-label { @include outfit.label; }
 
 /* #ifdef WEB */
 // 只截取列表里已解码的实图。编辑页只提供坐标，加载占位与表单可以随时交替。

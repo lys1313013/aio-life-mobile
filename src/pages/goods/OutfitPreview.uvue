@@ -4,13 +4,13 @@ import { computed } from 'vue'
 import OutfitPhoto from './OutfitPhoto.uvue'
 import { active, pieceStyle } from './services/wardrobe/outfit/model.ts'
 import { soft } from './services/wardrobe/outfit/palette.ts'
-const props = defineProps<{ look: Look }>()
+const props = defineProps<{ look: Look; compact?: boolean }>()
 const field = computed(() => active(props.look))
 </script>
 <template>
   <view class="outfit-preview" :style="{backgroundColor:soft}">
     <view v-for="p in look.pieces" :key="p.item.id" class="outfit-mini" :style="pieceStyle(p[field])">
-      <OutfitPhoto queued :item="p.item" :layout="p[field]" :compact="p[field].w < 25" />
+      <OutfitPhoto queued :item="p.item" :layout="p[field]" :compact="compact || p[field].w < 25" />
     </view>
   </view>
 </template>
