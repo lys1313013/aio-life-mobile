@@ -8,12 +8,13 @@ import { bindHorizontalWheel, bindPagerMouseDrag } from '../services/pager-mouse
 type TabItem = {
   label: string; id?: string; value?: string; ariaLabel?: string; busy?: boolean;
   count?: number | string | null; selected?: boolean; caption?: string; icon?: string; color?: string;
+  leadingSrc?: string;
 };
 const props = defineProps<{
   label: string; idPrefix: string; items: TabItem[]; current?: number;
   motion?: { progress: number | null; slide?: { ms: number; curve: string } | null };
   disabled?: boolean; loading?: boolean; itemClass?: string; tabRole?: boolean;
-  inline?: boolean; equalWidth?: boolean; multiple?: boolean;
+  variant?: 'glass' | 'plain'; inline?: boolean; equalWidth?: boolean; multiple?: boolean;
 }>();
 const emit = defineEmits(['change']);
 const root = ref(null);
@@ -76,10 +77,10 @@ onUnmounted(() => release?.());
 </script>
 
 <template>
-  <view ref="root" class="pager-tabs" :class="{ 'pager-tabs-section': !inline }"
+  <view ref="root" class="pager-tabs" :class="{ 'pager-tabs-section': !inline, 'pager-tabs-plain': variant === 'plain' }"
     @touchstart="touchStart" @touchend="touchEnd" @touchcancel="touchCancel" @mousedown.stop @wheel.stop>
     <!-- 只在标签组件里读取进度，避免每帧重新渲染列表。长分类栏保留原生横向浏览。 -->
-    <CategoryTabs variant="glass" frameless center-active :track-text="!multiple" :multiple="multiple" :equal-width="equalWidth"
+    <CategoryTabs :variant="variant || 'glass'" frameless center-active :track-text="!multiple" :multiple="multiple" :equal-width="equalWidth"
       :items="items" :current="current" :progress="motion?.progress" :indicator-motion="motion?.slide"
       :disabled="disabled" :loading="loading" :scrollable="!fits" :tab-role="tabRole"
       :label="label" :id-prefix="idPrefix" :item-class="itemClass"
@@ -97,5 +98,6 @@ onUnmounted(() => release?.());
   margin-right: -$space-inline;
   overflow: visible;
 }
+.pager-tabs-plain { margin-left: 0; margin-right: 0; }
 .pager-tabs-section { margin-bottom: $space-section; }
 </style>

@@ -20,7 +20,7 @@ function controlPath(file, attribute, value, event = 'click') {
     for (const child of node.children || []) {
       if (child.type !== 1) continue;
       const path = [...parents, child];
-      if (child.props.some(p => p.name === attribute && p.value?.content === value)) matches.push(path);
+      if (attribute === 'tag' ? child.tag === value : child.props.some(p => p.name === attribute && p.value?.content === value)) matches.push(path);
       walk(child, path);
     }
   }
@@ -40,7 +40,7 @@ test('微信时迹分类的菜单删除按钮不依赖列表内的确认插槽',
 });
 
 for (const [file, attribute, value, event] of [
-  ['components/PagerTabs', 'variant', 'glass', 'change'],
+  ['components/PagerTabs', 'tag', 'CategoryTabs', 'change'],
   ['components/CategoryTabs', 'class', 'category-tab'],
   ['pages/goods/wardrobe-outfit', 'class', 'slot'],
   ['components/PhotoViewer', 'class', 'viewer-stage'],

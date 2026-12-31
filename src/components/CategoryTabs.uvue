@@ -8,7 +8,7 @@ import { useTabScrollMotion } from '../services/category-tab-motion.ts';
 import spacing from '../styles/spacing.json';
 import typography from '../styles/typography.json';
 const props = withDefaults(defineProps<{
-  items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'sidebar';
+  items: any[]; current?: number; multiple?: boolean; label?: string; variant?: 'underline' | 'solid' | 'soft' | 'glass' | 'plain' | 'sidebar';
   idPrefix: string; itemClass?: string;
   loading?: boolean; disabled?: boolean; tabRole?: boolean; scrollable?: boolean; equalWidth?: boolean; progress?: number | null;
   indicatorMotion?: { ms: number; curve: string } | null;
@@ -21,7 +21,7 @@ const tabRects = ref<Array<{ left: number; width: number }>>([]);
 let tabViewportWidth = 0;
 const glass = computed(() => props.variant === 'glass');
 const sidebar = computed(() => props.variant === 'sidebar');
-const detailed = computed(() => (glass.value || sidebar.value) && props.items.some(item => item.caption != null));
+const detailed = computed(() => (glass.value || props.variant === 'plain' || sidebar.value) && props.items.some(item => item.caption != null));
 const fixedGlass = computed(() => glass.value && !props.multiple && props.scrollable);
 const manualScroll = ref(false);
 function releaseAnchor() {
@@ -116,6 +116,13 @@ const indicator = computed(() => {
   const bounds = indicatorBounds.value;
   return bounds && stripStyle(bounds.left, bounds.width);
 });
+function detailTextState(index: number, caption = false) {
+  const selected = isSelected(index);
+  if (props.variant !== 'plain') return glassTextState(selected);
+  if (selected) return 'category-detail-selected';
+  if (caption) return isDark.value ? 'category-caption-muted-dark' : 'category-caption-muted';
+  return isDark.value ? 'category-detail-muted-dark' : 'category-detail-muted';
+}
 function glassTextState(selected: boolean) {
   if (selected) return isDark.value ? 'category-glass-selected-dark' : 'category-glass-selected';
   return isDark.value ? 'category-glass-muted-dark' : 'category-glass-muted';
@@ -198,7 +205,7 @@ defineExpose({ measure });
 onResize(measure);
 // 跟随玻璃片的文字独立绘制，按钮保持常规字重，切换时无需重新测量。
 watch(() => [props.variant, fixedGlass.value, props.loading, glass.value && !props.trackText ? props.current : null,
-  props.items.map(item => [item.label, item.count, item.caption, item.icon])], measure, { flush: 'post' });
+  props.items.map(item => [item.label, item.count, item.caption, item.icon, !!item.leadingSrc])], measure, { flush: 'post' });
 
 function isSelected(index: number) {
   return multiSelect.value ? !!props.items[index].selected : index === props.current;
@@ -251,7 +258,7 @@ onUnmounted(() => { disposed = true; });
         :style="{ height: sideHighlightHeight + 'px', top: (sideRow - sideHighlightHeight) / 2 + 'px', transform: 'translateY(' + highlightTop + 'px)' }" />
     </view>
   </scroll-view>
-  <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass, 'category-tabs-fixed': fixedGlass, 'category-tabs-detailed': detailed }">
+  <HorizontalScroll v-else class="category-tabs" :class="{ 'category-tabs-shadow': glass, 'category-tabs-fixed': fixedGlass, 'category-tabs-detailed': detailed, 'category-tabs-plain': variant === 'plain' }">
     <template #anchored>
       <!-- 长分类栏的玻璃底和投影固定在可视区域，只有文字和选中片随内容滚动。 -->
       <view v-if="fixedGlass && !frameless" class="category-glass-frame" :class="glassTint" aria-hidden="true" />
@@ -259,19 +266,22 @@ onUnmounted(() => { disposed = true; });
         :scroll-into-view="scrollAnchor" :scroll-with-animation="true" @touchstart="releaseAnchor" @mousedown="releaseAnchor" @wheel="releaseAnchor">
         <view class="category-tabs-track" :class="{ 'category-tabs-glass': glass, 'category-track-flush': fixedGlass, 'category-tabs-fill': equalWidth }" :role="tabRole ? 'tablist' : 'group'" :aria-label="label">
           <button hover-class="none" v-for="(item, index) in items" :id="idPrefix + '-' + index" :key="item.id ?? item.value ?? item.label"
-            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth, 'category-tab-next': !glass && !noGap && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"
+            class="category-tab" :class="[itemClass, 'category-tab-' + variant, { 'category-tab-equal': equalWidth,
+              'category-tab-compact': multiSelect && equalWidth && item.leadingSrc,
+              'category-tab-next': !glass && !noGap && index > 0, 'category-plain-next': variant === 'plain' && !noGap && index > 0, ['category-tab-' + variant + '-selected']: isSelected(index), ['category-tab-' + variant + '-selected-dark']: isSelected(index) && isDark }]"
             :role="tabRole ? 'tab' : 'button'" :aria-label="item.ariaLabel || item.label" :aria-pressed="tabRole ? undefined : isSelected(index)" :aria-selected="tabRole ? current === index : undefined"
             :aria-busy="item.busy" :aria-disabled="disabled" :disabled="disabled" :tabindex="disabled || (tabRole && current !== index) ? -1 : 0"
             @click="select(index)" @keydown="keydown($event, index)" @keydown.enter.prevent="select(index)" @keydown.space.prevent="select(index)">
             <view v-if="multiSelect && item.selected" class="category-glass-lens category-glass-choice" :class="{ 'category-glass-lens-dark': isDark }" aria-hidden="true" />
-            <view v-if="detailed" class="category-tab-details">
+            <view v-if="detailed" class="category-tab-details" :class="{ 'category-details-plain': variant === 'plain' }">
               <view class="category-tab-heading">
                 <CategoryIcon v-if="item.icon" optional :icon="item.icon" :color="item.color" :size="16" />
-                <text class="category-tab-name" :class="glassTextState(isSelected(index))">{{ item.label }}</text>
+                <text class="category-tab-name" :class="detailTextState(index)">{{ item.label }}</text>
               </view>
-              <text class="category-tab-caption" :class="glassTextState(isSelected(index))">{{ item.caption }}</text>
+              <text class="category-tab-caption" :class="detailTextState(index, true)">{{ item.caption }}</text>
             </view>
             <template v-else>
+              <image v-if="multiSelect && item.leadingSrc" class="category-tab-leading" :src="item.leadingSrc" mode="aspectFit" aria-hidden="true" />
               <!-- 首次测量前显示按钮原文，之后保留尺寸、点击和读屏语义。 -->
               <text class="category-tab-label" :class="[textState(index), { 'category-glass-label': glass, 'category-glass-sizer': textClips.length > 0 }]">{{ item.label }}</text>
               <text v-if="item.count != null" class="category-tab-count" :class="[textState(index), { 'category-glass-count': glass, 'category-glass-sizer': textClips.length > 0 }]"
@@ -318,6 +328,7 @@ onUnmounted(() => { disposed = true; });
 .category-tabs { height: $space-controlMin; }
 .category-tabs-shadow { height: $space-controlMin + 2 * $space-inline; }
 .category-tabs-detailed { height: type-line('body-strong') + type-line('caption') + 4 * $space-inline; }
+.category-tabs-plain { height: $space-controlMin + $space-section; }
 /* #endif */
 .category-tabs-track { @include intrinsic-width; flex-direction: row; position: relative; }
 /* #ifndef APP */
@@ -475,12 +486,28 @@ onUnmounted(() => { disposed = true; });
   .category-glass-label { @include type-style('label'); }
 }
 /* #endif */
+// 等宽多选在横屏操作行里最窄只有一个触控区，图文居中，不额外占用两侧内边距。
+.category-tab-compact { padding: 0; }
+.category-tab-leading { position: relative; flex-shrink: 0; width: 18px; height: 18px; margin-right: $space-fieldLabel; }
 .category-glass-muted { color: $theme-tab-label-light; }
 .category-glass-muted-dark { color: $theme-tab-label-dark; }
 .category-glass-selected, .category-glass-selected-dark { font-weight: type-weight('strong'); }
 .category-glass-selected { color: $theme-tab-selected-light; }
 .category-glass-selected-dark { color: $theme-tab-selected-dark; }
 .category-tab-details { align-items: center; padding: $space-inline 0; }
+.category-tab-plain {
+  min-height: $space-controlMin + $space-section;
+  padding: $space-detail $space-detail $space-inline;
+  border-radius: 0;
+  text-align: left;
+}
+.category-plain-next { margin-left: $space-section; }
+.category-details-plain { align-items: flex-start; padding: 0; }
+.category-detail-muted { color: #52525b; }
+.category-detail-muted-dark { color: #b4b4bd; }
+.category-caption-muted { color: #71717a; }
+.category-caption-muted-dark { color: #8b8f99; }
+.category-detail-selected { color: #4e7ee3; }
 .category-tab-heading { flex-direction: row; align-items: center; gap: $space-detail; }
 .category-tab-name { @include type-style('body-strong'); white-space: nowrap; }
 .category-tab-caption { @include type-style('caption'); white-space: nowrap; }

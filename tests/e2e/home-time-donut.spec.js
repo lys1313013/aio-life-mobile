@@ -193,6 +193,12 @@ test.describe('高像素密度屏幕', () => {
     await expect(active.locator('.donut-label-duration')).toHaveText(['4h8m', '1h41m', '1h10m', '59m', '47m']);
     await expect(active.locator('.record-clock').first()).toHaveText('15:58~16:44');
     await expect(active.locator('.record-duration').first()).toHaveText('47m');
+    for (const { name, color } of categories) {
+      const row = active.getByRole('button', { name });
+      const rgb = color.match(/[a-f0-9]{2}/gi).map(pair => parseInt(pair, 16));
+      await expect(row.locator('.record-clock')).toHaveCSS('color', `rgb(${rgb.join(', ')})`);
+      await expect(row.locator('.record-duration')).toHaveCSS('color', `rgb(${rgb.join(', ')})`);
+    }
     await expectRingPixels(page.locator(surfaceSelector), categories);
     await expectRingAligned(page);
     await card.screenshot({ path: info.outputPath('time-five-colors.png') });

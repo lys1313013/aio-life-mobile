@@ -885,7 +885,7 @@ function closeSelection() {
               <AppIcon name="ant-design:plus-outlined" :size="20" :color="themePalette().accentColor" />
             </button>
           </view>
-          <PagerTabs v-if="exerciseGroups.length" inline class="exercise-tab-scroll" label="运动分组"
+          <PagerTabs v-if="exerciseGroups.length" variant="plain" inline class="exercise-tab-scroll" label="运动分组"
             id-prefix="time-exercise-tab" item-class="exercise-tab" :items="exerciseTabs" :current="activeExerciseTabIndex"
             :disabled="saving || deleting" @change="selectedExerciseTypeId = exerciseTabs[$event].id" />
           <view v-if="activeExerciseGroup" class="exercise-set-grid">

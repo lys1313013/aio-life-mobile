@@ -1296,15 +1296,17 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await waitForMotion(page);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    const lens = strip.locator('.category-glass-overlay .category-glass-lens');
+    await expect(strip.locator('.category-glass-lens')).toHaveCount(0);
     async function expectSelection(tab) {
       await expect(tab).toHaveAttribute('aria-pressed', 'true');
-      await expect.poll(async () => {
-        const target = await tab.boundingBox();
-        const selected = await lens.boundingBox();
-        return Math.max(Math.abs(selected.x - target.x - spacing.detail),
-          Math.abs(selected.width - target.width + 2 * spacing.detail));
-      }).toBeLessThan(1);
+      await expect(tab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      const caption = tab.locator('.category-tab-caption');
+      await expect(tab.locator('.category-tab-name')).toHaveCSS('color', 'rgb(78, 126, 227)');
+      await expect(caption).toHaveCSS('color', 'rgb(78, 126, 227)');
+      const heading = await tab.locator('.category-tab-heading').boundingBox();
+      const summary = await caption.boundingBox();
+      expect(Math.abs(heading.x - summary.x)).toBeLessThan(1);
+      expect(summary.y).toBeGreaterThanOrEqual(heading.y + heading.height);
     }
     await expectSelection(tabs.first());
     async function swipe(forward) {
