@@ -30,9 +30,13 @@ test('顶部导航和编辑页使用自绘搜索、通用编辑、调整顺序�
       } else if (navigation && (['AppIcon', 'FilterTrigger'].includes(node.tag) || attrs.icon)) {
         const location = `${file}:${node.loc.start.line}`;
         assert.ok(attrs.navigation, `${location} 缺少 navigation`);
+        // 衣橱按当前视图切换按钮名称，两个分支都必须是排序操作。
+        const conditional = attrs.label?.match?.(/^\w+\s*\?\s*'([^']+)'\s*:\s*'([^']+)'$/);
+        const labels = conditional ? conditional.slice(1) : [attrs.label];
+        const isOrder = labels.every(label => /^调整.+顺序$/.test(label) || label === '排序设置');
         for (const name of String(attrs.icon || attrs.name).match(/[\w-]+:[\w-]+/g) || []) {
           assert.notEqual(name, 'lucide:search', location);
-          if (/^调整.+顺序$/.test(attrs.label) || attrs.label === '排序设置') assert.equal(name, 'aio:list-check', location);
+          if (isOrder) assert.equal(name, 'aio:list-check', location);
           else if (name === 'aio:edit-square') assert.equal(file, 'pages/goods/wardrobe-outfit.uvue', location);
           else if (name !== 'aio:search') assert.match(name, /^lucide:/, location);
           assert.match(icons[name]?.body || '', /stroke-width=/, `${location} ${name}`);
