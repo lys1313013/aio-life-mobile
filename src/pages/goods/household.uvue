@@ -28,7 +28,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { themeClass, themePalette } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
 import HouseholdCover from './HouseholdCover.uvue';
-import { householdVisual, householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
+import { householdTypeName, householdVisual, householdPage, householdTypes, householdPageSize, statuses, type HouseholdType, type Item } from './services/household.ts';
 const { preview, backFromPhoto } = usePhotoPreview();
 const orderOpen = ref(false);
 const orderPanel = ref(null);
@@ -65,7 +65,7 @@ const scope = createRecordScope(clear => {
   }
 });
 function label(id: string, fallback: string) {
-  return typesById.value.get(id)?.label || fallback;
+  return typesById.value.get(id)?.name || fallback;
 }
 function chooseType(id: string, nextStatus = status.value) {
   choosing.value = false;
@@ -192,7 +192,7 @@ const listBlocks = useListBlocks();
                 <button hover-class="none" role="button" class="supply-details ui-gap-sm" :aria-label="'编辑' + row.name" @click.stop="open(row)">
                   <view class="copy ui-gap-xs">
                     <text class="supply-title" :style="appTextColor()" :max-lines="2">{{ row.name }}</text>
-                    <text class="secondary" :class="themeClass('secondary')">{{ row.typeName || '未分类' }}</text>
+                    <text class="secondary" :class="themeClass('secondary')">{{ householdTypeName(typesById.get(row.typeId || ''), row.typeName) || '未分类' }}</text>
                     <text v-if="row.brand || row.spec || row.location" class="secondary details" :class="themeClass('secondary')" :max-lines="2">{{ [row.brand, row.spec, row.location].filter(Boolean).join(' · ') }}</text>
                     <text v-if="row.status < 2 && row.effectiveExpiryDate" class="secondary" :class="themeClass('secondary')">到期 {{ row.effectiveExpiryDate }}</text>
                     <text v-if="row.status === 1 && row.replacementDate" class="secondary" :class="themeClass('secondary')">建议更换 {{ row.replacementDate }}</text>

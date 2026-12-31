@@ -16,7 +16,7 @@ import { createRecordScope } from '../../services/records/page-scope.ts';
 import { session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 import HouseholdCategoryPicker from './HouseholdCategoryPicker.uvue';
-import { householdTypes, householdVisual, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
+import { householdTypeName, householdTypes, householdVisual, removeHousehold, saveHousehold, statuses, type HouseholdType, type Item } from './services/household.ts';
 const { backFromPhoto } = usePhotoPreview();
 
 const id = ref('');
@@ -27,7 +27,7 @@ const saving = ref(false), deleting = ref(false), uploading = ref(false);
 const busy = computed(() => saving.value || uploading.value || deleting.value);
 const formError = ref(''), loadError = ref('');
 const category = computed(() => types.value.find(type => type.id === form.value?.typeId));
-const categoryName = computed(() => form.value?.typeId ? category.value?.label || form.value.typeName || '已停用' : '未分类');
+const categoryName = computed(() => form.value?.typeId ? householdTypeName(category.value, form.value.typeName) || '已停用' : '未分类');
 const categoryVisual = computed(() => householdVisual(category.value));
 let source: ReturnType<typeof takeRecordEditorSource> = null;
 function clear() {

@@ -10,6 +10,11 @@ export type Item = HouseholdItemVO & { id: string };
 
 export type HouseholdType = { id: string; parentId?: string; name: string; label: string; icon?: string; color?: string };
 
+// 停用分类可能只在用品响应中保留「一级 / 二级」路径，正常分类优先取字典原名。
+export function householdTypeName(type?: HouseholdType, path?: string | null) {
+  return type?.name || path?.replace(/^.*? \/ /, '')
+}
+
 export function householdVisual(type?: HouseholdType) {
   const visual = type?.icon && catalog.icons[type.icon]
     ? normalizeMenuVisual({ icon: type.icon, iconColor: type.color })
