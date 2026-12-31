@@ -3,6 +3,7 @@ const { waitForMotion } = require('./support/motion');
 const { stableBox } = require('./support/geometry');
 const { pullDown } = require('./gestures');
 const spacing = require('../../src/styles/spacing.json');
+const { icons: catalog } = require('../../src/services/icons/catalog.generated.json');
 
 const ok = data => ({ json: { code: 0, message: null, data } });
 const failure = message => ({ json: { code: 1, message, data: null } });
@@ -16,36 +17,36 @@ const categoryURL = '/#/pages/records/categories?dictType=exercise_type';
 
 // 预设名称用于验证手机实际密度。排名、启用状态和使用偏好都是测试数据。
 const sports = [
-  ['走跑与户外', '#1890ff', '散步 健走 跑步 徒步 爬楼梯 爬坡 登山 攀岩',
-    'mdi:walk mdi:shoe-sneaker mdi:run mdi:hiking svg:uphill-walk svg:uphill-walk mdi:hiking mdi:hiking'],
-  ['骑行与有氧', '#13c2c2', '骑行 动感单车 游泳 跳绳 椭圆机 划船机',
-    'mdi:bike mdi:bike mdi:swim mdi:jump-rope svg:elliptical-trainer svg:seated-row'],
-  ['球类与飞盘', '#fa8c16', '羽毛球 乒乓球 网球 篮球 足球 排球 匹克球 台球 飞盘',
-    'mdi:badminton mdi:table-tennis mdi:tennis mdi:basketball mdi:soccer mdi:volleyball mdi:tennis mdi:target mdi:target'],
-  ['操课与舞蹈', '#eb2f96', '健身操 高强度间歇训练 舞蹈 广场舞',
-    'mdi:human-handsup mdi:lightning-bolt mdi:human-handsup mdi:human-handsup'],
-  ['传统健身与舒展', '#722ed1', '瑜伽 普拉提 八段锦 太极拳 热身 拉伸 整理放松',
-    'mdi:yoga mdi:yoga mdi:yoga mdi:yoga mdi:yoga mdi:human-handsup mdi:human-handsup'],
-  ['全身训练', '#f5222d', '力量训练 开合跳 波比跳 高抬腿 登山跑',
-    'mdi:weight-lifter mdi:human-handsup mdi:fire mdi:run mdi:run'],
-  ['胸部训练', '#2f54eb', '俯卧撑 杠铃卧推 哑铃卧推 蝴蝶机夹胸 双杠臂屈伸',
-    'svg:push-up svg:bench-press mdi:dumbbell svg:pec-deck mdi:arm-flex'],
-  ['背部训练', '#1890ff', '正握引体向上 反握引体向上 直臂下压 高位下拉 坐姿划船 杠铃划船 哑铃划船',
-    'svg:pull-up svg:chin-up svg:pull-up svg:lat-pulldown svg:seated-row svg:seated-row mdi:dumbbell'],
-  ['肩臂训练', '#fa8c16', '哑铃推举 哑铃侧平举 绳索面拉 杠铃弯举 哑铃弯举 绳索下压',
-    'svg:dumbbell-shoulder-press svg:dumbbell-lateral-raise svg:cable-face-pull svg:barbell-curl mdi:dumbbell svg:cable-triceps-pushdown'],
-  ['腿臀训练', '#52c41a', '深蹲 弓步蹲 马步 靠墙静蹲 腿举 腿屈伸 腿弯举 传统硬拉 罗马尼亚硬拉 臀推 臀桥 提踵',
-    'svg:leg-press svg:leg-press svg:leg-press svg:leg-press svg:leg-press svg:leg-extension svg:leg-curl mdi:weight-lifter svg:romanian-deadlift svg:hip-thrust svg:hip-thrust mdi:shoe-sneaker'],
-  ['腹部与核心', '#13c2c2', '核心训练 平板支撑 健腹轮 仰卧起坐 卷腹 反向屈腿卷腹 俄罗斯转体 仰卧举腿',
+  ['走跑与户外', '#1890ff', 'mdi:hiking', '散步 健走 跑步 徒步 爬楼梯 爬坡 登山 攀岩',
+    'mdi:walk svg:exercise-brisk-walk mdi:run mdi:hiking svg:uphill-walk svg:exercise-uphill-walk mdi:hiking svg:exercise-climbing'],
+  ['骑行与有氧', '#13c2c2', 'mdi:bike', '骑行 动感单车 游泳 跳绳 椭圆机 划船机',
+    'mdi:bike svg:exercise-spin-bike mdi:swim mdi:jump-rope svg:exercise-elliptical svg:exercise-rowing-machine'],
+  ['球类与飞盘', '#fa8c16', 'mdi:basketball', '羽毛球 乒乓球 网球 篮球 足球 排球 匹克球 台球 飞盘',
+    'mdi:badminton mdi:table-tennis mdi:tennis mdi:basketball mdi:soccer mdi:volleyball svg:exercise-pickleball mdi:billiards svg:exercise-flying-disc'],
+  ['操课与舞蹈', '#eb2f96', 'mdi:human-handsup', '健身操 高强度间歇训练 舞蹈 广场舞',
+    'mdi:human-handsup mdi:lightning-bolt mdi:human-handsup svg:exercise-fan-dance'],
+  ['传统健身与舒展', '#722ed1', 'mdi:yoga', '瑜伽 普拉提 八段锦 太极拳 热身 拉伸 整理放松',
+    'mdi:yoga svg:exercise-pilates svg:exercise-baduanjin svg:exercise-tai-chi mdi:yoga svg:exercise-side-stretch mdi:human-handsup'],
+  ['全身训练', '#f5222d', 'mdi:weight-lifter', '力量训练 开合跳 波比跳 高抬腿 登山跑',
+    'mdi:weight-lifter svg:exercise-jumping-jack svg:exercise-burpee svg:exercise-high-knees svg:exercise-mountain-climber'],
+  ['胸部训练', '#2f54eb', 'svg:exercise-chest', '俯卧撑 杠铃卧推 哑铃卧推 蝴蝶机夹胸 双杠臂屈伸',
+    'svg:push-up svg:bench-press svg:exercise-dumbbell-bench-press svg:pec-deck svg:exercise-parallel-bar-dip'],
+  ['背部训练', '#1890ff', 'svg:exercise-back', '正握引体向上 反握引体向上 直臂下压 高位下拉 坐姿划船 杠铃划船 哑铃划船',
+    'svg:pull-up svg:chin-up svg:exercise-straight-arm-pulldown svg:exercise-lat-pulldown svg:exercise-seated-row svg:exercise-barbell-row svg:exercise-dumbbell-row'],
+  ['肩臂训练', '#fa8c16', 'svg:exercise-flexed-arm', '哑铃推举 哑铃侧平举 绳索面拉 杠铃弯举 哑铃弯举 绳索下压',
+    'svg:dumbbell-shoulder-press svg:dumbbell-lateral-raise svg:exercise-cable-face-pull svg:barbell-curl mdi:dumbbell svg:exercise-triceps-pushdown'],
+  ['腿臀训练', '#52c41a', 'svg:exercise-legs', '深蹲 弓步蹲 马步 靠墙静蹲 腿举 腿屈伸 腿弯举 传统硬拉 罗马尼亚硬拉 臀推 臀桥 提踵',
+    'svg:exercise-squat svg:exercise-lunge svg:leg-press svg:exercise-wall-sit svg:exercise-leg-press svg:exercise-leg-extension svg:exercise-leg-curl svg:exercise-deadlift svg:romanian-deadlift svg:hip-thrust svg:exercise-glute-bridge svg:exercise-calf-raise'],
+  ['腹部与核心', '#13c2c2', 'svg:exercise-abs', '核心训练 平板支撑 健腹轮 仰卧起坐 卷腹 反向屈腿卷腹 俄罗斯转体 仰卧举腿',
     'svg:plank svg:plank svg:ab-wheel svg:sit-up svg:sit-up svg:reverse-crunch svg:sit-up svg:reverse-crunch'],
-  ['其他运动', '#722ed1', '拳击 轮滑 滑板 其他',
-    'mdi:boxing-glove mdi:roller-skate mdi:skateboarding mdi:star'],
+  ['其他运动', '#722ed1', 'mdi:star', '拳击 轮滑 滑板 其他',
+    'svg:exercise-boxing-glove mdi:roller-skate mdi:skateboarding mdi:star'],
 ];
 function fixture() {
   const roots = [], children = [];
-  for (const [i, [dictLabel, color, labels, icons]] of sports.entries()) {
+  for (const [i, [dictLabel, color, icon, labels, icons]] of sports.entries()) {
     const id = '901234567890123' + String(i).padStart(2, '0');
-    const root = { id, dictType: 'exercise_type', dictLabel, color, isEnabled: dictLabel === '背部训练' ? 0 : 1, preset: true, sortOrder: i * 10 };
+    const root = { id, dictType: 'exercise_type', dictLabel, color, icon, isEnabled: dictLabel === '背部训练' ? 0 : 1, preset: true, sortOrder: i * 10 };
     roots.push(root);
     const symbols = icons.split(' ');
     for (const [j, name] of labels.split(' ').entries()) {
@@ -155,6 +156,15 @@ for (const [width, height, colorScheme] of [[390, 844, 'dark'], [390, 844, 'ligh
         || tile.scrollHeight > tile.clientHeight + 1 || getComputedStyle(tile).backgroundColor === 'rgba(0, 0, 0, 0)';
     }).map(tile => tile.textContent), spacing.controlMin);
     expect(problems).toEqual([]);
+    // 爬坡与爬楼梯、深蹲与马步曾经共用图形。新旧图标都要按各自的分类配置显示。
+    for (const name of ['爬坡', '爬楼梯', '台球', '飞盘', '深蹲', '马步', '直臂下压']) {
+      const item = data.children.find(child => child.dictLabel === name);
+      const image = header(page, name).locator('.exercise-tile-art img');
+      await expect(image).toHaveJSProperty('complete', true);
+      expect(await image.evaluate(img => img.naturalWidth), name).toBeGreaterThan(0);
+      const svg = Buffer.from((await image.getAttribute('src')).split(',')[1], 'base64').toString();
+      expect(svg, name).toContain(catalog[item.icon].body.replaceAll('currentColor', item.color));
+    }
     // 已禁用的椭圆机也要留出完整名称，不能被状态图标挤成逐字换行。
     for (const name of ['爬楼梯', '动感单车', '椭圆机']) {
       const label = header(page, name).locator('.exercise-tile-name');

@@ -4,7 +4,7 @@ const { waitForMotion } = require('./support/motion');
 const { setup } = require('./qa-records-fixtures.js');
 const catalog = require('../../src/services/icons/business-icons.json');
 
-const names = ['svg:ab-wheel', 'svg:uphill-walk', 'mdi:hiking', 'svg:plank', 'svg:push-up', 'svg:sit-up', 'svg:pull-up', 'svg:chin-up', 'svg:bench-press', 'svg:barbell-curl', 'svg:reverse-crunch', 'mdi:swim'];
+const names = ['svg:ab-wheel', 'svg:exercise-uphill-walk', 'mdi:hiking', 'svg:plank', 'svg:push-up', 'svg:sit-up', 'svg:pull-up', 'svg:chin-up', 'svg:bench-press', 'svg:barbell-curl', 'svg:reverse-crunch', 'mdi:swim'];
 const labels = ['健腹轮', '爬坡', '登山', '平板支撑', '俯卧撑', '仰卧起坐', '引体向上', '反手引体向上', '卧推', '杠铃弯举', '反向卷腹', '游泳'];
 
 async function loadedImages(locator, count) {
@@ -64,7 +64,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '查看分类训练动作', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await loadedImages(page.locator('.exercise-tile .exercise-tile-art .category-icon-image img'), categories.length);
     await expect(page.locator('.exercise-tile .category-icon-dot')).toHaveCount(0);
-    for (const [label, icon] of [['爬坡', 'svg:uphill-walk'], ['登山', 'mdi:hiking']]) {
+    for (const [label, icon] of [['爬坡', 'svg:exercise-uphill-walk'], ['登山', 'mdi:hiking']]) {
       const row = page.locator('.exercise-tile').filter({ hasText: label });
       const src = await row.locator('.exercise-tile-art .category-icon-image img').getAttribute('src');
       expect(Buffer.from(src.split(',')[1], 'base64').toString()).toContain(catalog.icons[icon].body.replaceAll('currentColor', '#5b8ff9'));
@@ -86,6 +86,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(dialog.getByRole('button', { name: '选择图标 svg:ab-wheel', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(dialog.getByRole('button', { name: '选择图标 svg:uphill-walk', exact: true })).toBeVisible();
     await loadedImages(dialog.locator('.appearance-current .category-icon-image img'), 1);
+    const search = dialog.getByRole('textbox', { name: '搜索图标', exact: true });
+    await search.fill('爬坡');
+    await expect(dialog.getByRole('button', { name: '选择图标 svg:uphill-walk', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '选择图标 svg:exercise-uphill-walk', exact: true }).click();
+    await expect(dialog.locator('.appearance-name')).toHaveText('爬坡·斜坡行走');
+    await expectIcon(dialog.locator('.appearance-current img'), 'svg:exercise-uphill-walk', categories[0].color);
+    await search.fill('');
     await dialog.getByRole('button', { name: '清除图标', exact: true }).click();
     await expect(dialog.locator('.appearance-current')).toHaveText('无图标');
     // 个人分类可只设置颜色。清空图形后保留已选颜色的圆点。
