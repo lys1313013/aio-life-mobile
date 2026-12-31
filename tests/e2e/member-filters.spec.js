@@ -261,9 +261,9 @@ test('下拉刷新单一提示、包含过期与分类联动、保存后退回�
 
 const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(part => parseInt(part, 16)).join(', ') + ')';
 
-async function expectReadableCategories(cards, screenshot) {
-  // 光晕叠在表面色上，取分类文字左边空隙的实际像素测对比度。
-  const ratios = await cards.locator('.category-label').evaluateAll(async (labels, png) => {
+async function expectReadableDates(cards, screenshot) {
+  // 光晕叠在表面色上，取日期文字左边空隙的实际像素测对比度。
+  const ratios = await cards.locator('.expiry-row .member-secondary').evaluateAll(async (labels, png) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + png;
     await image.decode();
@@ -329,13 +329,14 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-loading.png`, fullPage: true });
     }, { pinned: [0, 1, 6] });
     await expect(firstCard.locator('.member-title')).toHaveCSS('color', rgb(palette.navigationColor));
-    await expect(firstCard.locator('.category-label')).toBeVisible();
+    await expect(activeCards.locator('.member-identity')).toHaveText(records.slice(0, 4).map(row => row.name));
     await checkOverview();
     await waitForMotion(page);
     expect(await layout()).toEqual(skeleton);
     for (const included of [false, true]) {
       if (included) await expiredSwitch(page).click();
       await expect(activeCards).toHaveCount(included ? 7 : 4);
+      if (included) await expect(activeCards.locator('.member-provider')).toHaveText([records[6].provider]);
       const pinnedCards = activeCards.filter({ has: page.getByRole('img', { name: '已固定到首页' }) });
       await expect(pinnedCards).toHaveCount(included ? 3 : 2);
       for (const card of await pinnedCards.all()) {
@@ -428,7 +429,7 @@ for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark']
       await expect(page.locator('.member-page-active').getByText('自动续费', { exact: true })).toBeVisible();
       await expect(page.locator('.member-page-active .monthly-price').filter({ hasText: '1150.00' })).toHaveCount(1);
       const screenshot = await page.screenshot({ path: `artifacts/member-filters/${width}-${theme}-${included ? 'included' : 'active'}.png`, fullPage: true });
-      if (!included) await expectReadableCategories(activeCards, screenshot);
+      if (!included) await expectReadableDates(activeCards, screenshot);
     }
     expect(errors).toEqual([]);
   });

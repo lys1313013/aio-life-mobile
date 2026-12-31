@@ -282,7 +282,6 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
                       <view class="skeleton-logo" :class="themeClass('skeleton')" />
                       <view class="member-identity">
                         <view class="skeleton-line skeleton-title" :class="themeClass('skeleton')" />
-                        <view class="skeleton-line skeleton-label" :class="themeClass('skeleton')" />
                       </view>
                       <view class="skeleton-line skeleton-status" :class="themeClass('skeleton')" />
                     </view>
@@ -311,11 +310,8 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
                           :name="item.providerName || item.provider || item.name" :size="spacing.controlMin" />
                         <view class="member-identity">
                           <text class="member-title" :class="themeClass('primary-text')" :max-lines="1">{{ item.name }}</text>
-                          <view class="member-tags">
-                            <text class="member-secondary category-label" :class="themeClass('member-secondary')">{{ categoryLabels[categories.indexOf(item.category)] || '其他' }}</text>
-                            <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()"
-                              class="member-secondary member-provider" :class="themeClass('member-secondary')" :max-lines="1">· {{ item.providerName || item.provider }}</text>
-                          </view>
+                          <text v-if="!item.providerIconKey && (item.providerName || item.provider) && (item.providerName || item.provider).trim() !== (item.name || '').trim()"
+                            class="member-secondary member-provider" :class="themeClass('member-secondary')" :max-lines="1">{{ item.providerName || item.provider }}</text>
                         </view>
                         <view class="member-state">
                           <view class="member-status-row">
@@ -423,9 +419,6 @@ const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePag
 .member-identity { flex: 1; min-width: 0; gap: $space-detail; }
 .member-title { @include type-style('title'); font-weight: type-weight('strong'); color: $theme-navigation-light; }
 .member-title, .member-provider { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-tags { flex-direction: row; align-items: center; gap: $space-detail; min-width: 0; }
-.category-label { flex-shrink: 0; }
-.member-provider { flex: 1; min-width: 0; }
 .member-state { align-self: flex-start; align-items: flex-end; flex-shrink: 0; gap: $space-detail; }
 .member-status-row { flex-direction: row; align-items: center; gap: $space-detail; }
 .member-details { flex-direction: row; justify-content: space-between; gap: $space-inline; }
