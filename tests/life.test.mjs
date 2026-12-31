@@ -174,6 +174,15 @@ test("个人和管理员分类都移出全部目录和搜索，保留原生映�
   assert.equal(visibleQuickLinks([{menuId:"1303",isEnabled:1,sortOrder:0}], catalog)[0].menuId, "1303");
 });
 
+test("会员平台继承系统管理菜单锁，不再提供独立菜单", () => {
+  const url = "/pages/admin/membership-providers";
+  const menus = [{ path: "/system", meta: { menuId: "1900" } }, { path: "/membership", meta: { menuId: "1703" } }];
+  assert.equal(nativeDestination("/system/membership-providers"), "");
+  assert.deepEqual(lockedMenuPaths(url, menus, ["1900"]), ["/system"]);
+  assert.deepEqual(lockedMenuPaths(url, menus, ["1703"]), []);
+  assert.deepEqual(lockedMenuPaths("/pages/member/index", menus, ["1900"]), []);
+});
+
 test("AI 接入和密钥从全部目录与搜索移除，保留原生路由、快捷导航和菜单锁", () => {
   const tools = item("2301", "/mcp/tools", "连接器（MCP）");
   const keys = item("2304", "/mcp/api-keys", "API Key 管理");

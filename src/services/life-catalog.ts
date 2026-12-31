@@ -7,9 +7,10 @@ export const adminCategoryPaths = {
   general: "/system",
   wardrobe: "/system/wardrobe-categories",
 };
-// 系统管理只提供六项公共分类的授权，不作为分类页跳转，也不能从管理目录中过滤整个分组。
+// 系统管理提供公共字典和会员平台的授权，不作为分类页跳转，也不能从管理目录中过滤整个分组。
 export const adminCategoryMenus = [adminCategoryPaths.time, adminCategoryPaths.wardrobe];
 export const adminDictionaryPage = "/pages/admin/index?kind=user-dict";
+export const adminProvidersPage = "/pages/admin/membership-providers";
 const nativePages = {
   "/profile/achievement": "/pages/records/achievement",
   "/record/daily-status": "/pages/daily-status/index",
@@ -76,7 +77,6 @@ const nativePages = {
   "/system/config": "/pages/admin/index?kind=config",
   "/system/wechat-bill-rules": "/pages/admin/wechat-bill-rules",
   [adminCategoryPaths.wardrobe]: "/pages/admin/wardrobe-categories",
-  "/system/membership-providers": "/pages/admin/membership-providers",
   "/system/bank-card-covers": "/pages/admin/bank-card-covers",
   "/system/storage": "/pages/admin/storage",
   "/system/operation-log": "/pages/admin/index?kind=operation",
@@ -125,9 +125,12 @@ const recordEditorMenus = {
 
 // 编辑/详情参数不改变所属菜单；kind、admin 等页面模式仍需精确匹配。
 export function matchesNativeMenu(url, path) {
-  const destination = path === adminCategoryPaths.general ? adminDictionaryPage : nativeDestination(path);
-  if (!destination) return false;
   const [page, query = ''] = url.split('?');
+  if (path === adminCategoryPaths.general) {
+    return page === adminProvidersPage || matchesMenuDestination(page, query, adminDictionaryPage);
+  }
+  const destination = nativeDestination(path);
+  if (!destination) return false;
   if (page === '/pages/records/ranking') {
     const kind = query.split('&').find(value => value.startsWith('kind='));
     return (kind === 'kind=read' || kind === 'kind=movie') && matchesNativeMenu('/pages/records/library?' + kind, path);

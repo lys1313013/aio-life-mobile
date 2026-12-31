@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import ModalMotion from "../../components/ModalMotion.uvue";
 import { usePageRefresh } from '../../services/page-refresh.ts'
-import { computed, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import PageSearch from '../../components/PageSearch.uvue';
-import FilterTrigger from '../../components/FilterTrigger.uvue';
-import FilterSheet from '../../components/FilterSheet.uvue';
+import PagerTabs from '../../components/PagerTabs.uvue';
+import CategoryPager from '../../components/CategoryPager.uvue';
+import { usePagerPanes } from '../../services/list-blocks.ts';
 import { appTextColor } from '../../services/app-layout.ts';
 import spacing from '../../styles/spacing.json';
 import MobilePage from '../../components/MobilePage.uvue';
@@ -23,24 +24,26 @@ import { restoreSession, session } from '../../services/session.ts';
 import { memberCategoryOptions } from '../../services/membership-provider.ts';
 import { listMembershipProviders, listMembershipIcons, saveMembershipProvider, deleteMembershipProvider } from './services/membership-providers.ts';
 const searchOpen = ref(false);
-const filtersOpen = ref(false);
 const modalMotion0 = ref<{ close: () => void } | null>(null);
 
-const rows = ref<any[]>([]), icons = ref<any[]>([]), keyword = ref(''), categoryFilter = ref('');
-const draftCategory = ref('');
-function openFilters() {
-  searchOpen.value = false;
-  draftCategory.value = categoryFilter.value;
-  filtersOpen.value = true;
-}
-function applyFilters() {
-  categoryFilter.value = draftCategory.value;
-  filtersOpen.value = false;
-}
+const rows = ref<any[]>([]), icons = ref<any[]>([]), keyword = ref('');
 const loading = ref(false), refreshing = ref(false), loaded = ref(false), error = ref('');
 const form = ref<any>(null), original = ref<any>(null), saving = ref(false), formError = ref('');
 const authorized = computed(() => !!session.token && !!session.user?.roles?.includes('admin'));
-const shown = computed(() => rows.value.filter(row => (!categoryFilter.value || row.category === categoryFilter.value) && (row.name + ' ' + row.code).toLowerCase().includes(keyword.value.trim().toLowerCase())).slice().sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
+const pager = ref(null);
+const categoryIndex = ref(0);
+const categoryMotion = reactive({ progress: null as number | null });
+const categories = [{ id: '', name: '全部' }, ...memberCategoryOptions];
+const categoryPages = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  const matches = (authorized.value ? rows.value : []).filter(row => (row.name + ' ' + row.code).toLowerCase().includes(query))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  return categories.map(({ id, name }) => ({
+    id, label: name, rows: id ? matches.filter(row => row.category === id) : matches,
+  }));
+});
+const categoryTabs = computed(() => categoryPages.value.map(({ id, label, rows }) => ({ id, label, count: rows.length })));
+const { panes, pagerItems, scroll: pagerScroll, settled: pagerSettled } = usePagerPanes(categoryPages, categoryIndex, page => page.id);
 let active = true, generation = 0, revision = 0, editorRevision = 0;
 function current(token, version) { return active && token === session.token && version === revision; }
 function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/profile/index' }) }); }
@@ -59,9 +62,9 @@ async function load(refresh = false) {
   finally { if (current(token, lifecycle) && version === generation) { loading.value = false; refreshing.value = false; } }
 }
 function open(row = null) {
-  if (!authorized.value || !loaded.value || loading.value || saving.value) return;
+  if (!authorized.value || !loaded.value || loading.value || saving.value || (row && pager.value?.ignoreClick())) return;
   original.value = row ? { ...row } : null;
-  form.value = row ? { ...row, sortOrder: String(row.sortOrder) } : { name: '', category: 'other', iconKey: null, sortOrder: '0', isEnabled: 1 };
+  form.value = row ? { ...row, sortOrder: String(row.sortOrder) } : { name: '', category: categories[categoryIndex.value].id || 'other', iconKey: null, sortOrder: '0', isEnabled: 1 };
   editorRevision++; formError.value = '';
 }
 function close() { if (!saving.value) { form.value = null; editorRevision++; } }
@@ -84,8 +87,8 @@ async function remove() {
     if (current(token, lifecycle) && editor === editorRevision) { rows.value = rows.value.filter(row => row.id !== id); form.value = null; }
   } finally { if (current(token, lifecycle) && editor === editorRevision) saving.value = false; }
 }
-function deactivate() { active = false; filtersOpen.value = false; revision++; generation++; editorRevision++; form.value = null; saving.value = false; loading.value = false; refreshing.value = false; }
-watch(() => session.token, () => { deactivate(); rows.value = []; icons.value = []; loaded.value = false; }, { flush: 'sync' });
+function deactivate() { active = false; revision++; generation++; editorRevision++; form.value = null; saving.value = false; loading.value = false; refreshing.value = false; }
+watch(() => session.token, () => { deactivate(); keyword.value = ''; categoryIndex.value = 0; rows.value = []; icons.value = []; loaded.value = false; }, { flush: 'sync' });
 const refreshOnShow = usePageRefresh(() => load(), { loading: () => loading.value, error: () => error.value, keys: () => ['system'] })
 onShow(() => { restoreSession(); active = true; if (!session.token) { uni.reLaunch({ url: '/pages/login/index' }); return; } refreshOnShow(); });
 onHide(deactivate);
@@ -93,41 +96,59 @@ onUnload(deactivate);
 </script>
 <template>
   <view class="provider-page" :class="themeClass('provider-page')">
-    <PageSearch title="会员平台" label="搜索平台" v-model="keyword" v-model:open="searchOpen" back
-      :enabled="authorized" :actions-min-width="authorized ? spacing.controlMin * 2 : 0" @back="back">
-      <template v-if="authorized" #trailing-actions>
-        <FilterTrigger navigation label="筛选会员平台" :open="filtersOpen" :active="!!categoryFilter" @click="openFilters" />
-        <MobileButton navigation label="新增会员平台" icon="lucide:plus" variant="ghost" :disabled="!loaded || loading || !!error || !!form" @click="open()" />
-      </template>
-    </PageSearch>
-    <FilterSheet :open="filtersOpen" @close="filtersOpen = false" @reset="draftCategory = ''" @apply="applyFilters">
-      <CategoryField label="分类" v-model="draftCategory" empty-label="全部分类" :options="memberCategoryOptions" />
-    </FilterSheet>
-    <MobilePage :refreshing="refreshing" @refresh="load(true)">
-      <view class="ui-page-body">
-        <PageState :loading="loading" :error="error" :empty="authorized && !shown.length" :has-content="loaded" empty-text="暂无会员平台" @retry="load()">
-          <template #loading>
-            <view class="provider-grid provider-loading" role="status" aria-label="正在加载会员平台">
-              <view v-for="n in 12" :key="n" class="provider-item" :class="themeClass('provider-item')">
-                <view class="provider-mark" :class="themeClass('provider-placeholder')" />
-                <view class="provider-info">
-                  <view class="provider-line" :class="themeClass('provider-placeholder')" />
-                  <view class="provider-line provider-line-short" :class="themeClass('provider-placeholder')" />
-                </view>
-              </view>
-            </view>
+    <MobilePage paged>
+      <template #header>
+        <PageSearch title="会员平台" label="搜索平台" v-model="keyword" v-model:open="searchOpen" back clearable
+          :enabled="authorized" :actions-min-width="authorized ? spacing.controlMin : 0" @layout="pager?.measure()" @back="back">
+          <template v-if="authorized" #trailing-actions>
+            <MobileButton navigation label="新增会员平台" icon="lucide:plus" variant="ghost" :disabled="!loaded || loading || !!error || !!form" @click="open()" />
           </template>
-          <view v-if="authorized" class="provider-grid">
-            <button hover-class="none" role="button" tabindex="0" v-for="row in shown" :key="row.id" class="provider-item" :class="themeClass('provider-item')" :aria-label="'编辑平台：' + row.name" :disabled="loading" @click="open(row)" @keydown.enter.prevent="open(row)" @keydown.space.prevent="open(row)">
-              <MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="36" />
-              <view class="provider-info"><text class="provider-name" :style="appTextColor()">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ memberCategoryOptions.find(option => option.id === row.category)?.name }} · {{ row.code }}</text></view>
-              <text v-if="row.isEnabled === 0" class="provider-meta provider-status" :class="themeClass(['provider-meta', 'provider-status'])">停用</text>
-            </button>
+        </PageSearch>
+      </template>
+      <view class="provider-content ui-page-body">
+        <PagerTabs v-if="authorized" label="会员平台分类" id-prefix="provider-category" :items="categoryTabs"
+          :current="categoryIndex" :motion="categoryMotion" :loading="!loaded" :disabled="!!form" @change="categoryIndex = $event" />
+        <CategoryPager ref="pager" windowed track-progress :disabled="!!form || !authorized"
+          :items="pagerItems" :current="categoryIndex" :refreshing="refreshing" :layout-key="searchOpen"
+          @gridscroll="pagerScroll" @settled="pagerSettled" @progress="categoryMotion.progress = $event"
+          @change="categoryIndex = $event" @refresh="load(true)">
+          <!-- #ifdef MP-WEIXIN -->
+          <view v-for="(pane, index) in panes" :key="pane.id + '-' + index" :slot="pane.slotName">
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <template #default="{ item: pane }">
+          <!-- #endif -->
+            <PageState v-if="pane.mounted" :loading="loading" :error="error" :has-content="loaded"
+              :empty="authorized && !pane.rows.length" :empty-text="keyword.trim() ? '没有匹配的会员平台' : '暂无会员平台'" @retry="load()">
+              <template #loading>
+                <view class="provider-grid provider-loading" role="status" aria-label="正在加载会员平台">
+                  <view v-for="n in 12" :key="n" class="provider-item" :class="themeClass('provider-item')">
+                    <view class="provider-mark" :class="themeClass('provider-placeholder')" />
+                    <view class="provider-info">
+                      <view class="provider-line" :class="themeClass('provider-placeholder')" />
+                      <view class="provider-line provider-line-short" :class="themeClass('provider-placeholder')" />
+                    </view>
+                  </view>
+                </view>
+              </template>
+              <view v-if="authorized && pane.rows.length" class="provider-grid">
+                <button hover-class="none" role="button" tabindex="0" v-for="row in pane.rows" :key="row.id" class="provider-item" :class="themeClass('provider-item')" :aria-label="'编辑平台：' + row.name" :disabled="loading" @click="open(row)" @keydown.enter.prevent="open(row)" @keydown.space.prevent="open(row)">
+                  <MembershipLogo :icon-key="row.iconKey" :category="row.category" :name="row.name" :size="36" />
+                  <view class="provider-info"><text class="provider-name" :style="appTextColor()">{{ row.name }}</text><text class="provider-meta" :class="themeClass('provider-meta')">{{ memberCategoryOptions.find(option => option.id === row.category)?.name }} · {{ row.code }}</text></view>
+                  <text v-if="row.isEnabled === 0" class="provider-meta provider-status" :class="themeClass(['provider-meta', 'provider-status'])">停用</text>
+                </button>
+              </view>
+            </PageState>
+          <!-- #ifndef MP-WEIXIN -->
+          </template>
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
           </view>
-        </PageState>
+          <!-- #endif -->
+        </CategoryPager>
       </view>
     </MobilePage>
-    <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="form" :label="original ? '编辑会员平台' : '新增会员平台'" :max-width="560" :busy="saving" @close="close">
+    <ModalMotion><AdaptiveModal ref="modalMotion0" v-if="authorized && form" :label="original ? '编辑会员平台' : '新增会员平台'" :max-width="560" :busy="saving" @close="close">
       <FormField required label="平台名称" display-label="名称" v-model="form.name" :disabled="saving" />
       <CategoryField required label="分类" v-model="form.category" :options="memberCategoryOptions" :disabled="saving" />
       <FormField label="图标" compact>
@@ -168,6 +189,7 @@ onUnload(deactivate);
 @use '../../styles/skeleton';
 .provider-page { height: 100%; min-height: 0; color: $theme-navigation-light; }
 .provider-page-dark { color: $theme-navigation-dark; }
+.provider-content { overflow: visible; }
 .provider-grid { flex-direction: row; flex-wrap: wrap; gap: $space-section; }
 .provider-item { display: flex; flex-direction: row; align-items: center; gap: $space-card; width: 100%; min-width: 0; min-height: $space-controlMin; margin: 0; padding: $space-card; box-sizing: border-box; @include button-background($theme-surface-light); color: $theme-navigation-light; border: 0; border-radius: 12px; text-align: left; }
 .provider-item-dark { @include button-background($theme-surface-dark); color: $theme-navigation-dark; }

@@ -1,7 +1,7 @@
 const { conversationApi } = require('./fixtures-messages');
 const { task, project } = require('./task-fixture');
 const { test, expect } = require('./support/test');
-const { stableBox } = require('./support/geometry');
+const { stableBox, expectSwipeEdges } = require('./support/geometry');
 const spacing = require('../../src/styles/spacing.json');
 const ok = data => ({ json: { code: 0, data } });
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
@@ -13,6 +13,15 @@ const scenarios = [
     }, request: 'GET /api/tasks/projects' },
   { name: 'MCP', route: 'mcp/index', tabs: '.group-tab', rows: '.tool-row', secondCount: 1,
     handlers: { 'GET /api/mcp/tools': ok([{ name: 'time_record_queryByDateRange', description: '模拟工具', inputSchema: { type: 'object', properties: {} } }, { name: 'goal_query', description: '模拟目标工具', inputSchema: { type: 'object', properties: {} } }]) }, request: 'GET /api/mcp/tools' },
+  { name: '会员平台', route: 'admin/membership-providers', tabs: '.pager-tabs .category-tab', rows: '.provider-item', secondCount: 1,
+    handlers: {
+      'GET /api/user/info': ok({ id: '1', nickname: '模拟管理员', roles: ['admin'] }),
+      'GET /api/system/membership-providers': ok([
+        { id: '11', name: '模拟会员平台', code: 'fixture_video', category: 'video', iconKey: null, isEnabled: 1, sortOrder: 0 },
+        { id: '12', name: '模拟 AI 平台', code: 'fixture_ai', category: 'AI', iconKey: null, isEnabled: 1, sortOrder: 1 },
+      ]),
+      'GET /api/membership/provider-icons': ok([]),
+    }, request: 'GET /api/system/membership-providers' },
   { name: '消息', route: 'messages/index', tabs: '.filter-tabs [role=tab]', rows: '.conversation', secondCount: 0,
     handlers: {
       ...conversationApi([{ id: '31', type: 1, senderId: '2', receiverId: '1', content: '模拟已读会话', isRead: true, createTime: '2026-10-01 12:00:00' }]),
@@ -69,7 +78,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     const progress = (bounds.x - (await stableBox(panes.first())).x) / bounds.width;
     await expect.poll(async () => (await lens.boundingBox()).x)
       .toBeCloseTo(start.x + (next.x + spacing.detail - start.x) * progress, 0);
-    await page.screenshot({ path: info.outputPath('dragging.png') });
+    const dragging = await page.screenshot({ path: info.outputPath('dragging.png') });
+    if (scenario.name === '会员平台' && width === 390) {
+      await expectSwipeEdges(active.locator('.provider-item').first(), dragging, spacing.inline);
+    }
     await page.mouse.up();
     await expect(page.locator(scenario.tabs).nth(1)).toHaveAttribute(scenario.name === '消息' ? 'aria-selected' : 'aria-pressed', 'true');
     await expect.poll(async () => (await lens.boundingBox()).x).toBeCloseTo(next.x + spacing.detail, 0);
@@ -78,6 +90,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
     const before = reads;
+    if (scenario.name === '会员平台' && width === 390) {
+      await page.mouse.move(bounds.x + bounds.width * .15, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y, { steps: 12 });
+      const reverse = await page.screenshot({ path: info.outputPath('dragging-back.png') });
+      await expectSwipeEdges(active.locator('.provider-item').first(), reverse, spacing.inline);
+      await page.mouse.up();
+      await expect(firstTab).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => Math.abs((await active.boundingBox()).x - bounds.x)).toBeLessThan(1);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
     await page.locator(scenario.tabs).first().click();
     await expect(active.locator(scenario.rows).first()).toBeVisible();
     await page.locator(scenario.tabs).nth(1).click();
@@ -120,6 +143,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) for
       await expect(active).toContainText('模拟生活计划');
       await page.getByRole('button', { name: '筛选与排序' }).click();
     } else if (scenario.name === 'MCP') await active.locator('.tool-row').click();
+    else if (scenario.name === '会员平台') await active.getByRole('button', { name: '编辑平台：模拟 AI 平台' }).click();
     if (scenario.name !== '消息') {
       await expect(page.getByRole('dialog')).toBeVisible();
       for (const [index, background] of tabBackgrounds.entries()) {

@@ -42,6 +42,8 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     },
     'GET /api/exerciseRecord/types': ok([exerciseRoot, exerciseChild]),
     'GET /api/userDictType/dictTypeEnum': ok(dictionaries.map(([value, , label]) => ({ value, label, maxLevel: grouped(value) ? 2 : 1 }))),
+    'GET /api/system/membership-providers': ok([{ id: '41', name: '模拟视频平台', code: 'mock_video', category: 'video', iconKey: null, isEnabled: 1, sortOrder: 0 }]),
+    'GET /api/membership/provider-icons': ok([]),
     'GET /api/system/wardrobe-categories': ok([{ id: '31', parentId: null, name: '模拟公共衣橱分类', sortOrder: 0 }]),
     'GET /api/userDictData/admin/query': request => {
       const dictType = new URL(request.url()).searchParams.get('dictType');
@@ -109,9 +111,9 @@ test('全部目录不重复展示个人和管理员分类，旧缓存也生效',
   await setup(page, apiMock);
   await page.goto('/#/pages/life/index');
   await expect(page.getByRole('button', { name: '时迹', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /通用分类|时迹分类|用户字典管理|衣橱分类/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /通用分类|时迹分类|用户字典管理|衣橱分类|会员平台/ })).toHaveCount(0);
 });
-test('我中管理员分类紧随个人分类，八项直达各自的公共分类', async ({ page, apiMock }, info) => {
+test('我中管理员分类紧随个人分类，九项直达各自的公共分类', async ({ page, apiMock }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await setup(page, apiMock);
@@ -122,7 +124,7 @@ test('我中管理员分类紧随个人分类，八项直达各自的公共分�
   await page.screenshot({ path: info.outputPath('admin-entry.png') });
   await button('分类管理（管理员）').click();
   await expect(page.locator('.navigation-title:visible')).toHaveText('分类管理（管理员）');
-  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类']);
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类', '会员平台']);
   await waitForMotion(page);
   await page.screenshot({ path: info.outputPath('admin-directory.png') });
   for (const [type, name] of dictionaries) {
@@ -135,6 +137,11 @@ test('我中管理员分类紧随个人分类，八项直达各自的公共分�
     await button('返回').click();
     await expect(page).toHaveURL('/#/pages/categories/directory?admin=1');
   }
+  await page.getByRole('group', { name: '物品' }).getByRole('button', { name: '会员平台', exact: true }).click();
+  await expect(page).toHaveURL('/#/pages/admin/membership-providers');
+  await expect(button('编辑平台：模拟视频平台')).toBeVisible();
+  await button('返回').click();
+  await expect(page).toHaveURL('/#/pages/categories/directory?admin=1');
   await button('衣橱分类').click();
   await expect(page.getByText('模拟公共衣橱分类', { exact: true })).toBeVisible();
   await button('返回').click();
@@ -151,7 +158,7 @@ for (const suffix of ['', '&dictType=unknown', '&dictType=constructor']) {
     });
     await page.goto('/#/pages/admin/index?kind=user-dict' + suffix);
     await expect(page).toHaveURL('/#/pages/categories/directory?admin=1');
-    await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类']);
+    await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类', '会员平台']);
     expect(requests).toEqual([]);
   });
 }
@@ -161,10 +168,10 @@ test('管理员目录按服务端授权显示，普通账号直达不能打开',
   await expect(page.getByRole('alert')).toContainText('当前账号没有管理员权限');
   await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
 });
-test('管理员仅有系统管理目录时显示六个公共字典分类', async ({ page, apiMock }) => {
+test('管理员仅有系统管理目录时显示六个公共字典分类和会员平台', async ({ page, apiMock }) => {
   await setup(page, apiMock, true, ok([{ id: '1900', path: '/system', meta: { menuId: '1900', title: '系统管理' } }]));
   await page.goto('/#/pages/categories/directory?admin=1');
-  await expect(page.locator('.directory-row[role="button"]')).toHaveText(dictionaries.map(([, name]) => name));
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText([...dictionaries.map(([, name]) => name), '会员平台']);
 });
 test('管理员仅有公共时迹权限时不补用户字典和衣橱', async ({ page, apiMock }) => {
   await setup(page, apiMock, true, ok([adminMenus[0]]));

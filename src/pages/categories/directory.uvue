@@ -7,7 +7,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import { fetchUser, request } from '../../services/api.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
-import { adminCategoryPaths, adminDictionaryPage, nativeDestination } from '../../services/life-catalog.ts';
+import { adminCategoryPaths, adminDictionaryPage, adminProvidersPage, nativeDestination } from '../../services/life-catalog.ts';
 import { menuVisualState } from '../../services/menu-visuals.ts';
 import { pushPage } from '../../services/page-push.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
@@ -36,6 +36,10 @@ const sections = computed(() => [
     dictionary('device_type', ['/record/device', '/my-hub/device'], 'lucide:monitor-smartphone'),
     dictionary('household_type', ['/household'], 'lucide:package'),
     { title: '衣橱分类', path: admin.value ? adminCategoryPaths.wardrobe : '/wardrobe', page: admin.value ? nativeDestination(adminCategoryPaths.wardrobe) : '/pages/goods/wardrobe-categories', visualPaths: ['/wardrobe'], icon: 'lucide-lab:coat-hanger' },
+    ...(admin.value ? [{
+      title: '会员平台', path: adminCategoryPaths.general, page: adminProvidersPage,
+      visualPaths: ['/membership'], icon: 'lucide:crown',
+    }] : []),
   ] },
 ]);
 const menus = ref<any[]>([]);

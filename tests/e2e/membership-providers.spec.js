@@ -6,7 +6,7 @@ const { dismissModal } = require('./modal');
 const { picker } = require('./qa-domains-ui');
 const { chooseCategory } = require('./support/category-field');
 const { setup, id } = require('./qa-records-fixtures');
-const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }, { menuId: 'platforms', path: '/system/membership-providers', title: '会员平台' }];
+const entries = [{ menuId: 'member', path: '/membership', title: '订阅' }];
 const providers = [{ id: '9007199254740993', name: '腾讯视频', code: 'tencent_video', category: 'video', iconKey: 'tencent_video', sortOrder: 0, isEnabled: 1 }, { id: '9007199254740994', name: '网易云音乐', code: 'netease_music', category: 'music', iconKey: 'netease_music', sortOrder: 1, isEnabled: 1 }, { id: '9007199254740995', name: 'Claude', code: 'claude', category: 'AI', iconKey: 'claude', sortOrder: 2, isEnabled: 1 }, { id: '195034', name: 'OpenCode Go', code: 'opencode_go', category: 'AI', iconKey: 'opencode_go', sortOrder: 3, isEnabled: 1 }];
 const toolOptions = [
   ['195049', 'typora', 'Typora'], ['195050', 'dida365', '滴答清单'],
@@ -133,13 +133,22 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '编辑平台：腾讯视频', exact: true })).toContainText('停用');
     await waitForMotion(page);
     await page.screenshot({ path: `artifacts/membership-providers/admin-list-${width}-${theme}.png` });
-    await page.getByRole('button', { name: '筛选会员平台' }).click();
-    await chooseCategory(page, '分类', '音乐');
-    const video = page.getByRole('button', { name: '编辑平台：腾讯视频' });
-    await expect(video).toHaveCount(1);
-    await page.getByRole('button', { name: '确定', exact: true }).click();
-    await expect(video).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '筛选会员平台' })).toHaveCount(0);
+    const tab = name => page.getByRole('group', { name: '会员平台分类' }).getByRole('button', { name, exact: true });
+    await expect(tab('全部')).toContainText('4');
+    await expect(tab('视频')).toContainText('0');
+    await expect(tab('购物')).toContainText('1');
+    await tab('音乐').click();
+    await expect(tab('音乐')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '编辑平台：腾讯视频' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '编辑平台：网易云音乐' })).toBeVisible();
+    await page.getByRole('button', { name: '展开搜索' }).click();
+    await page.getByRole('searchbox', { name: '搜索平台' }).fill('TENCENT');
+    await expect(tab('全部')).toContainText('1');
+    await expect(tab('音乐')).toContainText('0');
+    await expect(page.locator('.category-pager-active')).toContainText('没有匹配的会员平台');
+    await tab('购物').click();
+    await expect(page.getByRole('button', { name: '编辑平台：腾讯视频' })).toContainText('停用');
   });
 }
 
@@ -164,13 +173,18 @@ test('平台新增、删除失败保留弹窗并重试', async ({ page }) => {
   const state = await prepare(page);
   await page.route('**/api/user/info', route => route.fulfill({ json: { code: 0, data: { id: '6', nickname: '模拟管理员', roles: ['admin'] } } }));
   await page.goto('/#/pages/admin/membership-providers'); await page.reload();
+  const shopping = page.getByRole('group', { name: '会员平台分类' }).getByRole('button', { name: '购物' });
+  await shopping.click();
+  await expect(page.locator('.category-pager-active')).toContainText('暂无会员平台');
   await page.getByRole('button', { name: '新增会员平台', exact: true }).click();
+  await expect(page.getByRole('button', { name: '分类', exact: true })).toContainText('购物');
   await page.getByRole('textbox', { name: '平台名称', exact: true }).fill('模拟新增平台');
   await expect(page.getByRole('textbox', { name: '平台编码', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(state.writes.at(-1)).toMatchObject({ method: 'POST', body: { name: '模拟新增平台', iconKey: null, isEnabled: 1 } });
+  expect(state.writes.at(-1)).toMatchObject({ method: 'POST', body: { name: '模拟新增平台', category: 'shopping', iconKey: null, isEnabled: 1 } });
   expect(state.writes.at(-1).body).not.toHaveProperty('code');
+  await expect(shopping).toContainText('1');
   await page.getByRole('button', { name: '编辑平台：模拟新增平台', exact: true }).click();
   await page.getByRole('button', { name: '删除平台', exact: true }).click();
   state.fail = true;
@@ -185,6 +199,7 @@ test('平台新增、删除失败保留弹窗并重试', async ({ page }) => {
   state.fail = false;
   await confirm.click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(shopping).toContainText('0');
   expect(state.writes.filter(write => write.method === 'DELETE')).toMatchObject([deletion, deletion]);
   await expect(page.getByRole('button', { name: '编辑平台：模拟新增平台', exact: true })).toHaveCount(0);
 });
