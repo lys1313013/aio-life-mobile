@@ -7,7 +7,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import PageState from '../../components/PageState.uvue';
 import { fetchUser, request } from '../../services/api.ts';
 import { categoryTitles } from '../../services/category-titles.ts';
-import { adminCategoryPaths, adminDictionaryPage, adminProvidersPage, nativeDestination } from '../../services/life-catalog.ts';
+import { adminCategoryPath, adminDictionaryPage, adminProvidersPage, personalCategoryPath } from '../../services/life-catalog.ts';
 import { menuVisualState } from '../../services/menu-visuals.ts';
 import { pushPage } from '../../services/page-push.ts';
 import { usePageRefresh } from '../../services/page-refresh.ts';
@@ -17,14 +17,13 @@ import { themeClass } from '../../services/theme.ts';
 const admin = ref(false);
 onLoad(params => { admin.value = params?.admin === '1'; });
 function dictionary(type: keyof typeof categoryTitles, visualPaths: string[], icon: string) {
-  const path = admin.value ? adminCategoryPaths.general : '/my-hub/exercise/category-config';
-  const page = admin.value ? adminDictionaryPage + '&dictType=' + type : nativeDestination(path) + '?dictType=' + type;
+  const path = admin.value ? adminCategoryPath : personalCategoryPath;
+  const page = admin.value ? adminDictionaryPage + '&dictType=' + type : '/pages/records/categories?dictType=' + type;
   return { title: categoryTitles[type], path, page, visualPaths, icon };
 }
-const timePath = computed(() => admin.value ? adminCategoryPaths.time : '/time/my-categories');
 const sections = computed(() => [
   { title: '日常记录', entries: [
-    { title: '时迹分类', path: timePath.value, page: nativeDestination(timePath.value), visualPaths: ['/time/time-tracker', '/time/my-categories'], icon: 'mdi:clock-outline' },
+    { title: '时迹分类', path: admin.value ? adminCategoryPath : personalCategoryPath, page: admin.value ? '/pages/categories/index?admin=1' : '/pages/categories/index', visualPaths: ['/time/time-tracker', '/time/timeTracker'], icon: 'mdi:clock-outline' },
     dictionary('exercise_type', ['/record/exercise', '/my-hub/exercise'], 'mdi:run'),
   ] },
   { title: '财务', entries: [
@@ -35,9 +34,9 @@ const sections = computed(() => [
   { title: '物品', entries: [
     dictionary('device_type', ['/record/device', '/my-hub/device'], 'lucide:monitor-smartphone'),
     dictionary('household_type', ['/household'], 'lucide:package'),
-    { title: '衣橱分类', path: admin.value ? adminCategoryPaths.wardrobe : '/wardrobe', page: admin.value ? nativeDestination(adminCategoryPaths.wardrobe) : '/pages/goods/wardrobe-categories', visualPaths: ['/wardrobe'], icon: 'lucide-lab:coat-hanger' },
+    { title: '衣橱分类', path: admin.value ? adminCategoryPath : '/wardrobe', page: admin.value ? '/pages/admin/wardrobe-categories' : '/pages/goods/wardrobe-categories', visualPaths: ['/wardrobe'], icon: 'lucide-lab:coat-hanger' },
     ...(admin.value ? [{
-      title: '会员平台', path: adminCategoryPaths.general, page: adminProvidersPage,
+      title: '会员平台', path: adminCategoryPath, page: adminProvidersPage,
       visualPaths: ['/membership'], icon: 'lucide:crown',
     }] : []),
   ] },

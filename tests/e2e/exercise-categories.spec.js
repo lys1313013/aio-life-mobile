@@ -91,7 +91,7 @@ function fixture() {
 async function open(page, apiMock, data, handlers = {}) {
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'exercise-categories-fixture'));
   apiMock({
-    'GET /api/menu/all': ok([{ id: '1508', path: '/my-hub/exercise/category-config', meta: { title: '通用分类' } }]),
+    'GET /api/menu/all': ok([{ id: '2201', path: '/profile/category-management', meta: { menuId: '2201', title: '分类管理', hideInMenu: true } }]),
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),

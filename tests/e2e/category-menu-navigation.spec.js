@@ -11,18 +11,13 @@ const dictionaries = [
 const grouped = type => type === 'exercise_type' || type === 'household_type';
 const exerciseRoot = { id: '11', dictType: 'exercise_type', dictLabel: '走跑与户外', isEnabled: 1, sortOrder: 0 };
 const exerciseChild = { ...exerciseRoot, id: '12', parentId: exerciseRoot.id, dictLabel: '跑步' };
-const general = { id: '1508', name: 'exerciseCategoryConfig', path: '/my-hub/exercise/category-config', meta: { visibleClients: 3, title: '通用分类', icon: 'lucide:settings-2' } };
-const personal = { id: '1303', name: 'CategoryConfig', path: '/time/my-categories', meta: { visibleClients: 3, title: '时迹分类', icon: 'mdi:tag-multiple-outline' } };
-const adminMenus = [
-  ['1304', '/time/category-admin', '时迹分类'],
-  ['1913', '/system/wardrobe-categories', '衣橱分类'],
-].map(([id, path, title]) => ({ id, path, meta: { menuId: id, visibleClients: 3, title, hideInMenu: true } }));
+const categories = { id: '2201', path: '/profile/category-management', meta: { menuId: '2201', title: '分类管理', hideInMenu: true } };
 const tracker = { id: '1301', name: 'TimeTracker', path: '/time/time-tracker', meta: { visibleClients: 3, title: '时迹' } };
 function menus(admin = true) {
   return [
     { id: '1300', path: '/time', meta: { visibleClients: 3, title: '时间' }, children: [tracker] },
-    { id: '2201', path: '/profile/category-management', meta: { visibleClients: 3, title: '分类管理', hideInMenu: true }, children: [general, personal] },
-    ...(admin ? [{ id: '1900', path: '/system', meta: { visibleClients: 3, title: '系统管理' }, children: adminMenus }] : []),
+    categories,
+    ...(admin ? [{ id: '1900', path: '/system', meta: { menuId: '1900', title: '系统管理' } }] : []),
   ];
 }
 async function setup(page, apiMock, admin = true, menuHandler) {
@@ -32,10 +27,10 @@ async function setup(page, apiMock, admin = true, menuHandler) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/message/unread-count': ok({ count: 0 }),
     'GET /api/menu/all': menuHandler || ok(menus(admin)),
-    'GET /api/menu/visuals': ok({ menus: admin ? [...menus().filter(row => row.path === '/system'), ...adminMenus].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title })) : [], cards: {} }),
+    'GET /api/menu/visuals': ok({ menus: menus(admin).map(row => ({ menuId: row.id, path: row.path, title: row.meta.title })), cards: {} }),
     'GET /api/quick-nav/my': ok([]),
-    'GET /api/quick-nav/candidates': ok([general, personal, tracker, ...(admin ? adminMenus : [])].map(row => ({ menuId: row.id, path: row.path, title: row.meta.title }))),
-    'GET /api/menu/preferences': ok({ menus: menus(admin).map(group => ({ id: group.id, title: group.meta.title, children: group.children.map(row => ({ id: row.id, title: row.meta.title, children: [] })) })), hiddenMenuIds: [] }),
+    'GET /api/quick-nav/candidates': ok([{ menuId: tracker.id, path: tracker.path, title: tracker.meta.title }]),
+    'GET /api/menu/preferences': ok({ menus: [{ id: '1300', title: '时间', children: [{ id: tracker.id, title: tracker.meta.title, children: [] }] }], hiddenMenuIds: [] }),
     'GET /api/userDictType/getByDictType': request => {
       const type = new URL(request.url()).searchParams.get('dictType');
       return ok({ dictDetailList: type === 'exercise_type' ? [exerciseRoot, exerciseChild] : [] });
@@ -107,7 +102,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '编辑分类：模拟个人时迹分类', exact: true })).toBeVisible();
   });
 }
-test('全部目录不重复展示个人和管理员分类，旧缓存也生效', async ({ page, apiMock }) => {
+test('全部目录不重复展示个人和管理员分类，仅显示实际业务菜单', async ({ page, apiMock }) => {
   await setup(page, apiMock);
   await page.goto('/#/pages/life/index');
   await expect(page.getByRole('button', { name: '时迹', exact: true })).toBeVisible();
@@ -168,15 +163,15 @@ test('管理员目录按服务端授权显示，普通账号直达不能打开',
   await expect(page.getByRole('alert')).toContainText('当前账号没有管理员权限');
   await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
 });
-test('管理员仅有系统管理目录时显示六个公共字典分类和会员平台', async ({ page, apiMock }) => {
+test('管理员仅有系统管理目录时显示全部九项', async ({ page, apiMock }) => {
   await setup(page, apiMock, true, ok([{ id: '1900', path: '/system', meta: { menuId: '1900', title: '系统管理' } }]));
   await page.goto('/#/pages/categories/directory?admin=1');
-  await expect(page.locator('.directory-row[role="button"]')).toHaveText([...dictionaries.map(([, name]) => name), '会员平台']);
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name), '衣橱分类', '会员平台']);
 });
-test('管理员仅有公共时迹权限时不补用户字典和衣橱', async ({ page, apiMock }) => {
-  await setup(page, apiMock, true, ok([adminMenus[0]]));
+test('管理员缺少系统管理目录时不开放公共分类', async ({ page, apiMock }) => {
+  await setup(page, apiMock, true, ok([categories]));
   await page.goto('/#/pages/categories/directory?admin=1');
-  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类']);
+  await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
 });
 test('分类目录加载失败可重试且无授权菜单不补入口', async ({ page, apiMock }) => {
   let fail = true;
@@ -189,12 +184,12 @@ test('分类目录加载失败可重试且无授权菜单不补入口', async ({
   await expect(page.locator('.directory-row[role="button"]')).toHaveCount(0);
 });
 
-test('仅授权时迹时隐藏其他分组，无效分类链接回到目录', async ({ page, apiMock }) => {
-  await setup(page, apiMock, false, ok([personal]));
+test('仅有个人分类授权时提供七项，无效分类链接回到目录', async ({ page, apiMock }) => {
+  await setup(page, apiMock, false, ok([categories]));
   await page.goto('/#/pages/records/categories?dictType=unknown');
   await expect(page).toHaveURL('/#/pages/categories/directory');
-  await expect(page.locator('.directory-heading')).toHaveText(['日常记录']);
-  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类']);
+  await expect(page.locator('.directory-heading')).toHaveText(['日常记录', '财务', '物品']);
+  await expect(page.locator('.directory-row[role="button"]')).toHaveText(['时迹分类', ...dictionaries.map(([, name]) => name)]);
 });
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {

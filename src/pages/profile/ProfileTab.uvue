@@ -31,8 +31,8 @@ const { onTabScroll, onTabPull, tabContentStyle } = useTabBarScroll(tab)
 import { nextTick, computed, ref, watch } from 'vue'
 import PageHeader from '../../components/PageHeader.uvue'
 import { fetchUser, request } from '../../services/api.ts'
-import { adminCategoryPaths, MCP_TOOLS_MENU, nativeDestination } from '../../services/life-catalog.ts'
-import { menuVisuals, menuVisualState, normalizeMenuVisual } from '../../services/menu-visuals.ts'
+import { adminCategoryPath, mcpToolsPage, nativeDestination } from '../../services/life-catalog.ts'
+import { menuVisuals, menuVisualState } from '../../services/menu-visuals.ts'
 import { albumPath, champagneStar, useProfileBadges } from './profile-badges.ts'
 import { restoreSession, session } from '../../services/session.ts'
 import { rememberScanResult, clearScanResult } from '../../services/scan-camera.ts'
@@ -56,9 +56,6 @@ const achievement = computed(() => {
   }
 })
 
-// 固定入口只从菜单读取图标和颜色，不依赖用户的菜单配置。
-const aiVisual = computed(() => normalizeMenuVisual(menuVisualState.menus.find(item => item.path === MCP_TOOLS_MENU)))
-
 const stars = { light: champagneStar(false), dark: champagneStar(true) }
 const visible = ref(false)
 const { badges, locked: albumLocked, failed: badgeError, load: loadBadges, selected, openWorn,
@@ -73,7 +70,7 @@ const shortcutLinks = [
   { title: '菜单显示', path: 'preferences?section=menus', icon: 'lucide:list-checks', message: false },
 ]
 const showAdminCategories = computed(() => session.user?.roles?.includes('admin') &&
-  menuVisualState.menus.some(menu => Object.values(adminCategoryPaths).includes(menu.path) && !menuVisualState.bindingRequiredPaths.includes(menu.path)))
+  menuVisualState.menus.some(menu => menu.path === adminCategoryPath && !menuVisualState.bindingRequiredPaths.includes(menu.path)))
 const preferenceLinks = computed(() => [
   { title: '消息通知', path: 'notifications', icon: 'lucide:bell' },
   { title: '分类管理', path: '/pages/categories/directory', icon: 'lucide:settings-2' },
@@ -393,8 +390,8 @@ async function loadUnread() {
           <button hover-class="none" role="button" class="menu-row" aria-label="账号与安全" @click="openPage('account-security')">
             <AppIcon :appearance="layer.appearance" name="mdi:shield-account-outline" /><text class="menu-label" :class="themeClass('menu-label', layer.appearance)">账号与安全</text><AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>
-          <button hover-class="none" role="button" class="menu-row" aria-label="AI 接入" @click="openPage(nativeDestination(MCP_TOOLS_MENU))">
-            <AppIcon :appearance="layer.appearance" :name="aiVisual.icon" :color="aiVisual.iconColor" />
+          <button hover-class="none" role="button" class="menu-row" aria-label="AI 接入" @click="openPage(mcpToolsPage)">
+            <AppIcon :appearance="layer.appearance" name="carbon:cube" />
             <text class="menu-label" :class="themeClass('menu-label', layer.appearance)">AI 接入</text>
             <AppIcon :appearance="layer.appearance" name="ant-design:right-outlined" :size="16" />
           </button>

@@ -9,8 +9,9 @@ async function start(page,routeName,options={}){
  await page.addInitScript(()=>localStorage.removeItem('aio-life-mobile.access-token.v1'));
  await page.route('**/api/**',async route=>{const u=new URL(route.request().url()),p=u.pathname,m=route.request().method();state.requests.push({path:p,method:m});let data;
  if(p==='/api/auth/login')data={accessToken:'qa-domain-fixture'};
- if(p==='/api/quick-nav/candidates')data=entries.map(([r,path,title],i)=>({menuId:String(i+1),path,title,icon:'mdi:circle'}));
- if(p==='/api/menu/preferences')data={menus:[{id:'qa-finance',title:'财务',children:entries.slice(0,5).map((e,i)=>({id:String(i+1),title:e[2]}))},{id:'qa-coding',title:'编程看板',children:entries.slice(5,8).map((e,i)=>({id:String(i+6),title:e[2]}))},...entries.slice(8).map((e,i)=>({id:String(i+9),title:e[2]}))],hiddenMenuIds:[]};
+ const directory=entries.filter(([r])=>!['messages/index','mcp/index'].includes(r));
+ if(p==='/api/quick-nav/candidates')data=directory.map(([r,path,title],i)=>({menuId:String(i+1),path,title,icon:'mdi:circle'}));
+ if(p==='/api/menu/preferences')data={menus:[{id:'qa-finance',title:'财务',children:directory.slice(0,5).map((e,i)=>({id:String(i+1),title:e[2]}))},{id:'qa-coding',title:'编程看板',children:directory.slice(5,8).map((e,i)=>({id:String(i+6),title:e[2]}))},...directory.slice(8).map((e,i)=>({id:String(i+9),title:e[2]}))],hiddenMenuIds:[]};
  if(p==='/api/bill-import/wechat-rules')data=[];
  if(p==='/api/quick-nav/my')data=[];
  if(p==='/api/user/info')data={id:'1',nickname:'模拟用户',roles:['admin']};

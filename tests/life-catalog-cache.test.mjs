@@ -76,12 +76,12 @@ test('分类入口迁移后忽略未过期的旧导航缓存并重新请求', ()
   const currentKey = [...c.storage.keys()][0]
   const stored = c.storage.get(currentKey)
   c.storage.delete(currentKey)
-  c.storage.set('aio-life-mobile.life-catalog.v4', stored)
+  c.storage.set('aio-life-mobile.life-catalog.v9', stored)
   const restart = setup(c.storage)
   restart.session.token = c.session.token
   assert.equal(restart.readCachedLifeCatalog(), null)
   assert.equal(restart.lifeCatalogNeedsRefresh(), true)
-  const movedCatalog = [{ ...oldCatalog[0], title: '时迹分类', parentTitle: '系统管理' }]
+  const movedCatalog = catalog
   restart.cacheLifeCatalog(movedCatalog, restart.session.token)
   assert.deepEqual(restart.readCachedLifeCatalog(), movedCatalog)
   assert.equal(restart.lifeCatalogNeedsRefresh(), false)

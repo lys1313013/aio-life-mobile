@@ -14,11 +14,11 @@ async function setup(page) {
   if(path==='/api/notification/channels/wechat-mini')data=state.wechat;
   if(path==='/api/notification/home-cards')data=[];
   if(path==='/api/notification/preferences')data=[{bizType:'fixture-visible',visible:true,description:'通知事件',channels:[{channel:'EMAIL',isEnabled:1}]},{bizType:'fixture-hidden',visible:false,description:'隐藏事件',channels:[{channel:'STATION',isEnabled:1}]}];
-  if(path==='/api/api-key/list'){
-   if(!state.unlock)return route.fulfill({json:{code:2001,message:'需要二级密码验证',data:{menuPath:'/mcp/api-keys'}}});
+  if(path==='/api/anniversaryRecords'){
+   if(!state.unlock)return route.fulfill({json:{code:2001,message:'需要二级密码验证',data:{menuPath:'/record/anniversary'}}});
    data=[];
   }
-  if(path==='/api/auth/secondary-verify') {state.unlock=true;data={menuPath:'/mcp/api-keys'};}
+  if(path==='/api/auth/secondary-verify') {state.unlock=true;data={menuPath:'/record/anniversary'};}
   if(path==='/api/menu/preferences')data={menus:[{id:'root',title:'记录',children:[{id:'9223372036854775807',title:'笔记',children:[]}]}],hiddenMenuIds:[]};
   if(path==='/api/auth/change-password'){
    state.writes.push({path,body:route.request().postDataJSON()});
@@ -223,14 +223,14 @@ for (const entry of ['account-security', 'settings']) {
 }
 test('接口菜单锁解锁后重试一次，隐藏菜单保留长ID',async({page})=>{
  const state=await setup(page);
- await page.goto('/#/pages/mcp/api-keys');
- await expect(page).toHaveURL(/#\/pages\/mcp\/api-keys$/);
+ await page.goto('/#/pages/records/anniversary');
+ await expect(page).toHaveURL(/#\/pages\/records\/anniversary$/);
  const dialog=page.getByRole('dialog',{name:'解锁菜单',exact:true});
  await expect(dialog).toBeVisible();
  await dialog.locator('[aria-label="二级密码"] input').fill('001234');
  await dialog.getByRole('button',{name:'确认密码',exact:true}).click();
  await expect(dialog).toHaveCount(0);
- await expect(page.getByRole('button',{name:'创建 API Key',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'新增纪念日',exact:true})).toBeEnabled();
  expect(state.unlock).toBe(true);
  await page.goto('/#/pages/profile-settings/preferences?section=menus');
  await page.reload();
@@ -264,8 +264,8 @@ test('菜单锁使用完整字符串ID与二级密码',async({page})=>{
 
 test('离开锁定页面取消等待，返回不保留二级密码',async({page})=>{
  await setup(page);
- await page.goto('/#/pages/mcp/api-keys');
- await expect(page).toHaveURL(/#\/pages\/mcp\/api-keys$/);
+ await page.goto('/#/pages/records/anniversary');
+ await expect(page).toHaveURL(/#\/pages\/records\/anniversary$/);
  const dialog=page.getByRole('dialog',{name:'解锁菜单',exact:true});
  await expect(dialog).toBeVisible();
  await dialog.locator('[aria-label="二级密码"] input').fill('001234');

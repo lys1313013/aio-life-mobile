@@ -36,12 +36,12 @@ async function openTools(page, apiMock) {
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const copies = page => page.evaluate(() => window.promptCopies);
 
-for (const onlyTools of [false, true]) {
-  test(`我页默认提供 AI 接入和密钥管理，${onlyTools ? '仅配置连接器菜单' : '未配置任何菜单'}`, async ({ page, apiMock }) => {
+for (const hasQuery of [false, true]) {
+  test(`我页默认提供 AI 接入和密钥管理，${hasQuery ? '仅配置查询菜单' : '未配置任何菜单'}`, async ({ page, apiMock }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'profile-mcp-fixture'));
-    const menus = onlyTools
-      ? [{ menuId: '2301', path: '/mcp/tools', title: '连接器（MCP）', icon: 'carbon:cube', iconColor: '#447788' }]
+    const menus = hasQuery
+      ? [{ menuId: '2300', path: '/ai', title: '数据查询', icon: 'carbon:cube', iconColor: '#447788' }]
       : [];
     apiMock({
       'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),

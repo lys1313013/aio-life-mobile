@@ -17,8 +17,8 @@ const routes=[...pages.pages.map(p=>p.path),...(pages.subPackages||[]).flatMap(p
 const businessPaths=[
  '/','/workspace','/profile','/profile/achievement','/profile/category-management','/vben-admin/about',
  '/task/todo','/task/goal','/task-center/todo','/task-center/goal',
- '/time/time-tracker','/time/dashboard','/time/my-categories','/time/category-admin',
- '/record/daily-status','/record/exercise','/my-hub/exercise/category-config','/record/videoWatch','/record/movie','/record/read','/record/weread',
+ '/time/time-tracker','/time/dashboard',
+ '/record/daily-status','/record/exercise','/record/videoWatch','/record/movie','/record/read','/record/weread',
  '/record/think','/record/memo','/record/event-records','/record/milestone','/record/anniversary','/my-hub/honor','/my-hub/feedback',
  '/relationship/graph','/record/password','/password-manager','/coding/github','/coding/leetcode','/coding/csdn',
  '/finance/dashboard','/finance/income','/finance/expense','/finance/import','/finance/bank-cards',
@@ -27,7 +27,7 @@ const businessPaths=[
  '/config-management/sysDictType','/config-management/sysDictData','/system/user','/system/menu','/system/feedback','/system/config','/system/operation-log','/system/access-log',
  '/system/bank-card-covers','/system/storage',
 ]
-test('当前业务菜单均指向已注册原生页面',()=>{
+test('当前业务菜单和固定直达链接均指向已注册原生页面',()=>{
  assert.equal(nativeDestination('/analytics'), '')
  assert.equal(nativeDestination('/system/user-dict'), '')
  assert.equal(nativeDestination('/system'), '')

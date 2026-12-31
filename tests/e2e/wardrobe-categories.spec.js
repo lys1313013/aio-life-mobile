@@ -25,9 +25,9 @@ async function setup(page, apiMock, admin = true) {
     'GET /api/user/info': ok({ id: '1', accountUsername: 'fixture', nickname: '模拟管理员', roles: admin ? ['admin'] : ['user'] }),
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: admin ? [
-      { menuId: '1913', path, title: '衣橱分类', icon: 'ant-design:skin-outlined', iconColor: null },
+      { menuId: '1900', path: '/system', title: '系统管理' },
     ] : [], cards: {}, bindingRequiredPaths: [] }),
-    'GET /api/menu/all': ok(admin ? [{ id: '1913', path, meta: { menuId: '1913', title: '衣橱分类', hideInMenu: true } }] : []),
+    'GET /api/menu/all': ok(admin ? [{ id: '1900', path: '/system', meta: { menuId: '1900', title: '系统管理' } }] : []),
     ['GET /api' + path]: async () => {
       state.reads++
       const data = structuredClone(state.rows)

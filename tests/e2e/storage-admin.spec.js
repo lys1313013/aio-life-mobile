@@ -64,11 +64,10 @@ test('管理目录保留授权顺序与完整路径，搜索存储前缀后可�
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/menu/all': ok([
-      { path: '/config', meta: { title: '配置管理' }, children: [
-        { path: '/config-management/sysDictData', meta: { menuId: '1', title: '字典数据' } },
-      ] },
-      { path: '/system', meta: { title: '系统管理' }, children: [
-        { path: '/system/wardrobe-categories', meta: { menuId: '2', title: '专属分类入口' } },
+      { path: '/system', meta: { menuId: '1900', title: '系统管理' }, children: [
+        { path: '/config-management/sysDictType', meta: { menuId: '1801', title: '字典类型' } },
+        { path: '/config-management/sysDictData', meta: { menuId: '1802', title: '字典数据' } },
+        { path: '/system/scheduled-jobs', meta: { menuId: '2', title: '仅网页版入口' } },
         { path: '/system/storage', meta: { menuId: '3', title: '对象存储', icon: 'lucide:folder' } },
         { path: '/system/user', meta: { menuId: '4', title: '用户中心', hideInMenu: true } },
         { path: '/system/menu', meta: { menuId: '5', title: '菜单管理' } },
@@ -82,8 +81,10 @@ test('管理目录保留授权顺序与完整路径，搜索存储前缀后可�
   });
   await page.goto('/#/pages/admin/directory');
   const group = title => page.getByRole('group', { name: title, exact: true }).getByRole('button');
-  await expect(group('配置管理')).toHaveText(['字典数据']);
-  await expect(group('系统管理')).toHaveText(['对象存储', '菜单管理']);
+  await expect(page.getByRole('group', { name: '配置管理', exact: true })).toHaveCount(0);
+  await expect(button('系统管理 / 字典类型')).toBeVisible();
+  await expect(button('系统管理 / 字典数据')).toBeVisible();
+  await expect(group('系统管理')).toHaveText(['字典类型', '字典数据', '对象存储', '菜单管理']);
   await button('系统管理 / 对象存储').click();
   const search = page.getByRole('searchbox', { name: '路径前缀', exact: true });
   await expect(button('打开目录 images/')).toBeVisible();

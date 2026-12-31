@@ -30,10 +30,7 @@ async function setup(page, apiMock, handlers) {
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/message/unread-count': ok({ count: 0 }),
     'GET /api/menu/all': ok([
-      { id: '2201', path: '/profile/category-management', children: [
-        { id: '1508', path: '/my-hub/exercise/category-config', meta: { icon: 'lucide:settings-2' } },
-        { id: '1303', path: '/time/my-categories', meta: { icon: 'mdi:tag-multiple-outline' } },
-      ] },
+      { id: '2201', path: '/profile/category-management', meta: { title: '分类管理', menuId: '2201', hideInMenu: true } },
       { id: '1700', path: '/goods', children: [{ id: '1702', path: '/wardrobe', meta: { icon: 'ant-design:book-outlined' } }] },
     ]),
     ...handlers,

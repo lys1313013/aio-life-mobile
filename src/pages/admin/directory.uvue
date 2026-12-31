@@ -9,7 +9,7 @@ import LifeMenuIcon from '../../components/LifeMenuIcon.uvue';
 import PageState from '../../components/PageState.uvue';
 import { request } from '../../services/api.ts';
 import { session, restoreSession } from '../../services/session.ts';
-import { adminCategoryMenus, nativeDestination } from '../../services/life-catalog.ts';
+import { nativeDestination } from '../../services/life-catalog.ts';
 import { menuVisuals } from '../../services/menu-visuals.ts';
 import { openBusinessLink } from '../../services/navigation.ts';
 import { themeClass } from '../../services/theme.ts';
@@ -22,7 +22,7 @@ let version = 0,
   active = true;
 function collect(nodes, parents: string[] = []): Entry[] {
   return nodes.flatMap((node) => {
-    if (node.meta?.hideInMenu || adminCategoryMenus.includes(node.path)) return [];
+    if (node.meta?.hideInMenu) return [];
     const title = node.meta?.title || node.name;
     if (node.children?.length) return collect(node.children, [...parents, title]);
     if (!nativeDestination(node.path) || !/^\/(system|config-management|config)\//.test(node.path)) return [];
@@ -92,16 +92,14 @@ function back() {
     <MobilePage :refreshing="loading && loaded" @refresh="load">
       <PageState :loading="loading" :has-content="loaded" :error="error" :empty="!items.length" @retry="load">
         <template #loading>
-          <view class="directory-loading ui-gap-section" role="status" aria-label="正在加载管理入口">
-            <view v-for="count in [2, 9]" :key="count" class="ui-gap-sm">
-              <view class="directory-heading">
-                <view class="placeholder placeholder-heading" :class="themeClass('placeholder')" />
-              </view>
-              <view class="directory-card" :class="themeClass('directory-card')">
-                <view v-for="index in count" :key="index" class="directory-row">
-                  <view class="placeholder placeholder-icon" :class="themeClass('placeholder')" />
-                  <view class="placeholder" :class="themeClass('placeholder')" />
-                </view>
+          <view class="directory-loading ui-gap-sm" role="status" aria-label="正在加载管理入口">
+            <view class="directory-heading">
+              <view class="placeholder placeholder-heading" :class="themeClass('placeholder')" />
+            </view>
+            <view class="directory-card" :class="themeClass('directory-card')">
+              <view v-for="index in 10" :key="index" class="directory-row">
+                <view class="placeholder placeholder-icon" :class="themeClass('placeholder')" />
+                <view class="placeholder" :class="themeClass('placeholder')" />
               </view>
             </view>
           </view>

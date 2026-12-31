@@ -15,25 +15,20 @@ test('人物详情、新增和编辑沿用关系图谱的菜单锁', () => {
   }
 });
 
-test('个人分类分组和系统管理员时迹分类不互相继承菜单锁', () => {
+test('固定分类只继承对应目录锁，个人与管理员互相隔离', () => {
   const menus = [
-    { id: '2201', path: '/profile/category-management', meta: { menuId: '2201' }, children: [
-      { id: '1303', path: '/time/my-categories', meta: { menuId: '1303' } },
-    ] },
-    { id: '1900', path: '/system', meta: { menuId: '1900' }, children: [
-      { id: '1913', path: '/system/wardrobe-categories', meta: { menuId: '1913', hideInMenu: true } },
-      { id: '1304', path: '/time/category-admin', meta: { menuId: '1304' } },
-    ] },
+    { path: '/profile/category-management', meta: { menuId: '2201' } },
+    { path: '/system', meta: { menuId: '1900' } },
   ];
-  assert.deepEqual(lockedMenuPaths('/pages/categories/directory?admin=1', menus, ['2201']), []);
-  assert.deepEqual(lockedMenuPaths('/pages/admin/index?kind=user-dict&dictType=exp_type', menus, ['1900']), ['/system']);
-  assert.deepEqual(lockedMenuPaths('/pages/admin/wardrobe-categories', menus, ['1913']), ['/system/wardrobe-categories']);
-  assert.equal(matchesNativeMenu('/pages/categories/index?admin=1', '/time/my-categories'), false);
-  assert.equal(matchesNativeMenu('/pages/categories/index', '/time/category-admin'), false);
-  assert.deepEqual(lockedMenuPaths('/pages/categories/index?admin=1', menus, ['2201']), []);
-  assert.deepEqual(lockedMenuPaths('/pages/categories/index', menus, ['1900']), []);
-  assert.deepEqual(lockedMenuPaths('/pages/categories/index', menus, ['2201']), ['/time/my-categories']);
-  assert.deepEqual(lockedMenuPaths('/pages/categories/index?admin=1', menus, ['1900']), ['/time/category-admin']);
+  for (const url of ['/pages/categories/directory', '/pages/categories/index', '/pages/records/categories?dictType=exp_type']) {
+    assert.deepEqual(lockedMenuPaths(url, menus, ['2201', '1900']), ['/profile/category-management']);
+    assert.deepEqual(lockedMenuPaths(url, menus, ['1900', '1303', '1508']), []);
+  }
+  for (const url of ['/pages/categories/directory?admin=1', '/pages/categories/index?admin=1',
+    '/pages/admin/index?kind=user-dict&dictType=exp_type', '/pages/admin/wardrobe-categories']) {
+    assert.deepEqual(lockedMenuPaths(url, menus, ['1900', '2201']), ['/system']);
+    assert.deepEqual(lockedMenuPaths(url, menus, ['2201', '1913', '1304']), []);
+  }
 });
 
 test('完整字符串 ID 与父菜单锁，兼容新旧 Web 路由', () => {
@@ -63,9 +58,14 @@ test('共用页面按模式隔离菜单锁，详情/新增参数保留', () => {
 
 test('新增系统管理页面继承父菜单锁并隔离各自叶菜单', () => {
   const tree = [{ path: '/system', meta: { menuId: 'system' }, children: [
+    { path: '/config-management/sysDictType', meta: { menuId: '1801' } },
+    { path: '/config-management/sysDictData', meta: { menuId: '1802' } },
     { path: '/system/bank-card-covers', meta: { menuId: 'covers' } },
     { path: '/system/storage', meta: { menuId: 'storage' } },
   ] }];
+  assert.deepEqual(lockedMenuPaths('/pages/admin/index?kind=dict-types', tree, ['system']), ['/config-management/sysDictType']);
+  assert.deepEqual(lockedMenuPaths('/pages/admin/index?kind=dict-data', tree, ['system']), ['/config-management/sysDictData']);
+  assert.deepEqual(lockedMenuPaths('/pages/admin/index?kind=dict-data', tree, ['1801']), []);
   assert.deepEqual(lockedMenuPaths('/pages/admin/bank-card-covers', tree, ['system']), ['/system/bank-card-covers']);
   assert.deepEqual(lockedMenuPaths('/pages/admin/storage', tree, ['system']), ['/system/storage']);
   assert.deepEqual(lockedMenuPaths('/pages/admin/storage', tree, ['covers']), []);

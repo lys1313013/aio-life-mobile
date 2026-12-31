@@ -4,7 +4,7 @@ import { useListBlocks, usePagerPanes } from '../../services/list-blocks.ts';
 import { useAppLayout } from "../../services/app-layout.ts";
 import { pushPage } from "../../services/page-push.ts";
 import { useClipboardCopy } from "../../services/use-clipboard-copy.ts";
-import { API_KEYS_MENU, nativeDestination } from "../../services/life-catalog.ts";
+import { apiKeysPage } from "../../services/life-catalog.ts";
 import ModalMotion from "../../components/ModalMotion.uvue";
 import PagerTabs from "../../components/PagerTabs.uvue";
 import CategoryPager from "../../components/CategoryPager.uvue";
@@ -186,7 +186,7 @@ function showGuide() {
 }
 function manageKeys() {
   guideOpen.value = false;
-  pushPage({ url: nativeDestination(API_KEYS_MENU) });
+  pushPage({ url: apiKeysPage });
 }
 function back() {
   const profile = () => uni.switchTab({ url: "/pages/profile/index" });

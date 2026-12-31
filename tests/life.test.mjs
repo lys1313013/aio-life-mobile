@@ -24,7 +24,7 @@ const menu = (id, title, children = []) => ({ id, title, children });
 test('导航标题按菜单入口及页面模式解析，附加查询不改变菜单，子页不继承标题', () => {
   const menus = [
     item('1', '/record/movie', '电影院'), item('2', '/record/read', ' 我的书架 '),
-    item('3', '/time/my-categories', '个人分类'), item('4', '/time/category-admin', '公共分类'),
+    item('3', '/profile/category-management', '分类管理'), item('4', '/system', '系统管理'),
     item('5', '/system/menu', '菜单配置'), item('6', '/record/exercise', '运动'),
     item('7', '/profile', '个人中心'), item('8', '/my-hub/device', '   '),
     item('9', '/wardrobe', '衣橱'),
@@ -32,8 +32,8 @@ test('导航标题按菜单入口及页面模式解析，附加查询不改变�
   const title = url => nativeMenuTitle(url, menus);
   assert.equal(title('/pages/records/library?title=xxx&kind=read'), '我的书架');
   assert.equal(title('/pages/records/library?kind=movie'), '电影院');
-  assert.equal(title('/pages/categories/index'), '个人分类');
-  assert.equal(title('/pages/categories/index?admin=1'), '公共分类');
+  assert.equal(title('/pages/categories/index'), '');
+  assert.equal(title('/pages/categories/index?admin=1'), '');
   assert.equal(title('/pages/admin/index?kind=menus'), '菜单配置');
   assert.equal(title('/pages/records/exercise'), '运动');
   for (const url of ['/pages/records/library', '/pages/admin/index?kind=users', '/pages/records/read-edit?id=2',
@@ -42,14 +42,12 @@ test('导航标题按菜单入口及页面模式解析，附加查询不改变�
 });
 
 test('分类详情沿用原菜单和上级锁，导航标题由类型决定', () => {
-  const path = '/my-hub/exercise/category-config';
-  const menus = [{ path: '/profile/category-management', meta: { menuId: '2201' }, children: [
-    { path, meta: { menuId: '1508' } },
-  ] }];
+  const path = '/profile/category-management';
+  const menus = [{ path, meta: { menuId: '2201' } }];
   for (const type of ['exercise_type', 'exp_type', 'income_type', 'pay_type', 'device_type', 'household_type']) {
     const url = '/pages/records/categories?dictType=' + type;
-    assert.equal(nativeMenuTitle(url, [item('1508', path, '通用分类')]), '');
-    assert.deepEqual(lockedMenuPaths(url, menus, ['1508']), [path]);
+    assert.equal(nativeMenuTitle(url, [item('2201', path, '通用分类')]), '');
+    assert.deepEqual(lockedMenuPaths(url, menus, ['1508']), []);
     assert.deepEqual(lockedMenuPaths(url, menus, ['2201']), [path]);
     assert.deepEqual(lockedMenuPaths(url, menus, ['1303']), []);
   }
@@ -155,23 +153,23 @@ test("成就图鉴从我进入，全部目录和搜索仅保留荣誉", () => {
   assert.deepEqual(catalogSections(catalog, "成就"), []);
 });
 
-test("消息中心不在全部目录和搜索中显示，也不保留空卡片", () => {
-  const message = item("9", "/message", "消息中心");
-  const catalog = buildCatalog([message], { menus: [menu("9", message.title)], hiddenMenuIds: [] });
-  assert.deepEqual(catalogSections(catalog), []);
-  assert.deepEqual(catalogSections(catalog, "消息"), []);
-  assert.equal(nativeDestination(message.path), "/pages/messages/index");
-  assert.equal(visibleQuickLinks([{ menuId: "9", isEnabled: 1 }], catalog)[0].path, message.path);
-});
-
-test("个人和管理员分类都移出全部目录和搜索，保留原生映射", () => {
-  const entries = [item("1508", "/my-hub/exercise/category-config", "通用分类"), item("1303", "/time/my-categories", "时迹分类"), item("1304", "/time/category-admin", "时迹分类")];
-  const prefs = { menus: [menu("personal", "分类管理", [menu("1508", "通用分类"), menu("1303", "时迹分类")]), menu("system", "系统管理", [menu("1304", "时迹分类")])], hiddenMenuIds: [] };
-  const catalog = buildCatalog(entries, prefs);
-  assert.equal(catalog.length, 3);
-  assert.deepEqual(catalogSections(catalog), []);
-  assert.deepEqual(catalogSections(catalog, "分类"), []);
-  assert.equal(visibleQuickLinks([{menuId:"1303",isEnabled:1,sortOrder:0}], catalog)[0].menuId, "1303");
+test("消息、AI 和密钥固定直达，菜单目录不再按这七个路径二次过滤", () => {
+  const fixed = [
+    ["/message", "/pages/messages/index"],
+    ["/mcp/tools", "/pages/mcp/index"],
+    ["/mcp/api-keys", "/pages/mcp/api-keys"],
+  ];
+  for (const [path, page] of fixed) {
+    assert.equal(nativeDestination(path), page);
+    assert.deepEqual(lockedMenuPaths(page, [{ path, meta: { menuId: "old" } }], ["old"]), []);
+  }
+  const paths = [...fixed.map(([path]) => path), "/time/my-categories", "/time/category-admin",
+    "/my-hub/exercise/category-config", "/system/wardrobe-categories"];
+  const rows = paths.map((path, index) => item(String(index), path, "模拟" + index));
+  const catalog = buildCatalog(rows, { menus: rows.map(row => menu(row.menuId, row.title)), hiddenMenuIds: [] });
+  assert.equal(catalog.length, paths.length);
+  assert.deepEqual(catalogSections(catalog, "模拟")[0].items, catalog);
+  assert.deepEqual(catalogSections([], "模拟"), []);
 });
 
 test("会员平台继承系统管理菜单锁，不再提供独立菜单", () => {
@@ -181,30 +179,6 @@ test("会员平台继承系统管理菜单锁，不再提供独立菜单", () =>
   assert.deepEqual(lockedMenuPaths(url, menus, ["1900"]), ["/system"]);
   assert.deepEqual(lockedMenuPaths(url, menus, ["1703"]), []);
   assert.deepEqual(lockedMenuPaths("/pages/member/index", menus, ["1900"]), []);
-});
-
-test("AI 接入和密钥从全部目录与搜索移除，保留原生路由、快捷导航和菜单锁", () => {
-  const tools = item("2301", "/mcp/tools", "连接器（MCP）");
-  const keys = item("2304", "/mcp/api-keys", "API Key 管理");
-  const prefs = {
-    menus: [menu("2300", "AI 接入", [menu("2301", tools.title), menu("2304", keys.title)]), menu("7", "阅读")],
-    hiddenMenuIds: [],
-  };
-  const catalog = buildCatalog([tools, keys, item("7", "/record/read")], prefs);
-  assert.deepEqual(catalogSections(catalog).map(section => section.items.map(row => row.title)), [["阅读"]]);
-  for (const query of ["AI 接入", "连接器", "mcp", "API Key"]) {
-    assert.deepEqual(catalogSections(catalog, query), []);
-  }
-  const locks = [{ path: "/ai", meta: { menuId: "2300" }, children: [
-    { path: tools.path, meta: { menuId: tools.menuId } },
-    { path: keys.path, meta: { menuId: keys.menuId } },
-  ] }];
-  for (const [entry, url] of [[tools, "/pages/mcp/index"], [keys, "/pages/mcp/api-keys"]]) {
-    assert.equal(nativeDestination(entry.path), url);
-    assert.deepEqual(lockedMenuPaths(url, locks, ["2300"]), [entry.path]);
-    assert.deepEqual(lockedMenuPaths(url, locks, [entry.menuId]), [entry.path]);
-    assert.equal(visibleQuickLinks([{ menuId: entry.menuId, isEnabled: 1 }], catalog)[0].path, entry.path);
-  }
 });
 
 test('搜索词来自菜单，精确名称、完整别名、名称包含、别名包含、分组依次命中', () => {

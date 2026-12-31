@@ -11,7 +11,7 @@ import PageHeader from '../../components/PageHeader.uvue';
 import MobilePage from '../../components/MobilePage.uvue';
 import PageState from '../../components/PageState.uvue';
 import { fetchUser } from '../../services/api.ts';
-import { API_KEYS_MENU, nativeDestination } from '../../services/life-catalog.ts';
+import { apiKeysPage } from '../../services/life-catalog.ts';
 import { restoreSession, session } from '../../services/session.ts';
 import { themeClass } from '../../services/theme.ts';
 
@@ -25,7 +25,7 @@ const entries = computed(() => [
   { title: '账号绑定', path: 'bindings' },
   { title: !user.value ? '登录密码' : needsWechatPassword(user.value) ? '设置密码' : '修改密码', path: 'preferences?section=password' },
   { title: '菜单锁', path: 'security' },
-  { title: 'API Key 管理', path: nativeDestination(API_KEYS_MENU) },
+  { title: 'API Key 管理', path: apiKeysPage },
 ]);
 let active = false;
 let revision = 0;

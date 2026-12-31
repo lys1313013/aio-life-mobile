@@ -1,14 +1,9 @@
 // 目录只整理服务端返回的授权菜单，不凭空补齐入口。
 export const QUICK_NAV_MAX = 15;
-export const MCP_TOOLS_MENU = "/mcp/tools";
-export const API_KEYS_MENU = "/mcp/api-keys";
-export const adminCategoryPaths = {
-  time: "/time/category-admin",
-  general: "/system",
-  wardrobe: "/system/wardrobe-categories",
-};
-// 系统管理提供公共字典和会员平台的授权，不作为分类页跳转，也不能从管理目录中过滤整个分组。
-export const adminCategoryMenus = [adminCategoryPaths.time, adminCategoryPaths.wardrobe];
+export const personalCategoryPath = "/profile/category-management";
+export const adminCategoryPath = "/system";
+export const mcpToolsPage = "/pages/mcp/index";
+export const apiKeysPage = "/pages/mcp/api-keys";
 export const adminDictionaryPage = "/pages/admin/index?kind=user-dict";
 export const adminProvidersPage = "/pages/admin/membership-providers";
 const nativePages = {
@@ -27,7 +22,6 @@ const nativePages = {
   "/my-hub/read-record": "/pages/records/library?kind=read",
   "/record/exercise": "/pages/records/exercise",
   "/my-hub/exercise": "/pages/records/exercise",
-  "/my-hub/exercise/category-config": "/pages/records/categories",
   "/record/event-records": "/pages/records/activity",
   "/my-hub/event-record": "/pages/records/activity",
   "/record/videoWatch": "/pages/records/video",
@@ -50,17 +44,12 @@ const nativePages = {
   "/finance-management/expense": "/pages/finance/expense",
   "/finance-management/import": "/pages/finance/import",
   "/finance-management/bank-cards": "/pages/finance/cards",
-  "/profile/category-management": "/pages/categories/directory",
-  "/time/my-categories": "/pages/categories/index",
-  [adminCategoryPaths.time]: "/pages/categories/index?admin=1",
-  [MCP_TOOLS_MENU]: "/pages/mcp/index",
-  [API_KEYS_MENU]: "/pages/mcp/api-keys",
+  [personalCategoryPath]: "/pages/categories/directory",
   "/relationship": "/pages/relationship/index",
   "/relationship/graph": "/pages/relationship/index",
   "/password-manager": "/pages/vault/index",
   "/record/password": "/pages/vault/index",
   "/passwordP": "/pages/vault/index",
-  "/message": "/pages/messages/index",
   "/record/think": "/pages/records/notes?kind=think",
   "/record/memo": "/pages/records/notes?kind=memo",
   "/record/anniversary": "/pages/records/anniversary",
@@ -76,7 +65,6 @@ const nativePages = {
   "/system/feedback": "/pages/admin/index?kind=feedback",
   "/system/config": "/pages/admin/index?kind=config",
   "/system/wechat-bill-rules": "/pages/admin/wechat-bill-rules",
-  [adminCategoryPaths.wardrobe]: "/pages/admin/wardrobe-categories",
   "/system/bank-card-covers": "/pages/admin/bank-card-covers",
   "/system/storage": "/pages/admin/storage",
   "/system/operation-log": "/pages/admin/index?kind=operation",
@@ -91,6 +79,14 @@ const nativePages = {
 }
 
 export function nativeDestination(path) {
+  // Web 固定页面的 H5 直达映射，不参与动态菜单标题和菜单锁。
+  if (path === "/mcp/tools") return mcpToolsPage;
+  if (path === "/mcp/api-keys") return apiKeysPage;
+  if (path === "/message") return "/pages/messages/index";
+  return menuDestination(path);
+}
+
+function menuDestination(path) {
   if (nativePages[path]) return nativePages[path]
   if (["/time/time-tracker", "/time/timeTracker"].includes(path))
     return "/pages/time/index";
@@ -102,7 +98,6 @@ export function nativeDestination(path) {
 const recordEditorMenus = {
   '/pages/annual-report/index': '/pages/profile/index',
   '/pages/time/edit': '/pages/time/index',
-  '/pages/messages/weekly-analysis': '/pages/messages/index',
   '/pages/body-profile/edit': '/pages/body-profile/index',
   '/pages/tasks/goal-edit': '/pages/tasks/goals',
   '/pages/tasks/task-edit': '/pages/tasks/todo',
@@ -126,10 +121,18 @@ const recordEditorMenus = {
 // 编辑/详情参数不改变所属菜单；kind、admin 等页面模式仍需精确匹配。
 export function matchesNativeMenu(url, path) {
   const [page, query = ''] = url.split('?');
-  if (path === adminCategoryPaths.general) {
-    return page === adminProvidersPage || matchesMenuDestination(page, query, adminDictionaryPage);
+  if (path === adminCategoryPath) {
+    return page === adminProvidersPage || page === '/pages/admin/wardrobe-categories'
+      || matchesMenuDestination(page, query, adminDictionaryPage)
+      || matchesMenuDestination(page, query, '/pages/categories/index?admin=1')
+      || matchesMenuDestination(page, query, '/pages/categories/directory?admin=1');
   }
-  const destination = nativeDestination(path);
+  if (path === personalCategoryPath) {
+    return page === '/pages/records/categories'
+      || matchesMenuDestination(page, query, '/pages/categories/index')
+      || matchesMenuDestination(page, query, '/pages/categories/directory');
+  }
+  const destination = menuDestination(path);
   if (!destination) return false;
   if (page === '/pages/records/ranking') {
     const kind = query.split('&').find(value => value.startsWith('kind='));
@@ -174,7 +177,7 @@ export function nativeMenuTitle(url, menus) {
 
 export function isBusinessDestination(url) {
   // 首页外壳承载登录落地和底栏，首页数据仍由各卡片按菜单锁检查。
-  return [...Object.keys(nativePages), adminCategoryPaths.general, '/time/time-tracker', '/profile']
+  return [...Object.keys(nativePages), adminCategoryPath, '/time/time-tracker', '/profile']
     .some((path) => matchesNativeMenu(url, path));
 }
 
@@ -222,7 +225,7 @@ export function buildCatalog(candidates, preferences) {
       const item = byId.get(node.id);
       if (!item || !item.path.startsWith("/") || item.path.startsWith("//") ||
           /[\\\s?#]/.test(item.path)) continue;
-      // 首页由底栏进入；成就图鉴、关于与个人分类统一从“我”进入。
+      // 首页由底栏进入，成就图鉴和关于从“我”进入。
       // 菜单路径可由管理端调整，不能只依赖初始数据中的首页路径。
       const destination = nativeDestination(item.path);
       if (["/pages/home/index", "/pages/about/index", "/pages/records/achievement"].includes(destination) ||
@@ -274,12 +277,7 @@ export function searchMenus(catalog, query, keywords = null) {
 export function catalogSections(catalog, query = "", keywords = null) {
   const roots = [];
   const groups = new Map();
-  // 快捷导航和菜单锁仍使用原目录，搜索只能缩小当前可展示范围。
-  const visible = catalog.filter(item =>
-    item.path !== MCP_TOOLS_MENU && item.path !== API_KEYS_MENU && !adminCategoryMenus.includes(item.path)
-    && !["/pages/records/categories", "/pages/categories/index", "/pages/messages/index"].includes(nativeDestination(item.path)),
-  );
-  for (const item of searchMenus(visible, query, keywords)) {
+  for (const item of searchMenus(catalog, query, keywords)) {
     let siblings = roots;
     // 搜索结果直达叶子；平时完整保留服务端配置的子菜单层级。
     const ancestors = query.trim() ? item.ancestors.slice(0, 1) : item.ancestors;
