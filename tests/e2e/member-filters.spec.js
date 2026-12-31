@@ -584,9 +584,12 @@ test('自动续费和手动到期分组，今天及跨月续费只展示一次�
     'GET /api/auth/secondary-lock/menus': ok([]),
     'GET /api/menu/visuals': ok({ menus: [], cards: {}, bindingRequiredPaths: [] }),
     'GET /api/membership/list': ok(rows),
-    ...Object.fromEntries(rows.map(({ providerIconKey }) => [
+    ...Object.fromEntries(rows.map(({ providerIconKey, providerIconColor }) => [
       'GET /api/membership/provider-icons/' + providerIconKey,
-      { path: path.resolve(__dirname, '../../../aio-life-server/src/main/resources/static/membership-icons', providerIconKey + '.png'), contentType: 'image/png' },
+      {
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${providerIconColor}"/></svg>`,
+      },
     ])),
     'GET /api/membership/stats': ok({ activeCount: 0, expiringCount: 1, renewingCount: 2, expiredCount: 0,
       expiringThisMonthCount: 1, renewingThisMonthCount: 1, monthlyAmount: 1210 }),
