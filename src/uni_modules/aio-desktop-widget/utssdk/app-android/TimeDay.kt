@@ -20,7 +20,7 @@ private fun JSONObject.id(key: String) = (get(key) as String).also { require(it.
 private val timePaths = setOf("/time/time-tracker", "/time/timeTracker")
 
 // 对齐后端 SecondaryLockPolicy，包含日记录、关联运动和分类接口的来源菜单。
-private val sourcePaths = timePaths + setOf("/time/dashboard", "/record/exercise", "/time/my-categories")
+private val sourcePaths = timePaths + setOf("/time/dashboard", "/record/exercise", "/profile/category-management")
 
 // 只认可配置本身。绝不读取前台二级解锁剩余时间。
 internal fun verifyAccess(locks: JSONArray, trees: List<JSONArray>, bindings: JSONArray, relatedType: Int? = null) {

@@ -9,7 +9,7 @@ struct WidgetMenu: Decodable {
     // 与 Android 一样检查移动和 Web 菜单树，包含二级锁的全部来源菜单。
     static func verify(locks: [String], trees: [WidgetMenu], bindings: [String]) throws {
         let time: Set<String> = ["/time/time-tracker", "/time/timeTracker"]
-        let sources = time.union(["/time/dashboard", "/record/exercise", "/time/my-categories"])
+        let sources = time.union(["/time/dashboard", "/record/exercise", "/profile/category-management"])
         guard sources.isDisjoint(with: bindings) else { throw WidgetFailure.locked }
         if locks.isEmpty { return }
         let ids = Set(locks)

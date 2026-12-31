@@ -59,7 +59,7 @@ fun main() {
     reject { verify("unknown") }
     reject { verify("parent") }
     reject { verify("leaf") }
-    for (path in listOf("/record/exercise", "/time/dashboard", "/time/my-categories")) {
+    for (path in listOf("/record/exercise", "/time/dashboard", "/profile/category-management")) {
         val related = JSONArray().put(JSONObject().put("path", path).put("meta", JSONObject().put("menuId", "source")))
         reject { verifyAccess(JSONArray().put("source"), listOf(related, tree), JSONArray()) }
         reject { verifyAccess(JSONArray().put("source"), listOf(tree, related), JSONArray()) }

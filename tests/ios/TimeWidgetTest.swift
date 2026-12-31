@@ -110,7 +110,7 @@ struct TimeWidgetTests {
         for locked in ["parent", "leaf", "unknown"] {
             reject { try WidgetMenu.verify(locks: [locked], trees: trees, bindings: []) }
         }
-        for path in ["/record/exercise", "/time/dashboard", "/time/my-categories", "/time/timeTracker"] {
+        for path in ["/record/exercise", "/time/dashboard", "/profile/category-management", "/time/timeTracker"] {
             reject { try WidgetMenu.verify(locks: [], trees: [], bindings: [path]) }
         }
         try await testAPI()
