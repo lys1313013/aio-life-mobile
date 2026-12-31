@@ -1,8 +1,9 @@
 const { test, expect } = require('./support/test');
 const { dashboardFixture } = require('./fixtures');
 const spacing = require('../../src/styles/spacing.json');
-const { version } = require('../../src/pages/home/services/home-scenes.generated.json');
+const { version, dark } = require('../../src/pages/home/services/home-scenes.generated.json');
 const scenePrefix = '/assets/home-scenes/' + version + '/';
+const darkPrefix = '/assets/home-scenes/' + dark.version + '/';
 
 async function home(page, apiMock, nickname, time) {
   await page.clock.install({ time: new Date(time) });
@@ -36,9 +37,9 @@ async function home(page, apiMock, nickname, time) {
   await expect(page.locator('.overview-card').first()).toContainText('66 天');
 }
 
-async function expectPicture(page,key) {
+async function expectPicture(page,key,prefix=scenePrefix) {
   const image = page.locator('.scene-picture img');
-  await expect(image).toHaveAttribute('src',new RegExp(scenePrefix + key + '\\.webp$'));
+  await expect(image).toHaveAttribute('src',new RegExp(prefix + key + '\\.webp$'));
   await expect.poll(()=>image.evaluate(node=>[node.naturalWidth,node.naturalHeight])).toEqual([1040,440]);
 }
 
@@ -77,6 +78,61 @@ test('首页插画跟随北京时间跨时段和跨年，昵称和日期随画�
   expect((await page.locator('.overview-grid').boundingBox()).y).toBe(firstTop);
 });
 
+test('年末切换主题只换当前时段的图和配色，加载时不残留亮图', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 440, height: 820 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await home(page, apiMock, 'Alex', '2026-12-31T02:30:00Z');
+  await expectPicture(page, 'year-end/morning');
+  const header = page.locator('.scene-header');
+  const layout = await expectCorners(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const path = darkPrefix + 'year-end/morning.webp';
+  await page.route('**' + path, async route => {
+    await pending;
+    await route.fallback();
+  });
+  try {
+    const request = page.waitForRequest('**' + path);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await request;
+    await expect(header).toHaveCSS('background-color', 'rgb(17, 30, 53)');
+    await expect(page.locator('.scene-title')).toHaveText('新年将至');
+    await expect(page.locator('.scene-title')).toHaveCSS('color', 'rgb(246, 239, 220)');
+    await expect(page.locator('.scene-date')).toHaveCSS('color', 'rgb(206, 220, 244)');
+    // H5 的 image 会先清空绘图层，解码完成后再挂载 img。
+    await expect(page.locator('.scene-picture div')).toHaveCSS('background-image', 'none');
+    await expect(page.locator('.scene-picture img')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expectPicture(page, 'year-end/morning', darkPrefix);
+  expect(await expectCorners(page)).toEqual(layout);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expectPicture(page, 'year-end/morning');
+  await expect(header).toHaveCSS('background-color', 'rgb(229, 242, 255)');
+  await expect(page.locator('.scene-title')).toHaveCSS('color', 'rgb(40, 61, 98)');
+});
+
+test('手动深色优先于系统浅色，缺图时保留深底且不请求浅色图', async ({ page, apiMock }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => localStorage.setItem('aio-life-mobile.theme.v1', JSON.stringify({ type: 'string', data: 'dark' })));
+  const images = [];
+  await page.route('**/assets/home-scenes/**', async route => {
+    images.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 404, body: '' });
+  });
+  await home(page, apiMock, 'Alex', '2026-07-16T02:30:00Z');
+  await expect.poll(() => images.length).toBe(1);
+  await expect(page.locator('.scene-picture')).toHaveCount(0);
+  await expect(page.locator('.scene-header')).toHaveCSS('background-color', 'rgb(16, 39, 50)');
+  await expect(page.locator('.scene-title')).toHaveText('上午好，Alex');
+  await expectCorners(page);
+  await page.clock.fastForward(60000);
+  expect(images).toEqual([darkPrefix + 'summer/morning.webp']);
+});
+
 test('首页窄屏长昵称省略，宽屏插画保持比例，概览仍能点击', async ({page,apiMock},info)=>{
   await page.setViewportSize({width:320,height:700});
   await home(page,apiMock,'模拟一个很长很长的昵称用于排版测试','2026-12-29T13:00:00Z');
@@ -111,13 +167,13 @@ test('无昵称时不显示登录名，节日插画优先于冬季', async ({pag
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({colorScheme:'dark'});
   await home(page,apiMock,'','2027-02-06T12:00:00Z');
-  await expectPicture(page,'spring-festival/evening');
+  await expectPicture(page,'spring-festival/evening',darkPrefix);
   await expect(page.locator('.scene-title')).toHaveText('新春快乐');
   await expectCorners(page);
   await page.screenshot({path:info.outputPath('spring-festival.png')});
   await page.clock.setSystemTime(new Date('2027-02-13T12:00:00Z'));
   await page.clock.fastForward(60000);
-  await expectPicture(page,'winter/evening');
+  await expectPicture(page,'winter/evening',darkPrefix);
   await expect(page.locator('.scene-title')).toHaveText('晚上好');
 });
 

@@ -757,5 +757,130 @@
         "#f2e3e2"
       ]
     ]
+  },
+  "dark": {
+    "version": "v4",
+    "palettes": {
+      "spring": [
+        "#11272a",
+        "#e5f7ee",
+        "#c4e3da"
+      ],
+      "summer": [
+        "#102732",
+        "#e3f5ef",
+        "#bdd9df"
+      ],
+      "autumn": [
+        "#2b1b20",
+        "#ffeedd",
+        "#e7cbbf"
+      ],
+      "winter": [
+        "#131f37",
+        "#eff6ff",
+        "#c2d7ee"
+      ],
+      "new-year": [
+        "#111e35",
+        "#f6efdc",
+        "#cedcf4"
+      ],
+      "spring-eve": [
+        "#2c1927",
+        "#ffedda",
+        "#e6cbbe"
+      ],
+      "spring-festival": [
+        "#2c1927",
+        "#ffedda",
+        "#e6cbbe"
+      ],
+      "lantern": [
+        "#2a192e",
+        "#ffeee5",
+        "#f0cddd"
+      ],
+      "valentine": [
+        "#2a192e",
+        "#ffeee5",
+        "#f0cddd"
+      ],
+      "womens-day": [
+        "#201b37",
+        "#fbf1ff",
+        "#d4ceef"
+      ],
+      "qingming": [
+        "#11272a",
+        "#e5f7ee",
+        "#c4e3da"
+      ],
+      "labour": [
+        "#111e35",
+        "#f6efdc",
+        "#cedcf4"
+      ],
+      "children": [
+        "#102732",
+        "#e3f5ef",
+        "#bdd9df"
+      ],
+      "dragon-boat": [
+        "#102732",
+        "#e3f5ef",
+        "#bdd9df"
+      ],
+      "qixi": [
+        "#201b37",
+        "#fbf1ff",
+        "#d4ceef"
+      ],
+      "teachers": [
+        "#2b1b20",
+        "#ffeedd",
+        "#e7cbbf"
+      ],
+      "mid-autumn": [
+        "#111e35",
+        "#f6efdc",
+        "#cedcf4"
+      ],
+      "national": [
+        "#2c1927",
+        "#ffedda",
+        "#e6cbbe"
+      ],
+      "double-nine": [
+        "#2b1b20",
+        "#ffeedd",
+        "#e7cbbf"
+      ],
+      "halloween": [
+        "#201b37",
+        "#fbf1ff",
+        "#d4ceef"
+      ],
+      "solstice": [
+        "#131f37",
+        "#eff6ff",
+        "#c2d7ee"
+      ],
+      "christmas-eve": [
+        "#131f37",
+        "#eff6ff",
+        "#c2d7ee"
+      ],
+      "christmas": [
+        "#102732",
+        "#e3f5ef",
+        "#bdd9df"
+      ],
+      "year-end": [
+        "#111e35",
+        "#f6efdc",
+        "#cedcf4"
+      ]
+    }
   }
 }

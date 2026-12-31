@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { homeScene } from './services/home-scene.ts'
+import { isDark } from '../../services/theme.ts'
 import { useImageSource } from '../../services/use-image-source.ts'
 
 const props = defineProps<{
@@ -12,7 +13,7 @@ const props = defineProps<{
   active: boolean
   refreshing: boolean
 }>()
-const scene = computed(() => homeScene(props.timestamp))
+const scene = computed(() => homeScene(props.timestamp, isDark.value))
 const greeting = computed(() => {
   const name = props.nickname.trim()
   return scene.value.greeting + (!scene.value.holiday && name ? '，' + name : '')
@@ -26,19 +27,19 @@ origin = (import.meta.env.VITE_HOME_SCENE_ORIGIN || origin).replace(/\/$/, '')
 
 // 图片顶部多留了 52px 天空。以底边为锚点，按 416 × 176 等比显示。
 const imageStyle = computed(() => ({ width: props.width + 'px', height: props.width * 176 / 416 + 'px' }))
+const currentAddress = computed(() => origin + scene.value.path)
 const address = ref('')
 const { source, failed, load, imageLoad, imageError } = useImageSource(() => ({ publicSrc: address.value }))
 // 只在首页可见时换图。未加载或失败时用配套底色承载文字，返回或下拉可重试。
-watch([() => scene.value.path, () => props.active, () => props.refreshing], () => {
+watch([currentAddress, () => props.active, () => props.refreshing], () => {
   if (!props.active) return
-  const url = origin + scene.value.path
-  if (address.value !== url) address.value = url
+  if (address.value !== currentAddress.value) address.value = currentAddress.value
   else if (failed.value) void load()
 }, { immediate: true })
 </script>
 <template>
   <view class="scene-header" :style="{ height: height + 'px', backgroundColor: scene.background }">
-    <image v-if="source" :key="address" class="scene-picture" :class="compact ? 'scene-picture-small' : 'scene-picture-left'" :style="imageStyle"
+    <image v-if="source && address === currentAddress" :key="address" class="scene-picture" :class="compact ? 'scene-picture-small' : 'scene-picture-left'" :style="imageStyle"
       :src="source" mode="scaleToFill" aria-hidden="true" @load="imageLoad" @error="imageError" />
     <view class="scene-copy" :class="{ 'scene-copy-small': compact }">
       <text class="scene-date" :style="{ color: scene.dateColor }" :max-lines="1">{{ scene.date }}</text>

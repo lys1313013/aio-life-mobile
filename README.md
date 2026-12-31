@@ -62,7 +62,7 @@ docker run --rm -p 127.0.0.1:5181:8080 aio-life-mobile:local
 
 ### 首页插画与缓存
 
-[首页问候栏](src/pages/home/HomeSceneHeader.uvue)按北京时间只加载当前图片。正式 H5、App 和微信共用 `https://aiolife.top/assets/home-scenes/{版本}/{主题}/{时段}.webp`。图片由 Java 后端提供，移动端仓库只保留[选图与配色数据](src/pages/home/services/home-scenes.generated.json)。`v3` 问候栏固定高 124px，插画等比缩放、贴底显示，窄屏露出更多天空。日期右上距顶 14px，问候语右下距底 12px。加载失败时保留底色、问候和日期。回退 v2 需一并恢复问候栏组件、[首页布局](src/pages/home/services/home-layout.ts)及选图数据。
+[首页问候栏](src/pages/home/HomeSceneHeader.uvue)按北京时间只加载当前图片。正式 H5、App 和微信共用 `https://aiolife.top/assets/home-scenes/{版本}/{主题}/{时段}.webp`。图片由 Java 后端提供，移动端仓库只保留[选图与配色数据](src/pages/home/services/home-scenes.generated.json)。浅色模式使用 `v3`，深色模式使用独立绘制的 `v4`。两套图片均按应用当前外观、主题和时段选择，切换外观时同步更新图片和配色。问候栏固定高 124px，插画等比缩放、贴底显示，窄屏露出更多天空。日期右上距顶 14px，问候语右下距底 16px。加载和失败时保留当前外观的底色、问候和日期。回退 v2 需一并恢复问候栏组件、[首页布局](src/pages/home/services/home-layout.ts)及选图数据。
 
 本地开发的 Vite 代理将 `/assets/home-scenes/` 转到 `AIO_API_PROXY_TARGET` 的 `/api/assets/home-scenes/`。自托管 H5 可用同源网关。跨域或自托管 App、微信可配置 `VITE_HOME_SCENE_ORIGIN`，填写 HTTPS 源站域名，不带路径。微信需将对应域名加入下载白名单。部署顺序与验证见[首页插画与 ESA 缓存](../README.md#首页插画与-esa-缓存)。
 

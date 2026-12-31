@@ -4,6 +4,7 @@ const holidays: Record<string, string> = data.dates
 const fixed: Record<string, string> = data.fixed
 const greetings: Record<string, string> = data.greetings
 const palettes: Record<string, string[][]> = data.palettes
+const darkPalettes: Record<string, string[]> = data.dark.palettes
 const slots: Record<string, string> = data.slots
 const dayMs = 86400000
 
@@ -21,7 +22,7 @@ function holidayAt(date: Date, iso: string) {
   return ''
 }
 
-export function homeScene(timestamp: number) {
+export function homeScene(timestamp: number, dark = false) {
   const date = new Date(timestamp + 8 * 3600000)
   const month = date.getUTCMonth() + 1
   const holiday = holidayAt(date, date.toISOString().slice(0, 10))
@@ -29,9 +30,10 @@ export function homeScene(timestamp: number) {
   const index = data.periods.filter(item => item.start <= date.getUTCHours()).length - 1
   const period = data.periods[index]
   const key = theme + '/' + period.id
-  const [background, color, dateColor] = palettes[slots[theme] || theme][index]
+  const version = dark ? data.dark.version : data.version
+  const [background, color, dateColor] = dark ? darkPalettes[theme] : palettes[slots[theme] || theme][index]
   return {
-    path: '/assets/home-scenes/' + data.version + '/' + key + '.webp',
+    path: '/assets/home-scenes/' + version + '/' + key + '.webp',
     background, color, dateColor,
     holiday: !!holiday,
     greeting: greetings[holiday] || period.greeting,
