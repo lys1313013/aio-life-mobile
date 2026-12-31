@@ -6,7 +6,7 @@ import { buttonLabelClasses } from '../services/button-label.ts'
 import spacing from '../styles/spacing.json'
 import AppIcon from './AppIcon.uvue'
 import { themeClass, themePalette } from '../services/theme.ts'
-import { invalidateHomeMovieOrder } from '../services/home-refresh.ts'
+import { invalidateHomeMediaOrder } from '../services/home-refresh.ts'
 import { recordChanged } from '../services/time-changes.ts'
 import { computed, getCurrentInstance, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useWindowResize } from '../services/window-resize.ts'
@@ -503,7 +503,7 @@ async function submit() {
       form.value.id = payload.id
     }
     if (!active || token !== session.token) return
-    if (originalRecord?.relateType === 2 || payload.relateType === 2) invalidateHomeMovieOrder()
+    invalidateHomeMediaOrder(originalRecord?.relateType, payload.relateType)
     originalRecord = { ...payload, exerciseVersion }
     recordChanged(payload)
     if (relatedStatus.value && payload.relateId && payload.relateType) {
@@ -533,7 +533,7 @@ async function remove() {
     await deleteRecord(id.value)
     if (!active || token !== session.token) return
     submitted = true
-    if (originalRecord?.relateType === 2) invalidateHomeMovieOrder()
+    invalidateHomeMediaOrder(originalRecord?.relateType)
     recordChanged(null, id.value)
     uni.showToast({ title: '已删除', icon: 'success' })
     emit('close')

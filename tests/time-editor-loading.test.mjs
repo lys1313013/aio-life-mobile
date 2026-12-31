@@ -12,6 +12,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 function harness(props = { recordId: detail.id, initialDate: day }, platform = 'mp-weixin', runtime) {
+  const invalidations = []
   const calls = [], pending = [], cleanups = [], events = [], toasts = []
   const request = (name, value) => {
     calls.push([name, value])
@@ -31,7 +32,7 @@ function harness(props = { recordId: detail.id, initialDate: day }, platform = '
     getRelateTypes: async () => [],
     validateRecord: () => '', freeTimeRanges: () => [], endBounds: () => ({ max: 1439 }),
     createRecord: body => request('create', body), deleteRecord: id => request('delete', id),
-    invalidateHomeMovieOrder: () => calls.push(['movie']),
+    invalidateHomeMediaOrder: (...types) => invalidations.push(types),
     updateRecord: body => request('update', body), recordChanged() {},
   }
   const component = setupModalComponent('TimeRecordEditor', platform, fixture,
@@ -39,7 +40,7 @@ function harness(props = { recordId: detail.id, initialDate: day }, platform = '
     'compactTitleInput, compactDescriptionInput', runtime)
   component.id.value = props.recordId || ''
   component.date.value = props.initialDate || day
-  return { ...component, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
+  return { ...component, invalidations, calls, pending, session, events, toasts, close: () => cleanups.forEach(fn => fn()) }
 }
 
 test('已知日期的编辑立即并发三请求，等待完整数据并保留关联与运动字段', async () => {
@@ -479,12 +480,13 @@ test('删除时迹和保存互斥，成功关闭后不再写入', async () => {
   assert.deepEqual(h.events, ['close'])
 })
 
-test('删除或解除观影时迹关联成功后更新首页观影排序', async () => {
+test('删除或解除阅读和观影时迹关联成功后更新对应首页排序', async () => {
+  for (const relateType of [1, 2])
   for (const remove of [true, false]) {
     const h = harness()
     const initial = h.initialize()
     h.pending[0].resolve([])
-    h.pending[1].resolve({ ...detail, relateType: 2 })
+    h.pending[1].resolve({ ...detail, relateType })
     h.pending[2].resolve([detail])
     await initial
     h.form.value.relateType = null
@@ -497,7 +499,9 @@ test('删除或解除观影时迹关联成功后更新首页观影排序', async
     assert.equal(h.calls.at(-1)[0], remove ? 'delete' : 'update')
     h.pending.at(-1).resolve(null)
     await saving
-    assert.deepEqual(h.calls.at(-1), ['movie'])
+    assert.equal(h.invalidations.length, 1)
+    assert.equal(h.invalidations[0][0], relateType)
+    assert.ok(h.invalidations[0][1] == null)
     assert.deepEqual(h.events, ['close'])
   }
 })

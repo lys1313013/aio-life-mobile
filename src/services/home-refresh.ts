@@ -6,8 +6,11 @@ export function onHomeDataChange(listener: (keys: string[]) => void) {
   return () => { listeners.delete(listener) }
 }
 export function homeDataRevision(key: string) { return revisions[key] || 0 }
-export function invalidateHomeMovieOrder() {
-  publish(['movie'])
+export function invalidateHomeMediaOrder(previous?: number | null, current?: number | null) {
+  const keys: string[] = []
+  if (previous === 1 || current === 1) keys.push('read')
+  if (previous === 2 || current === 2) keys.push('movie')
+  publish(keys)
 }
 export function invalidateHomeBindingNavigation() {
   publish(['access', 'links', 'overview', 'weread', 'commits'])
