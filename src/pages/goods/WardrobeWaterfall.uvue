@@ -64,13 +64,10 @@ function loadingStyle(column: number) {
       <button hover-class="none" role="button" class="item-details"
         :aria-label="'编辑衣物' + entry.item.name" @click="edit(entry.item)">
         <text class="item-title" :style="appTextColor()" :max-lines="2">{{ entry.item.name }}</text>
-        <view class="muted">
-          <view v-if="entry.item.categoryName || entry.item.season?.length || entry.item.status" class="item-meta">
-            <text class="item-attribute" :class="themeClass('secondary-text')">{{ [entry.item.categoryName, entry.item.season?.join('')].filter(Boolean).join(' · ') }}</text>
-            <text v-if="wardrobeStatusLabel(entry.item.status)" class="status-tag item-status"
-              :class="['status-' + entry.item.status, themeClass('status-' + entry.item.status)]">{{ wardrobeStatusLabel(entry.item.status) }}</text>
-          </view>
+        <view v-if="entry.item.brand || entry.item.color || entry.item.size || wardrobeStatusLabel(entry.item.status)" class="item-meta">
           <text v-if="entry.item.brand || entry.item.color || entry.item.size" class="item-attribute" :class="themeClass('secondary-text')">{{ [entry.item.brand, entry.item.color, entry.item.size].filter(Boolean).join(' · ') }}</text>
+          <text v-if="wardrobeStatusLabel(entry.item.status)" class="status-tag item-status"
+            :class="['status-' + entry.item.status, themeClass('status-' + entry.item.status)]">{{ wardrobeStatusLabel(entry.item.status) }}</text>
         </view>
         <view v-if="hasPriceOrRating(entry.item)" class="goods-price-row">
           <text v-if="entry.item.purchasePrice != null" class="item-price" :style="appTextColor()">¥ {{ entry.item.purchasePrice }}</text>
@@ -115,7 +112,6 @@ function loadingStyle(column: number) {
   text-wrap: balance;
   /* #endif */
 }
-.muted { gap: $space-micro; }
 .item-meta { flex-direction: row; align-items: center; gap: $space-detail; }
 .item-attribute {
   color: $text-secondary-light;

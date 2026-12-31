@@ -65,6 +65,10 @@ test('衣物瀑布流按实高补最短列，长标题不撑高邻卡，转屏�
   const cards = page.locator('.wardrobe-page-active .item-card');
   await expect(cards.locator('.item-photo.goods-media-loaded')).toHaveCount(rows.length);
   await expect(cards.locator('.item-title')).toHaveText(rows.map(row => row.name));
+  await expect(cards.first().locator('.item-attribute')).toHaveText('模拟品牌 · 米白 · M');
+  await expect(cards.nth(1).locator('.item-attribute')).toHaveText('41');
+  await expect(cards.nth(1).locator('.item-status')).toHaveText('使用中');
+  await expect(cards.nth(1).locator('.item-details')).not.toContainText(/鞋子|春|夏/);
   await expect(cards.nth(2).locator('.goods-price-row')).toHaveCount(0);
   await expect(cards.nth(3).locator('.item-price')).toHaveCount(0);
   await expect(cards.nth(3).getByRole('img', { name: '喜爱度 4 颗红心' })).toBeVisible();
@@ -77,7 +81,7 @@ test('衣物瀑布流按实高补最短列，长标题不撑高邻卡，转屏�
     const boxes = await cards.evaluateAll(nodes => nodes.map(node => {
       const { left, top, bottom, height } = node.getBoundingClientRect();
       const photo = node.querySelector('.item-photo').getBoundingClientRect();
-      const lastLine = node.querySelector('.goods-price-row') || node.querySelector('.muted');
+      const lastLine = node.querySelector('.goods-price-row') || node.querySelector('.item-meta') || node.querySelector('.item-title');
       return { left, top, bottom, height, ratio: photo.width / photo.height, padding: bottom - lastLine.getBoundingClientRect().bottom };
     }));
     expect(boxes[0].height).toBeGreaterThan(boxes[1].height);
