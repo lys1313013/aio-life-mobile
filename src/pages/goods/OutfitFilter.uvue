@@ -8,12 +8,13 @@ import MobileButton from '../../components/MobileButton.uvue'
 import PagerTabs from '../../components/PagerTabs.uvue'
 import { choiceBackground, ink, labelStyle } from './services/wardrobe/outfit/palette.ts'
 import { seasonNames, toggle } from './services/wardrobe/outfit/model.ts'
+import { seasonFilterTab } from './services/wardrobe/season-filter.ts'
 const props = defineProps<{ filters:Filters }>()
 const emit = defineEmits<{ close:[]; apply:[filters:Filters] }>()
 const modal = ref<{ close: () => void } | null>(null)
 const order = ref(props.filters.sort)
 const selected = ref([...(props.filters.season || [])])
-const seasonTabs = computed(() => seasonNames.map(label => ({ label, selected: selected.value.includes(label) })))
+const seasonTabs = computed(() => seasonNames.map(label => seasonFilterTab(label, selected.value.includes(label))))
 function reset() {
   selected.value = []
   order.value = undefined

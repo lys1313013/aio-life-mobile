@@ -52,11 +52,6 @@ async function prepare(page, apiMock, extra = {}) {
     'GET /api/system/logs/operation': paged([
       { id: '21', username: '模拟账号一', functionName: '模拟操作', success: true, createTime: date },
     ]),
-    'GET /api/system/membership-providers': ok([
-      { id: '11', name: '模拟会员平台', code: 'fixture-video', category: 'video', iconKey: null, isEnabled: 1, sortOrder: 0 },
-      { id: '12', name: '模拟其他平台', code: 'fixture-other', category: 'other', iconKey: null, isEnabled: 1, sortOrder: 1 },
-    ]),
-    'GET /api/membership/provider-icons': ok([]),
     'GET /api/timeTrackerCategory/all': ok(categories),
     'GET /api/timeRecord/queryByDateRange': ok([
       { id: '11', categoryId: '11', date, startMinute: 540, endMinute: 599 },
@@ -150,6 +145,17 @@ for (const entry of slidingSheets.filter(item => item.route.startsWith('goods/')
     const apply = sheet.getByRole('button', { name: '确定', exact: true });
     await expect(sheet).toHaveCSS('transform', 'none');
     expect((await stableBox(sheet)).height).toBe(256);
+    if (entry.route === 'goods/wardrobe') {
+      const seasons = sheet.getByRole('group', { name: '衣物季节筛选' });
+      await expect(seasons.getByRole('button')).toHaveText(['春', '夏', '秋', '冬']);
+      for (const tab of await seasons.getByRole('button').all()) {
+        const icon = tab.locator('.category-tab-leading');
+        await expect(icon).toBeInViewport({ ratio: 1 });
+        const [left, label] = await Promise.all([stableBox(icon), stableBox(tab.locator('.category-tab-label'))]);
+        expect(left.x + left.width).toBeLessThan(label.x);
+      }
+      await page.screenshot({ path: 'artifacts/wardrobe-filter/landscape-seasons.png' });
+    }
     await expect(last).not.toBeInViewport();
     await sheet.locator('.options').hover();
     await page.mouse.wheel(0, (await stableBox(last)).y);
@@ -198,7 +204,6 @@ const pages = [
   { route: 'admin/index?kind=feedback', trigger: '筛选反馈管理', ready: '模拟待处理反馈', field: '状态' },
   { route: 'admin/index?kind=access', trigger: '日期筛选', ready: '模拟账号一', field: '开始日期', before: '导出日志' },
   { route: 'admin/index?kind=operation', trigger: '日期筛选', ready: '模拟操作', field: '开始日期', before: '导出日志' },
-  { route: 'admin/membership-providers', trigger: '筛选会员平台', ready: '模拟会员平台', field: '分类', search: true },
   { route: 'time/dashboard', trigger: '筛选分类', choice: '模拟学习' },
 ];
 

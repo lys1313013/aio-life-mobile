@@ -20,6 +20,7 @@ import typography from '../../styles/typography.json';
 import { seasons } from './services/wardrobe/contract.ts';
 import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
+import { seasonFilterTab } from './services/wardrobe/season-filter.ts';
 
 type Category = { id: string; name: string; icon?: string | null; preset?: boolean; children?: Category[]; depth?: number };
 const props = defineProps<{ categories: Category[]; selectedId: string; filter?: boolean; initialSort?: ItemSort | null; initialSeasons?: string[] }>();
@@ -27,8 +28,7 @@ const emit = defineEmits(['select', 'apply', 'close']);
 const draftSort = ref<ItemSort | null>(props.initialSort ?? null);
 const draftSeasons = ref([...(props.initialSeasons || [])]);
 const seasonTabs = computed(() => seasons.map(value => ({
-  label: value,
-  selected: draftSeasons.value.includes(value),
+  ...seasonFilterTab(value, draftSeasons.value.includes(value)),
   ariaLabel: '筛选' + value + '季衣物',
 })));
 function toggleSeason(index: number) {

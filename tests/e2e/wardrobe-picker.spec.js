@@ -130,6 +130,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await trigger.click();
     const seasons = page.getByRole('group', { name: '衣物季节筛选', exact: true });
     const spring = seasons.getByRole('button', { name: '筛选春季衣物' });
+    await expect(seasons.locator('.category-tab-leading img')).toHaveCount(4);
+    await expect.poll(() => seasons.evaluate(group => {
+      const images = Array.from(group.querySelectorAll('.category-tab-leading img'));
+      return new Set(images.filter(image => image.naturalWidth > 0).map(image => image.src)).size;
+    })).toBe(4);
+    const springIcon = spring.locator('.category-tab-leading img');
+    const unselectedSrc = await springIcon.getAttribute('src');
     const highlights = seasons.locator('.category-glass-lens');
     const selectedColor = rgb(themes[theme].tabSelectedColor);
     async function expectSelection(button) {
@@ -148,6 +155,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(highlights).toHaveCount(0);
     await spring.click();
     await expectSelection(spring);
+    await expect(springIcon).not.toHaveAttribute('src', unselectedSrc);
     await expect(summary).toHaveText(['¥ 529.02', '4']);
     await option('确定').click();
     await expect(summary).toHaveText(['¥ 429.02', '3']);
@@ -176,6 +184,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: `artifacts/wardrobe-filter/${width}-${theme}-multi-season.png` });
     await spring.click();
     await expect(spring).toHaveAttribute('aria-pressed', 'false');
+    await expect(springIcon).toHaveAttribute('src', unselectedSrc);
     await expect(spring.locator('.category-glass-lens')).toHaveCount(0);
     await expect(spring.locator('.category-tab-label')).toHaveCSS('font-weight', String(weights.regular));
     await option('确定').click();
