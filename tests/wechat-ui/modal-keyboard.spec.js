@@ -2,6 +2,7 @@ const { test, expect } = require('../e2e/support/test');
 const { stableBox } = require('../e2e/support/geometry');
 const { waitForMotion } = require('../e2e/support/motion');
 const { homeCardFixture } = require('../e2e/home-card-fixture');
+const { exerciseTypes } = require('../e2e/support/exercise-types');
 
 const response = data => ({ json: { code: 0, message: null, data } });
 const common = {
@@ -250,6 +251,45 @@ test.describe('微信首页时迹触屏切换', () => {
     });
     return { dialog, ...fields, save };
   }
+
+  for (const theme of ['light', 'dark']) test(`时迹反复打开分类和运动选择，保留外层模糊和保存配色 ${theme}`, async ({ page, apiMock }, testInfo) => {
+    await prepare(page, 390, theme, 866);
+    const categories = [{ id: '3', name: '娱乐' }, { id: '4', name: '运动' }];
+    const { dialog, save } = await openHomeEditor(page, apiMock, {
+      'GET /api/timeTrackerCategory/list': response(categories),
+      'GET /api/timeTrackerCategory/all': response(categories),
+      'GET /api/exerciseRecord/types': response(exerciseTypes([{ id: '5', dictLabel: '慢跑' }])),
+    });
+    const outer = page.locator('.modal-mask').filter({ has: dialog }).locator('.modal-backdrop');
+    const foreground = theme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
+    const background = theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
+    async function checkEditor() {
+      await waitForMotion(page);
+      await expect(outer).toHaveCSS('opacity', '1');
+      await expect(outer).toHaveCSS('backdrop-filter', 'blur(6px)');
+      await expect(save).toHaveCSS('background-color', background);
+      await expect(save.locator('.action-label')).toHaveCSS('color', foreground);
+    }
+    await checkEditor();
+    await page.screenshot({ path: testInfo.outputPath('time-editor.png') });
+    const picker = page.getByRole('dialog', { name: '选择分类', exact: true });
+    for (const name of ['娱乐', '运动']) {
+      await dialog.getByRole('button', { name: '选择分类', exact: true }).tap();
+      await expect(picker).toBeVisible();
+      await checkEditor();
+      await picker.getByRole('button', { name, exact: true }).tap();
+      await expect(picker).toHaveCount(0);
+      await checkEditor();
+    }
+    await dialog.getByRole('button', { name: '添加运动', exact: true }).tap();
+    const sports = page.getByRole('dialog', { name: '选择运动', exact: true });
+    await expect(sports.getByText('慢跑', { exact: true })).toBeVisible();
+    await checkEditor();
+    await page.screenshot({ path: testInfo.outputPath('time-sports.png') });
+    await sports.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(sports).toHaveCount(0);
+    await checkEditor();
+  });
 
   async function checkSession(field) {
     expect(await field.evaluate(node => {

@@ -5,6 +5,31 @@ import { modalHarness } from './support/modal.mjs'
 
 const harness = () => modalHarness({ footer: false, content: 1200 })
 
+test('微信时迹打开分类时遮罩从透明开始，测高完成后再与面板一起显示', async () => {
+  let measured
+  const pending = new Promise(resolve => { measured = resolve })
+  const outer = await harness()
+  const inner = await modalHarness({ runtime: outer.runtime, footer: false, viewTick: () => pending })
+  try {
+    assert.equal(inner.panelMotionClass.value, 'modal-panel-wait')
+    assert.equal(inner.backdropStyle.value.opacity ?? 1, 0)
+    assert.equal(outer.backdropStyle.value.opacity, 1)
+    measured()
+    await inner.flush()
+    assert.equal(inner.panelMotionClass.value, 'modal-panel-enter')
+    assert.equal(inner.backdropStyle.value.opacity, 1)
+    await inner.measure()
+    assert.equal(inner.backdropStyle.value.opacity, 1)
+    inner.requestClose()
+    assert.equal(inner.backdropStyle.value.opacity, 0)
+    assert.equal(outer.backdropStyle.value.opacity, 1)
+  } finally {
+    measured()
+    inner.close()
+    outer.close()
+  }
+})
+
 test('微信关闭入口在退场后只通知一次，离页卸载取消尚未结束的关闭', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = await harness()
