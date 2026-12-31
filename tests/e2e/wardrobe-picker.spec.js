@@ -213,7 +213,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(option('通勤 / 衬衫')).toHaveAttribute('aria-pressed', 'true');
     await expectOutline(option('通勤 / 衬衫'), theme);
     await expect(sheet.locator('[aria-live="polite"]')).toBeVisible();
-    await expect(sheet.locator('[aria-live="polite"]')).toHaveText('通勤 / 衬衫');
+    await expect(sheet.locator('[aria-live="polite"]')).toHaveText('衬衫');
     await expect(titles).toHaveText(['棉麻衬衫', '通勤衬衫']);
     await expect(summary).toHaveText(['¥ 229.02', '2']);
     await shot('search');
@@ -303,7 +303,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     }
     await option('外套 / 羽绒服').click();
     await expect(dialog).toHaveCount(0);
-    await expect(trigger).toHaveText('外套 / 羽绒服');
+    await expect(trigger).toHaveText('羽绒服');
     await shot('form');
     await trigger.click();
     await expect(option('外套 / 羽绒服')).toHaveAttribute('aria-pressed', 'true');
@@ -312,7 +312,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await shot('selected');
     await expect(option('外套')).toBeInViewport({ ratio: 1 });
     await expect(option('外套 / 羽绒服')).toBeInViewport({ ratio: 1 });
-    await expect(dialog.getByText('外套 / 羽绒服', { exact: true })).toBeVisible();
+    await expect(dialog.locator('[aria-live="polite"]')).toHaveText('羽绒服');
     const search = dialog.getByRole('textbox', { name: '搜索分类' });
     await search.fill('没有这个分类');
     await expect(dialog.getByText('没有匹配的分类')).toBeVisible();
@@ -326,7 +326,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await expect(option('上衣 / 卫衣')).toBeVisible();
     await option('关闭').click();
     await expect(dialog).toHaveCount(0);
-    await expect(trigger).toHaveText('外套 / 羽绒服');
+    await expect(trigger).toHaveText('羽绒服');
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('模拟保存失败');
     expect(writes).toEqual([expect.objectContaining({ name: '短款羽绒服', categoryId: childId })]);
@@ -709,7 +709,7 @@ test('320px 窄屏下完整分类树保留四字名称，搜索末项后再打�
   await expect(option('特色服饰')).not.toBeInViewport();
   await dialog.getByRole('textbox', { name: '搜索分类' }).fill('旗袍');
   await option('特色服饰 / 旗袍').click();
-  await expect(trigger).toHaveText('特色服饰 / 旗袍');
+  await expect(trigger).toHaveText('旗袍');
   await trigger.click();
   await waitForMotion(page);
   await expect(option('特色服饰 / 旗袍')).toBeInViewport({ ratio: 1 });
@@ -844,7 +844,7 @@ test('款式区连续上下滑动，跨组时左栏跟随，横滑和回拖不�
   await expect(dialog.getByRole('button', { pressed: true })).toHaveCount(0);
   await expect(option('上衣 / 衬衫')).toBeInViewport({ ratio: 1 });
   await option('上衣 / 衬衫').click();
-  await expect(trigger).toHaveText('上衣 / 衬衫');
+  await expect(trigger).toHaveText('衬衫');
 });
 
 test('长分组可滚到末项，重按左栏回组首，重新打开定位已选款式', async ({ page, apiMock }) => {
@@ -871,7 +871,7 @@ test('长分组可滚到末项，重按左栏回组首，重新打开定位已�
   await expect(last).toBeInViewport({ ratio: 1 });
   await expect(option('下装')).toBeInViewport({ ratio: 1 });
   await last.click();
-  await expect(trigger).toHaveText('上衣 / 新款29');
+  await expect(trigger).toHaveText('新款29');
   await trigger.click();
   await expect(last).toHaveAttribute('aria-pressed', 'true');
   await expect(last).toBeInViewport({ ratio: 1 });
@@ -1149,7 +1149,7 @@ test('每次进入衣橱查询一次分类，筛选、新增、编辑和保存�
   await button('上衣 / 衬衫').click();
   await button('保存').click();
   await button('编辑衣物通勤衬衫').click();
-  await expect(button('衣物分类')).toHaveText('上衣 / 衬衫');
+  await expect(button('衣物分类')).toHaveText('衬衫');
   await button('取消').click();
   await expect(button('编辑衣物通勤衬衫')).toBeVisible();
   expect(reads).toBe(1);
@@ -1242,7 +1242,7 @@ test('运动装预设使用简写或空图标时仍展示不同款式，选中�
   expect(new Set(previews).size).toBe(names.length);
   await expect(option('运动装').locator('.parent-preview img')).toHaveAttribute('src', previews[3]);
   await option('运动装 / 跑步服').click();
-  await expect(trigger).toHaveText('运动装 / 跑步服');
+  await expect(trigger).toHaveText('跑步服');
   await expect(trigger.locator('.category-preview img')).toHaveAttribute('src', previews[2]);
 });
 
@@ -1280,7 +1280,7 @@ for (const flat of [false, true]) {
     const before = await stableBox(row);
     await expect(row.locator('.category-art, .garment')).toHaveCount(0);
     await row.click();
-    await expect(trigger).toHaveText(path);
+    await expect(trigger).toHaveText(name);
     await trigger.click();
     await expect(row).toHaveAttribute('aria-pressed', 'true');
     await waitForMotion(page);
@@ -1310,13 +1310,13 @@ test('新增衣物时分类框跟随所选包袋和双肩包显示对应图案',
   const src = await backpack.locator('.garment img').getAttribute('src');
   expect(src).not.toBe(bag);
   await backpack.click();
-  await expect(trigger).toHaveText('包袋 / 双肩包');
+  await expect(trigger).toHaveText('双肩包');
   await expect(image).toHaveAttribute('src', src);
 });
 
 test('编辑衣物定位已有分类、选择同名子类与父类、清空后显示「无」', async ({ page, apiMock }) => {
   const { trigger, dialog, option, writes } = await openEditor(page, apiMock, groups, true);
-  await expect(trigger).toHaveText('通勤 / 衬衫');
+  await expect(trigger).toHaveText('衬衫');
   await expect(trigger.locator('.category-visual .category-icon-image')).toBeVisible();
   await trigger.click();
   await expect(option('通勤 / 衬衫')).toBeInViewport({ ratio: 1 });
@@ -1324,9 +1324,11 @@ test('编辑衣物定位已有分类、选择同名子类与父类、清空后�
   await dialog.getByRole('textbox', { name: '搜索分类' }).fill('衬衫');
   await expect(option('通勤 / 衬衫')).toBeVisible();
   await option('上衣 / 衬衫').click();
-  await expect(trigger).toHaveText('上衣 / 衬衫');
+  await expect(trigger).toHaveText('衬衫');
   await expect(trigger.locator('.category-preview')).toBeVisible();
   await trigger.click();
+  await expect(option('上衣 / 衬衫')).toHaveAttribute('aria-pressed', 'true');
+  await expect(option('通勤 / 衬衫')).toHaveAttribute('aria-pressed', 'false');
   await openGroup(dialog, '外套');
   await option('外套').click();
   await expect(trigger).toHaveText('外套');

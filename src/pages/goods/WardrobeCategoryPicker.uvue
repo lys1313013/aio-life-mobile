@@ -18,7 +18,6 @@ import ItemSortButtons from './ItemSortButtons.uvue';
 import spacing from '../../styles/spacing.json';
 import typography from '../../styles/typography.json';
 import { seasons } from './services/wardrobe/contract.ts';
-import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 import { seasonFilterTab } from './services/wardrobe/season-filter.ts';
 
@@ -64,7 +63,7 @@ const selection = computed(() => {
   const item = props.categories.find(row => row.id === props.selectedId);
   if (!item) return props.filter ? '全部分类' : '';
   if (!props.filter && hasNavigation.value && !query.value && roots.value[current.value]?.id === item.id) return '';
-  return categoryPath(item, props.categories);
+  return item.name;
 });
 
 function option(item: Category, parent?: Category) {

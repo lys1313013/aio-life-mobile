@@ -31,7 +31,6 @@ import { isDark, themeClass, themePalette } from '../../services/theme.ts';
 import { useImageSource } from '../../services/use-image-source.ts';
 import { createWardrobeCategoryLoader, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
 import { itemPayload, seasons, wardrobeStatuses } from './services/wardrobe/contract.ts';
-import { categoryPath } from './services/wardrobe/category-path.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
 
 const id = ref('');
@@ -81,7 +80,7 @@ const selectedCategory = computed(() => {
   if (!category) return { name: '无', preview: '', art: null };
   const flat = categories.value.every(row => row.depth === 0);
   return {
-    name: categoryPath(category, categories.value),
+    name: category.name,
     ...categoryVisual(category, isDark.value, flat ? 'flat' : category.depth === 0 ? 'heading' : 'child'),
   };
 });
