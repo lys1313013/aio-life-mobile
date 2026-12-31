@@ -154,17 +154,20 @@ useWindowResize(() => {
 const pickerBounds = computed(() => choosingTime.value === 'startMinute'
   ? { min: 0, max: 1439 }
   : endBounds(freeRanges.value, form.value.startMinute))
-const categoryOptions = computed(() =>
-  categories.value.filter((category) => category.isEnabled !== 0),
-)
-const categoryName = computed(() =>
-  form.value.categoryId
-    ? categoryPath(form.value.categoryId, categories.value)
-    : '选择分类',
-)
+const categoryOptions = computed(() => {
+  const enabled = categories.value.filter((category) => category.isEnabled !== 0)
+  const counts = new Map<string, number>()
+  for (const item of enabled) counts.set(item.name, (counts.get(item.name) ?? 0) + 1)
+  return enabled.map(item => {
+    const path = categoryPath(item.id, categories.value)
+    return { ...item, path, label: counts.get(item.name) === 1 ? item.name : path }
+  })
+})
+const selectedPath = computed(() => categoryPath(form.value.categoryId, categories.value))
 const selectedCategory = computed(() =>
   categories.value.find((item) => item.id === form.value.categoryId),
 )
+const categoryName = computed(() => selectedCategory.value?.name || (form.value.categoryId ? '未分类' : '选择分类'))
 const duration = computed(() => recordMinutes(displayedTime.value))
 const displayDate = computed(() => {
   const [year, month, day] = date.value.split('-').map(Number)
@@ -179,7 +182,7 @@ const displayDuration = computed(() => {
 let originalRecord: TimeRecord | null = null
 const isExercise = computed(
   () =>
-    categoryName.value.split(' / ').includes('运动') ||
+    selectedPath.value.split(' / ').includes('运动') ||
     (form.value.exercises || []).length > 0,
 )
 const choosingExercise = ref(false)
@@ -222,7 +225,7 @@ const editingExerciseNumber = computed(() => {
 })
 const relateTypes = ref<{ label: string; value: number }[]>([])
 const categoryRelatedType = computed(
-  () => relateTypes.value.find((t) => categoryName.value.includes(t.label))?.value || 0,
+  () => relateTypes.value.find((t) => selectedPath.value.includes(t.label))?.value || 0,
 )
 const relatedType = computed(() => categoryRelatedType.value || form.value.relateType || 0)
 const relatedError = ref('')
@@ -990,14 +993,14 @@ function closeSelection() {
             :key="item.id"
             role="button"
             class="category-option ui-type-body"
-            :aria-label="categoryPath(item.id, categories)"
+            :aria-label="item.path"
             :aria-pressed="item.id === form.categoryId"
             :class="[({ 'category-selected': item.id === form.categoryId }), themeClass(({ 'category-selected': item.id === form.categoryId }))]"
             @click="selectCategory(item)"
           >
             <CategoryIcon optional :icon="item.icon" :color="item.color" :size="24" />
             <text class="category-name" :class="themeClass('category-name')">{{
-              categoryPath(item.id, categories)
+              item.label
             }}</text></button
           ><text v-if="!categoryOptions.length" class="muted-text"
             >暂无分类</text
@@ -1014,7 +1017,7 @@ function closeSelection() {
         <view v-if="editingExerciseType?.icon && localIcon(editingExerciseType.icon)" class="exercise-edit-icon" :class="themeClass('exercise-edit-icon')">
           <CategoryIcon :icon="editingExerciseType.icon" :color="editingExerciseType.color || '#4e7ee3'" :size="20" />
         </view>
-        <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ editingExerciseType?.path || exerciseName(exerciseTypeDraft) }}</text>
+        <text class="exercise-edit-type-name" :class="themeClass('exercise-edit-type-name')">{{ exerciseName(exerciseTypeDraft) }}</text>
       </button>
       <FormField label="本组数量" hide-label compact>
         <input :adjust-position="false"

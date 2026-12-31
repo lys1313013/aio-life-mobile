@@ -83,7 +83,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       const search = sheet.getByRole('textbox', { name: '搜索分类', exact: true });
       await trigger.click();
       await expect(search).toBeVisible();
-      await expect(choice('运动 / 力量训练与拉伸恢复')).toBeVisible();
+      await expect(choice('运动 / 力量训练与拉伸恢复')).toHaveText('力量训练与拉伸恢复');
       await expect(action('确定')).toBeInViewport({ ratio: 1 });
       await sheet.screenshot({ path: info.outputPath(route + '-groups.png') });
       await search.fill('阅读');

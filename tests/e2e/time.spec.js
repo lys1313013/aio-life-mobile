@@ -592,9 +592,23 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
 
 test('时迹新增、失败保留、重复提交、编辑保留附属字段、删除失败恢复', { tag: '@core' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const state = await setup(page);
+  const children = [
+    { id: '901', parentId: '9', name: '小说' },
+    { id: '902', parentId: '13', name: '电影' },
+    { id: '903', parentId: '2', name: '跑步' },
+  ];
+  const state = await setup(page, { categories: [...categoryPalette, ...children] });
   await page.getByRole('button', { name: '新增时迹' }).click();
   await expect(page.getByRole('dialog', { name: '记录时间', exact: true }).getByText('10:00', { exact: true })).toBeVisible();
+  const trigger = page.getByRole('button', { name: '选择分类', exact: true });
+  for (const [parent, child, action] of [['阅读', '小说', '选择关联阅读'], ['观影', '电影', '选择关联观影'], ['运动', '跑步', '添加运动']]) {
+    await trigger.click();
+    const option = page.getByRole('button', { name: parent + ' / ' + child, exact: true });
+    await expect(option.locator('.category-name')).toHaveText(child);
+    await option.click();
+    await expect(trigger.locator('.compact-value')).toHaveText(child);
+    await expect(page.getByRole('button', { name: action, exact: true })).toBeVisible();
+  }
   await page.locator('[aria-label="记录标题"] input').fill('专注学习');
   await page.getByRole('button', { name: '选择分类', exact: true }).click();
   await page.getByRole('button', { name: '学习', exact: true }).click();
@@ -1488,7 +1502,7 @@ for (const width of [390, 768, 1440]) for (const colorScheme of ['light', 'dark'
     await search.fill(' 腹轮 ');
     await expect(exercisePicker.getByRole('button', { name: '俯卧撑' })).toHaveCount(0);
     await exercisePicker.getByRole('button', { name: '模拟分组 / 健腹轮', exact: true }).click();
-    await expect(typeButton).toHaveText('模拟分组 / 健腹轮');
+    await expect(typeButton).toHaveText('健腹轮');
     await expect(typeButton.locator('.exercise-edit-icon')).toHaveCount(0);
     await editor.locator('[aria-label="本组数量"] input').fill('25');
     await editor.getByRole('button', { name: '保存', exact: true }).click();

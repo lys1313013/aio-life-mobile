@@ -26,8 +26,7 @@ watch(() => props.open, open => {
 
 const options = computed(() => props.categories.map(item => {
   const path = categoryPath(item.id, props.categories)
-  // 占满一行的长选项保留上级路径，避免看起来像另一个分组。
-  return { ...item, path, label: item.name.length > 4 ? path : item.name }
+  return { ...item, path }
 }))
 // 三列内的小集合直接点选。层级分类和超过三行的集合可以跨组搜索。
 const searchable = computed(() => props.categories.length > 9 || props.categories.some(item => item.parentId))
@@ -81,7 +80,7 @@ function apply() {
           }]"
           :aria-label="(labelPrefix || '') + item.path" :aria-pressed="draft.includes(item.id)" @click="toggle(item.id)">
           <CategoryIcon :icon="item.icon" :color="item.color" :size="20" />
-          <text class="filter-option-name" :class="[themeClass('filter-option-name'), { 'filter-parent-name': group.parent === item.id }]">{{ query ? item.path : item.label }}</text>
+          <text class="filter-option-name" :class="[themeClass('filter-option-name'), { 'filter-parent-name': group.parent === item.id }]">{{ query ? item.path : item.name }}</text>
           <view v-if="draft.includes(item.id)" class="filter-check">
             <AppIcon name="ant-design:check-outlined" :size="12" :color="themePalette().accentColor" />
           </view>
