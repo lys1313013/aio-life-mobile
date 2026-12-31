@@ -32,6 +32,7 @@ import { useImageSource } from '../../services/use-image-source.ts';
 import { createWardrobeCategoryLoader, itemDetail, saveItem, deleteItem } from './services/wardrobe/index.ts';
 import { itemPayload, seasons, wardrobeStatuses } from './services/wardrobe/contract.ts';
 import { categoryVisual } from './services/wardrobe/garment-preview.ts';
+import { seasonFilterTab } from './services/wardrobe/season-filter.ts';
 
 const id = ref('');
 const listFileId = ref('');
@@ -84,7 +85,7 @@ const selectedCategory = computed(() => {
     ...categoryVisual(category, isDark.value, flat ? 'flat' : category.depth === 0 ? 'heading' : 'child'),
   };
 });
-const seasonOptions = computed(() => seasons.map(value => ({ value, selected: form.value?.season.includes(value) })));
+const seasonOptions = computed(() => seasons.map(label => seasonFilterTab(label, form.value?.season.includes(label) ?? false)));
 
 function finish() { leaveRecordEditor('/pages/goods/wardrobe'); }
 function cancel() { if (!busy.value && !photoBusy.value) finish(); }
@@ -401,11 +402,12 @@ function chooseCategory(categoryId: string) {
           </view>
           <FormField compact label="季节">
             <view class="ui-row" role="group" aria-label="适用季节">
-              <button v-for="option in seasonOptions" :key="option.value" hover-class="none" role="button"
+              <button v-for="option in seasonOptions" :key="option.label" hover-class="none" role="button"
                 class="season-option" :class="choiceClasses(option.selected)"
-                :aria-label="'适用季节' + option.value" :aria-pressed="option.selected" :disabled="busy" @click="toggleSeason(option.value)">
+                :aria-label="'适用季节' + option.label" :aria-pressed="option.selected" :disabled="busy" @click="toggleSeason(option.label)">
                 <AppIcon v-if="option.selected" name="ant-design:check-outlined" :size="14" :color="themePalette().accentColor" />
-                <text class="season-label" :class="themeClass('season-label')">{{ option.value }}</text>
+                <image class="season-icon" :src="option.leadingSrc" mode="aspectFit" aria-hidden="true" />
+                <text class="season-label" :class="themeClass('season-label')">{{ option.label }}</text>
               </button>
             </view>
           </FormField>
@@ -601,6 +603,7 @@ function chooseCategory(categoryId: string) {
   justify-content: center;
 }
 .season-option-dark { @include button-background(#494b52); border-color: #555861; }
+.season-icon { flex-shrink: 0; width: 18px; height: 18px; margin-right: $space-detail; }
 .season-label { @include type-style('body'); font-weight: type-weight('strong'); color: #222326; }
 .season-label-dark { color: #ffffff; }
 .season-selected { border-color: #000000; }

@@ -257,8 +257,13 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button('上传衣物照片')).toBeEnabled();
       expect(await stableBox(field)).toEqual(before);
       expect(await stableBox(frame)).toEqual(preview);
-      const seasons = editor.getByRole('group', { name: '适用季节' }).getByRole('button');
+      const seasonGroup = editor.getByRole('group', { name: '适用季节' });
+      const seasons = seasonGroup.getByRole('button');
       await expect(seasons).toHaveCount(4);
+      await expect.poll(() => seasonGroup.evaluate(group => {
+        const images = Array.from(group.querySelectorAll('.season-icon img'));
+        return new Set(images.filter(image => image.naturalWidth > 0).map(image => image.src)).size;
+      })).toBe(4);
       await expect(editor.getByText('可多选', { exact: true })).toHaveCount(0);
       const [price, date, season] = await Promise.all(['价格', '购买日期', '季节'].map(label =>
         stableBox(editor.getByText(label, { exact: true }))));
@@ -305,6 +310,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
       await expect(button('适用季节冬')).toHaveCSS('border-top-color', selectedBorder);
       await expect(button('适用季节冬').locator('.category-icon')).toHaveCount(1);
       await expect(button('适用季节春').locator('.category-icon')).toHaveCount(0);
+      await expect(seasons.locator('.season-icon')).toHaveCount(4);
       await button('吃灰中').click();
       await expect(button('使用中')).toHaveCSS('border-top-color', idleBorder);
       await expect(button('吃灰中')).toHaveCSS('border-top-color', selectedBorder);
