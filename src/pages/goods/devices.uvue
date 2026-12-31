@@ -54,6 +54,7 @@ const types = ref<any[]>([]),
   statuses = ref<any[]>([]),
   refreshing = ref(false),
   typeFilter = ref(''),
+  statusFilter = ref(''),
   keyword = ref('');
 const searchOpen = ref(false);
 const queryKeyword = ref('');
@@ -65,7 +66,10 @@ const hasFilters = computed(() => Object.values(filters.value).some(Boolean));
 const filterError = computed(() => deviceFilterError(filterDraft.value));
 const query = computed(() => deviceQuery(queryKeyword.value, filters.value));
 const sortParam = computed(() => itemSortParam(filters.value.sort));
-const queryKey = computed(() => JSON.stringify([query.value, sortParam.value]));
+const listQuery = computed(() => ({ ...query.value, sort: sortParam.value, status: statusFilter.value || undefined }));
+const queryKey = computed(() => JSON.stringify(listQuery.value));
+const summaryKey = computed(() => JSON.stringify(query.value));
+const reuseStatistics = ref(false);
 const statistics = ref<DeviceStatisticsVO[]>([]);
 const statisticsLoading = ref(false), statisticsError = ref('');
 const statisticsKey = ref<string | null>(null);
@@ -134,6 +138,11 @@ function selectType(id: string) {
   typeFilter.value = id;
   void loadPage(id);
 }
+function toggleStatus(status: string) {
+  if (pager.value?.ignoreClick()) return;
+  statusFilter.value = statusFilter.value === status ? '' : status;
+  applySearch(keyword.value.trim());
+}
 let requestedEdit = '';
 let requestedCreate = false;
 onLoad((options) => {
@@ -158,6 +167,7 @@ const scope = createRecordScope((clear) => {
     types.value = [];
     statuses.value = [];
     typeFilter.value = '';
+    statusFilter.value = '';
     keyword.value = '';
     queryKeyword.value = '';
     filters.value = { ...defaultFilters };
@@ -187,7 +197,7 @@ const statisticsByType = computed(() => new Map(statistics.value.map(item => [it
 const devicePages = computed(() => typeTabs.value.map(type => {
   const state = pages.value[type.id];
   const items = state?.rows || previewRows(type.id);
-  const values = statisticsKey.value === queryKey.value ? statisticsByType.value.get(type.id) : null;
+  const values = statisticsKey.value === summaryKey.value ? statisticsByType.value.get(type.id) : null;
   return {
     id: queryKey.value + ':' + type.id,
     type: type.id,
@@ -203,7 +213,7 @@ const devicePages = computed(() => typeTabs.value.map(type => {
     ],
     state,
     listLoading: (optionsLoading.value || !!state?.loading) && !state?.loaded,
-    metricsLoading: (!values && statisticsLoading.value) || (!!state?.loading && !state.loaded && !items.length),
+    metricsLoading: (!values && statisticsLoading.value) || (!reuseStatistics.value && !!state?.loading && !state.loaded && !items.length),
   };
 }));
 let alive = true,
@@ -258,7 +268,7 @@ async function loadStatistics() {
         .some(value => !Number.isSafeInteger(value) || value < 0),
     )) throw new Error('设备统计读取失败，请重试');
     statistics.value = result;
-    statisticsKey.value = queryKey.value;
+    statisticsKey.value = summaryKey.value;
   } catch (e) {
     if (current === generation && e.name !== 'PageInactiveError') statisticsError.value = e.message;
   } finally {
@@ -295,7 +305,7 @@ async function loadPage(id: string, more = false, retry = false) {
     target.loading = true;
   }
   try {
-    const result = await scope.wait(fetchDevicePage(nextPage, id, query.value, sortParam.value));
+    const result = await scope.wait(fetchDevicePage(nextPage, id, listQuery.value));
     if (current !== generation) return;
     // #ifdef MP-WEIXIN
     // 请求与滑动并行，动画期间保留相邻页预览，落定后再批量挂载新卡片和图片。
@@ -329,7 +339,10 @@ async function load(refresh = false, filtering = false) {
   else Object.values(pages.value).forEach(page => {
     page.stale = true; page.loading = false; page.moreLoading = false; page.moreError = '';
   });
-  const requests = [loadStatistics(), loadPage(typeFilter.value)];
+  // 状态和排序只改变列表，保留各状态的数量，方便直接切换。
+  reuseStatistics.value = filtering && statisticsKey.value === summaryKey.value && !statisticsLoading.value && !statisticsError.value;
+  const requests = [loadPage(typeFilter.value)];
+  if (!reuseStatistics.value) requests.push(loadStatistics());
   if (!filtering || !types.value.length || optionsLoading.value) requests.push(loadOptions(current));
   await Promise.all(requests);
   if (current === generation) refreshing.value = false;
@@ -422,7 +435,7 @@ function openOrder() {
         <template #default="{ item: devicePage, index }">
         <!-- #endif -->
           <view v-if="devicePage.mounted" class="device-page-content" :aria-busy="devicePage.state?.loading" :class="{ 'device-page-active': devicePage.active }">
-      <view class="metrics ui-row ui-section">
+      <view class="metrics ui-row">
         <MetricCard class="metric-wide" :style="appGridItem(2, 'section', [[700, 3]], true)"
           label="总资产" :loading="devicePage.metricsLoading" :value="devicePage.amount" unit="元" />
         <MetricCard :style="appGridItem(2, 'section', [[700, 3]])"
@@ -430,9 +443,14 @@ function openOrder() {
         <MetricCard :style="appGridItem(2, 'section', [[700, 3]])"
           label="每日成本" :loading="devicePage.metricsLoading" :value="devicePage.dailyCost" unit="元" />
       </view>
-      <view class="status-summary ui-row ui-section">
-        <text v-for="entry in devicePage.statusCounts" :key="entry.status" class="status-tag"
-          :class="['status-' + entry.status, themeClass('status-' + entry.status)]">{{ statusNames[entry.status] || entry.status }} {{ entry.count }}</text>
+      <view class="status-summary ui-row" role="group" aria-label="设备状态筛选">
+        <button v-for="entry in devicePage.statusCounts" :key="entry.status" class="status-button" role="button"
+          hover-class="none" :aria-label="statusNames[entry.status] + ' ' + entry.count"
+          :aria-pressed="statusFilter === entry.status" @click="toggleStatus(entry.status)">
+          <text class="status-tag status-option"
+            :class="['status-' + entry.status, themeClass('status-' + entry.status),
+              statusFilter === entry.status ? (isDark ? 'status-selected-dark' : 'status-selected') : '']">{{ statusNames[entry.status] }} {{ entry.count }}</text>
+        </button>
       </view>
       <PageState skeleton="list"
         :loading="devicePage.listLoading"
@@ -508,6 +526,7 @@ function openOrder() {
 </template>
 <style scoped lang="scss">
 @use './device-card';
+@use '../../styles/status-tag';
 @use '../../styles/platform' as *;
 @use '../../styles/theme-tokens' as *;
 @use '../../styles/spacing.scss';
@@ -544,5 +563,7 @@ function openOrder() {
 }
 .status-summary {
   flex-wrap: wrap;
+  padding: $space-detail 0;
 }
+@include status-tag.filters;
 </style>

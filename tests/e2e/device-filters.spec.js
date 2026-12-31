@@ -18,7 +18,6 @@ const rows = [
 
 async function prepare(page, apiMock, items = rows) {
   const lists = [], stats = [];
-  await page.clock.setFixedTime(new Date('2026-10-15T12:00:00+08:00'));
   await page.addInitScript(() => localStorage.setItem('aio-life-mobile.access-token.v1', 'device-filter-fixture'));
   apiMock({
     'GET /api/user/info': ok({ id: '1', nickname: '模拟用户', roles: [] }),
@@ -51,6 +50,53 @@ async function prepare(page, apiMock, items = rows) {
   const max = sheet.locator('[aria-label="最高价（元）"] input');
   const apply = sheet.getByRole('button', { name: '确定', exact: true });
   return { lists, stats, active, trigger, sheet, min, max, apply };
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`设备状态单选跨页筛选，切换分类保留选中，再点取消 ${colorScheme}`, async ({ page, apiMock }, info) => {
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.emulateMedia({ colorScheme });
+    const items = Array.from({ length: 31 }, (_, i) => ({
+      ...rows[0], id: String(i + 1), name: '模拟设备 ' + (i + 1),
+    }));
+    items.push({ ...rows[2], id: '32', name: '闲置电脑', status: '4' });
+    const { lists, stats, active } = await prepare(page, apiMock, items);
+    const group = active.getByRole('group', { name: '设备状态筛选' });
+    const idle = group.getByRole('button', { name: '吃灰中 1', exact: true });
+    const using = group.getByRole('button', { name: '使用中 31', exact: true });
+    const list = active.locator('.device-waterfall');
+    await expect(group.getByRole('button')).toHaveCount(4);
+    await expect(list).toHaveAttribute('data-loaded-count', '30');
+    await waitForMotion(page);
+    const box = await stableBox(idle);
+    expect(box.height).toBeGreaterThanOrEqual(spacing.controlMin);
+    expect(box.width).toBeGreaterThanOrEqual(spacing.controlMin);
+    await idle.click();
+    await expect(idle).toHaveAttribute('aria-pressed', 'true');
+    await expect(active.locator('.goods-title')).toHaveText('闲置电脑');
+    expect(lists.at(-1)).toMatchObject({ status: '4', page: '1' });
+    await waitForMotion(page);
+    await page.screenshot({ path: info.outputPath('status-selected.png') });
+    await group.getByRole('button', { name: '已损坏 0' }).click();
+    await expect(active.getByText('暂无记录')).toBeVisible();
+    await expect(idle).toHaveAttribute('aria-pressed', 'false');
+    await using.click();
+    await expect(list).toHaveAttribute('data-loaded-count', '30');
+    await waitForMotion(page);
+    await page.locator('.category-pager-scroll:has(.device-page-active)').hover();
+    await page.mouse.wheel(0, 60000);
+    await expect(list).toHaveAttribute('data-loaded-count', '31');
+    expect(lists.at(-1)).toMatchObject({ status: '1', page: '2' });
+    await page.getByRole('button', { name: '电脑', exact: true }).click();
+    await expect(active.getByText('暂无记录')).toBeVisible();
+    const selected = group.getByRole('button', { name: '使用中 0', pressed: true });
+    await selected.click();
+    await expect(active.locator('.goods-title')).toHaveText('闲置电脑');
+    await expect(group.getByRole('button', { pressed: true })).toHaveCount(0);
+    expect(lists.at(-1)).toMatchObject({ type: '82', page: '1' });
+    expect(lists.at(-1)).not.toHaveProperty('status');
+    expect(stats).toHaveLength(1);
+  });
 }
 
 test('设备排序在关闭按钮下一行靠右，确认后生效，统计不传排序，重置恢复默认顺序', async ({ page, apiMock }, info) => {
@@ -98,6 +144,7 @@ test('设备排序在关闭按钮下一行靠右，确认后生效，统计不�
 
 for (const width of [390, 820, 1440]) for (const colorScheme of ['light', 'dark']) {
   test(`设备按购买日期和价格筛选、分类与重置 ${width} ${colorScheme}`, async ({ page, apiMock }, info) => {
+    await page.clock.setFixedTime(new Date('2026-10-15T12:00:00+08:00'));
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
     const { lists, stats, active, trigger, sheet, min, max, apply } = await prepare(page, apiMock);

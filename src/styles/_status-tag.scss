@@ -1,4 +1,6 @@
 @use 'sass:color';
+@use './platform' as *;
+@use './theme-tokens' as *;
 @use './spacing-tokens' as *;
 @use './typography' as *;
 
@@ -24,4 +26,26 @@ $warning: #aa801a;
 @mixin warning($text: $warning) {
   background-color: rgba($warning, 0.14);
   @include ink($warning, $text);
+}
+
+// 设备和订阅共用状态筛选样式，透明边框为选中态预留空间。
+@mixin filters {
+  .status-button {
+    @include button-background(transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: $space-controlMin;
+    min-height: $space-controlMin;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    @include borderless-button;
+  }
+  .status-option {
+    border: $space-hairline solid transparent;
+    padding: $space-tight ($space-inline - $space-hairline);
+  }
+  .status-selected { border-color: $theme-navigation-light; }
+  .status-selected-dark { border-color: $theme-navigation-dark; }
 }

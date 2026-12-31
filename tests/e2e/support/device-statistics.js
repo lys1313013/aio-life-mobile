@@ -1,7 +1,8 @@
-function filterDevices(items, { keyword = '', startDate, endDate, minPrice, maxPrice, type }) {
+function filterDevices(items, { keyword = '', startDate, endDate, minPrice, maxPrice, type, status }) {
   const term = keyword.toLowerCase();
   return items.filter(item =>
     (!type || item.type === type) &&
+    (!status || item.status === status) &&
     (!startDate || item.purchaseDate >= startDate) &&
     (!endDate || item.purchaseDate <= endDate) &&
     (minPrice == null || (item.purchasePrice != null && item.purchasePrice >= Number(minPrice))) &&
