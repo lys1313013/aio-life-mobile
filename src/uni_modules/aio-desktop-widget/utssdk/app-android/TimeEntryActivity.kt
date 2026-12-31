@@ -280,11 +280,11 @@ class TimeEntryActivity : Activity() {
     }
 
     private fun renderFields() {
-        category.text = draft.category?.path ?: "选择分类"
+        category.text = draft.category?.name ?: "选择分类"
         category.setCompoundDrawablesWithIntrinsicBounds(
             icon(draft.category?.icon ?: "ant-design:appstore-outlined", draft.category?.color ?: "#8b8f99", 22),
             null, icon("ant-design:right-outlined", "#8b8f99", 18), null)
-        category.contentDescription = "分类，" + category.text
+        category.contentDescription = "分类，" + (draft.category?.path ?: category.text)
         start.text = clock(draft.time.start)
         start.contentDescription = "开始时间 " + start.text
         end.text = clock(draft.time.end)

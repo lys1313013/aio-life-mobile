@@ -170,6 +170,8 @@ internal fun TimeEntryActivity.chooseWork(type: Int) {
     load(1)
 }
 
+private data class ExerciseOption(val id: String, val name: String, val path: String, val timed: Boolean)
+
 internal fun TimeEntryActivity.chooseExercise() {
     val dialog = AlertDialog.Builder(this, dialogTheme).setMessage("正在读取运动类型")
         .setNegativeButton("取消", null).create()
@@ -181,18 +183,18 @@ internal fun TimeEntryActivity.chooseExercise() {
         val options = rows.mapNotNull {
             val parent = roots[it.opt("parentId") as? String ?: return@mapNotNull null] ?: return@mapNotNull null
             val id = it.get("id") as String
-            val path = parent.getString("dictLabel") + " / " + it.getString("dictLabel")
+            val name = it.getString("dictLabel")
             val timed = runCatching { JSONObject(it.getString("extraData")).optBoolean("measureInMinutes") }.getOrDefault(false)
-            Triple(id, path, timed)
+            ExerciseOption(id, name, parent.getString("dictLabel") + " / " + name, timed)
         }
         runOnUiThread {
             if (!current() || !dialog.isShowing) return@runOnUiThread
             dialog.dismiss()
             if (options.isEmpty()) { report("暂无可用运动类型"); return@runOnUiThread }
-            chooseLocal("运动类型", options.map { it.second }) { index ->
-                val (id, path, timed) = options[index]
-                val count = if (timed) draft.time.length else draft.exercises.lastOrNull { it.id == id }?.count ?: -1
-                exerciseCount(EntryExercise(id, path, count), -1)
+            chooseLocal("运动类型", options.map { it.path }) { index ->
+                val option = options[index]
+                val count = if (option.timed) draft.time.length else draft.exercises.lastOrNull { it.id == option.id }?.count ?: -1
+                exerciseCount(EntryExercise(option.id, option.name, count), -1)
             }
         }
     }, { error -> if (dialog.isShowing) { dialog.dismiss(); report(error) } })
